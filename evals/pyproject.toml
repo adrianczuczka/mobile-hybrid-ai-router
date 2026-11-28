@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "router-evals"
+version = "1.0.0"
+description = "Zero-leakage training pipeline, 150-prompt comparative benchmark harness, Pareto frontier plotting, and Android telemetry importer for mobile-hybrid-ai-router."
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+  "router-core",
+  "scikit-learn>=1.5",
+  "numpy>=1.26",
+  "scipy>=1.13",
+  "matplotlib>=3.9",
+  "jsonschema>=4.20",
+  "httpx>=0.27",
+  "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.24",
+  "respx>=0.21",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[project.scripts]
+router-train = "router_evals.training.train_router:main"
+router-gen-conformance = "router_evals.training.generate_conformance:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/router_evals"]

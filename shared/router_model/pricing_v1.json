@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0.0",
+  "pricing_version": "2026-11-v1",
+  "currency": "USD",
+  "default_cloud_model": "google/gemini-2.5-flash",
+  "default_search_provider": "tavily_basic",
+  "preflight_assumptions": {
+    "assumed_cloud_search_queries": 2,
+    "assumed_cloud_output_tokens": 350,
+    "assumed_cloud_context_overhead_tokens": 900
+  },
+  "fallback_cloud_rates": {
+    "input_per_1m_usd": 0.50,
+    "output_per_1m_usd": 1.50
+  },
+  "llm_models": {
+    "local/on-device": {
+      "provider": "local",
+      "deployment": "local",
+      "input_per_1m_usd": 0.0,
+      "output_per_1m_usd": 0.0,
+      "context_window_tokens": 4096,
+      "notes": "On-device LiteRT-LM execution ($0.00 cloud API cost)"
+    },
+    "google/gemini-2.5-flash": {
+      "provider": "openrouter",
+      "deployment": "cloud",
+      "input_per_1m_usd": 0.15,
+      "output_per_1m_usd": 0.60,
+      "context_window_tokens": 1000000,
+      "notes": "Default fast cloud research synthesis model"
+    },
+    "openai/gpt-4o-mini": {
+      "provider": "openrouter",
+      "deployment": "cloud",
+      "input_per_1m_usd": 0.15,
+      "output_per_1m_usd": 0.60,
+      "context_window_tokens": 128000,
+      "notes": "Low-cost OpenAI synthesis model"
+    },
+    "anthropic/claude-3.5-sonnet": {
+      "provider": "openrouter",
+      "deployment": "cloud",
+      "input_per_1m_usd": 3.00,
+      "output_per_1m_usd": 15.00,
+      "context_window_tokens": 200000,
+      "notes": "Frontier synthesis model via OpenRouter or Anthropic"
+    }
+  },
+  "search_providers": {
+    "tavily_basic": {
+      "cost_per_query_usd": 0.008,
+      "requires_api_key": true,
+      "notes": "Tavily Search API basic depth (1 credit = $0.008)"
+    },
+    "tavily_advanced": {
+      "cost_per_query_usd": 0.016,
+      "requires_api_key": true,
+      "notes": "Tavily Search API advanced depth (2 credits = $0.016)"
+    },
+    "brave": {
+      "cost_per_query_usd": 0.005,
+      "requires_api_key": true,
+      "notes": "Brave Web Search API ($5 per 1,000 queries)"
+    },
+    "wikipedia": {
+      "cost_per_query_usd": 0.0,
+      "requires_api_key": false,
+      "notes": "MediaWiki Action API (free, keyless)"
+    },
+    "arxiv": {
+      "cost_per_query_usd": 0.0,
+      "requires_api_key": false,
+      "notes": "arXiv Atom Search API (free, keyless)"
+    },
+    "hn_algolia": {
+      "cost_per_query_usd": 0.0,
+      "requires_api_key": false,
+      "notes": "Hacker News Algolia Search API (free, keyless)"
+    },
+    "duckduckgo": {
+      "cost_per_query_usd": 0.0,
+      "requires_api_key": false,
+      "notes": "DuckDuckGo Lite/HTML best-effort (free, keyless)"
+    }
+  }
+}

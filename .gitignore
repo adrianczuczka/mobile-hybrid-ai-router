@@ -1,0 +1,51 @@
+# Teamwork / agent metadata (NEVER commit)
+.agents/
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Android / Gradle / JVM build artifacts
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.cxx/
+captures/
+*.hprof
+
+# Large ML / on-device LLM model weights (NEVER commit or bundle in APK assets)
+*.gguf
+*.task
+*.litertlm
+*.bin
+*.tflite
+*.onnx
+
+# IDE & OS clutter
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,302 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobile-hybrid-ai-router.local/schemas/routing_decision.schema.json",
+  "title": "RouteDecision",
+  "description": "Deterministic cross-platform routing decision output emitted by Python router_core, Kotlin :router-core, and POST /v1/route/explain (PROJECT.md §5.1, §5.4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target",
+    "primary_reason",
+    "reason_codes",
+    "warnings",
+    "explanation",
+    "policy_level_triggered",
+    "privacy_mode",
+    "cloud_allowed",
+    "outbound_query",
+    "sanitized_query",
+    "estimated_input_tokens",
+    "effective_tau_low",
+    "effective_tau_high",
+    "effective_binary_tau",
+    "ml_prediction",
+    "top_features",
+    "pii_scan",
+    "cost_estimate",
+    "router_latency_ms"
+  ],
+  "properties": {
+    "request_id": { "type": ["string", "null"] },
+    "target": { "$ref": "#/$defs/RoutingTarget" },
+    "primary_reason": { "$ref": "#/$defs/ReasonCode" },
+    "reason_codes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/ReasonCode" }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "explanation": { "type": "string", "minLength": 1 },
+    "policy_level_triggered": {
+      "type": "string",
+      "enum": [
+        "L1_INPUT_VALIDATION",
+        "L2_PRIVACY_GUARD",
+        "L3_CONNECTIVITY_GUARD",
+        "L4_DEVICE_HEALTH_GUARD",
+        "L5_CONTEXT_WINDOW_GUARD",
+        "L6_ML_DECISION",
+        "L7_CASCADE_GATE"
+      ]
+    },
+    "privacy_mode": { "$ref": "#/$defs/PrivacyMode" },
+    "cloud_allowed": { "type": "boolean" },
+    "outbound_query": { "type": ["string", "null"] },
+    "sanitized_query": { "type": ["string", "null"] },
+    "estimated_input_tokens": { "type": "integer", "minimum": 0 },
+    "effective_tau_low": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "effective_tau_high": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "effective_binary_tau": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "ml_prediction": {
+      "anyOf": [{ "$ref": "#/$defs/MlPrediction" }, { "type": "null" }]
+    },
+    "top_features": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/FeatureContribution" }
+    },
+    "pii_scan": { "$ref": "#/$defs/PiiScanResult" },
+    "cost_estimate": { "$ref": "#/$defs/CostEstimate" },
+    "router_latency_ms": { "type": "number", "minimum": 0.0 },
+    "cascade_result": {
+      "anyOf": [{ "$ref": "#/$defs/CascadeDecision" }, { "type": "null" }]
+    }
+  },
+  "$defs": {
+    "RoutingTarget": {
+      "type": "string",
+      "enum": [
+        "LOCAL",
+        "CLOUD",
+        "LOCAL_THEN_CASCADE",
+        "BLOCKED_PRIVACY_NO_LOCAL",
+        "UNAVAILABLE_OFFLINE_NO_LOCAL",
+        "REJECTED_INVALID_INPUT"
+      ]
+    },
+    "PrivacyMode": {
+      "type": "string",
+      "enum": ["strict_local", "redact_then_cloud", "allow_cloud"]
+    },
+    "IntentClass": {
+      "type": "string",
+      "enum": [
+        "LOCAL_TRANSFORM",
+        "LOCAL_SIMPLE_QA",
+        "CLOUD_FRESHNESS",
+        "CLOUD_COMPLEX_RESEARCH"
+      ]
+    },
+    "ReasonCode": {
+      "type": "string",
+      "enum": [
+        "INVALID_EMPTY_PROMPT",
+        "PRIVACY_PII_FORCED_LOCAL",
+        "BLOCKED_PRIVACY_NO_LOCAL",
+        "PRIVACY_PII_REDACTED",
+        "PII_SENT_BY_USER_OPT_IN",
+        "OFFLINE_FORCED_LOCAL",
+        "UNAVAILABLE_OFFLINE_NO_LOCAL",
+        "STALE_OR_LIMITED_OFFLINE",
+        "POOR_NETWORK_LOCAL_BIAS",
+        "LOCAL_ENGINE_UNAVAILABLE",
+        "LOW_MEMORY_OFFLOAD_CLOUD",
+        "THERMAL_SEVERE_OFFLOAD_CLOUD",
+        "THERMAL_MODERATE_OFFLOAD_CLOUD",
+        "LOW_BATTERY_OFFLOAD_CLOUD",
+        "PROMPT_TOO_LONG_FOR_LOCAL",
+        "CLOUD_FRESHNESS_NEEDED",
+        "CLOUD_COMPLEX_RESEARCH",
+        "LOCAL_TRANSFORM",
+        "LOCAL_SIMPLE_QA",
+        "BORDERLINE_LOCAL_ATTEMPT_CASCADE",
+        "CASCADED_LOW_LOCAL_CONFIDENCE",
+        "CASCADE_ACCEPTED_LOCAL",
+        "CASCADE_BLOCKED_PRIVACY",
+        "CASCADE_BLOCKED_OFFLINE",
+        "CASCADE_MAX_HOPS_REACHED",
+        "USER_DEEPENED"
+      ]
+    },
+    "PiiCategory": {
+      "type": "string",
+      "enum": [
+        "EMAIL",
+        "PHONE",
+        "SSN",
+        "CREDIT_CARD",
+        "IBAN",
+        "ABA_ROUTING",
+        "API_KEY",
+        "IP_ADDRESS",
+        "DOB_LABELED",
+        "ADDRESS_LABELED"
+      ]
+    },
+    "PiiRiskTier": {
+      "type": "string",
+      "enum": ["HIGH", "MEDIUM"]
+    },
+    "PiiSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "risk_tier", "start", "end", "placeholder", "rule_id"],
+      "properties": {
+        "category": { "$ref": "#/$defs/PiiCategory" },
+        "risk_tier": { "$ref": "#/$defs/PiiRiskTier" },
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 1 },
+        "placeholder": {
+          "type": "string",
+          "pattern": "^\\[REDACTED_[A-Z_]+_[0-9]+\\]$"
+        },
+        "rule_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PiiScanResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_pii",
+        "has_high_risk",
+        "has_medium_risk",
+        "categories_detected",
+        "spans",
+        "redacted_prompt"
+      ],
+      "properties": {
+        "has_pii": { "type": "boolean" },
+        "has_high_risk": { "type": "boolean" },
+        "has_medium_risk": { "type": "boolean" },
+        "categories_detected": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/PiiCategory" }
+        },
+        "spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PiiSpan" }
+        },
+        "redacted_prompt": { "type": "string" }
+      }
+    },
+    "FeatureContribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "feature_type", "value", "cloud_contribution", "direction"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "feature_type": { "type": "string", "enum": ["tfidf", "dense"] },
+        "value": { "type": "number" },
+        "cloud_contribution": { "type": "number" },
+        "direction": { "type": "string", "enum": ["CLOUD", "LOCAL"] }
+      }
+    },
+    "MlPrediction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "class_probabilities",
+        "predicted_class",
+        "p_cloud",
+        "confidence",
+        "normalized_entropy",
+        "top_features"
+      ],
+      "properties": {
+        "model_id": { "type": "string", "minLength": 1 },
+        "class_probabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "LOCAL_TRANSFORM",
+            "LOCAL_SIMPLE_QA",
+            "CLOUD_FRESHNESS",
+            "CLOUD_COMPLEX_RESEARCH"
+          ],
+          "properties": {
+            "LOCAL_TRANSFORM": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "LOCAL_SIMPLE_QA": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "CLOUD_FRESHNESS": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+            "CLOUD_COMPLEX_RESEARCH": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+          }
+        },
+        "predicted_class": { "$ref": "#/$defs/IntentClass" },
+        "p_cloud": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "confidence": { "type": "number", "minimum": 0.5, "maximum": 1.0 },
+        "normalized_entropy": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "top_features": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/FeatureContribution" }
+        }
+      }
+    },
+    "CostEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "local_estimated_cost_usd",
+        "cloud_estimated_cost_usd",
+        "expected_cost_usd",
+        "pricing_model_id"
+      ],
+      "properties": {
+        "local_estimated_cost_usd": { "type": "number", "minimum": 0.0 },
+        "cloud_estimated_cost_usd": { "type": "number", "minimum": 0.0 },
+        "expected_cost_usd": { "type": "number", "minimum": 0.0 },
+        "pricing_model_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "CascadeDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "should_escalate",
+        "cascade_score",
+        "threshold",
+        "triggered_signals",
+        "reason_code",
+        "hop_count"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["ACCEPT_LOCAL", "ESCALATE_CLOUD", "KEEP_LOCAL_CLOUD_DISALLOWED"]
+        },
+        "should_escalate": { "type": "boolean" },
+        "cascade_score": { "type": "number", "minimum": 0.0 },
+        "threshold": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "triggered_signals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "REFUSAL_OR_STALENESS_CUE",
+              "REPETITION_LOOP",
+              "LOW_UNIQUE_TOKEN_RATIO",
+              "EMPTY_RESPONSE",
+              "DEGENERATE_SHORT_OUTPUT",
+              "LOW_MEAN_LOGPROB"
+            ]
+          }
+        },
+        "reason_code": { "$ref": "#/$defs/ReasonCode" },
+        "hop_count": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

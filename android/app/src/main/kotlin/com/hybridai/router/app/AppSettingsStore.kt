@@ -1,0 +1,94 @@
+package com.hybridai.router.app
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.hybridai.router.core.PrivacyMode
+import com.hybridai.router.ondevice.LlmBackend
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class AppSettings(
+    val backendBaseUrl: String = BuildConfig.DEFAULT_BACKEND_URL,
+    val apiAuthToken: String = "",
+    val privacyMode: PrivacyMode = PrivacyMode.STRICT_LOCAL,
+    val preferredBackend: LlmBackend = LlmBackend.GPU,
+)
+
+interface SettingsRepository {
+    val settings: StateFlow<AppSettings>
+    fun currentSettings(): AppSettings
+    fun updateBackendBaseUrl(url: String)
+    fun updateApiAuthToken(token: String)
+    fun updatePrivacyMode(mode: PrivacyMode)
+    fun updatePreferredBackend(backend: LlmBackend)
+}
+
+/**
+ * Persistent [SharedPreferences]-backed settings store for `:app`.
+ *
+ * Defaults to [PrivacyMode.STRICT_LOCAL] and [BuildConfig.DEFAULT_BACKEND_URL].
+ */
+class AppSettingsStore(
+    private val prefs: SharedPreferences,
+) : SettingsRepository {
+
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+    )
+
+    private val _settings = MutableStateFlow(readInitialSettings())
+    override val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    override fun currentSettings(): AppSettings = _settings.value
+
+    override fun updateBackendBaseUrl(url: String) {
+        val cleaned = url.trim()
+        prefs.edit().putString(KEY_BACKEND_URL, cleaned).apply()
+        _settings.update { it.copy(backendBaseUrl = cleaned) }
+    }
+
+    override fun updateApiAuthToken(token: String) {
+        val cleaned = token.trim()
+        prefs.edit().putString(KEY_AUTH_TOKEN, cleaned).apply()
+        _settings.update { it.copy(apiAuthToken = cleaned) }
+    }
+
+    override fun updatePrivacyMode(mode: PrivacyMode) {
+        prefs.edit().putString(KEY_PRIVACY_MODE, mode.wireValue).apply()
+        _settings.update { it.copy(privacyMode = mode) }
+    }
+
+    override fun updatePreferredBackend(backend: LlmBackend) {
+        prefs.edit().putString(KEY_PREFERRED_BACKEND, backend.name).apply()
+        _settings.update { it.copy(preferredBackend = backend) }
+    }
+
+    private fun readInitialSettings(): AppSettings {
+        val url = prefs.getString(KEY_BACKEND_URL, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.DEFAULT_BACKEND_URL
+        val token = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
+        val privacyMode = prefs.getString(KEY_PRIVACY_MODE, null)
+            ?.let { raw -> runCatching { PrivacyMode.fromWireValue(raw) }.getOrNull() }
+            ?: PrivacyMode.STRICT_LOCAL
+        val backend = prefs.getString(KEY_PREFERRED_BACKEND, null)
+            ?.let { raw -> runCatching { LlmBackend.valueOf(raw) }.getOrNull() }
+            ?: LlmBackend.GPU
+        return AppSettings(
+            backendBaseUrl = url,
+            apiAuthToken = token,
+            privacyMode = privacyMode,
+            preferredBackend = backend,
+        )
+    }
+
+    companion object {
+        const val PREFS_NAME: String = "hybrid_ai_router_settings"
+        private const val KEY_BACKEND_URL: String = "backend_base_url"
+        private const val KEY_AUTH_TOKEN: String = "api_auth_token"
+        private const val KEY_PRIVACY_MODE: String = "privacy_mode"
+        private const val KEY_PREFERRED_BACKEND: String = "preferred_backend"
+    }
+}

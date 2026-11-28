@@ -1,0 +1,318 @@
+# Project: mobile-hybrid-ai-router
+
+> **Mobile Hybrid On-Device & Cloud AI Router** — Platform-agnostic hybrid AI routing architecture, calibrated lightweight ML router (`<5 ms`), async FastAPI web-research agent, zero-leakage 150-prompt benchmark suite, and deep Android reference client powered by Google AI Edge LiteRT-LM.
+
+---
+
+## 1. Architecture
+
+### System Overview & Data Flow
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│                     Android Reference Client (android/)                     │
+│  ┌─────────────────────┐  ┌──────────────────────┐  ┌───────────────────┐  │
+│  │ :app (Compose UI)   │  │ :telemetry (Android) │  │ :ondevice-llm     │  │
+│  │ - Minimal Chat UI   │  │ - BatteryManager     │  │ - LocalLlmEngine  │  │
+│  │ - Routing Badge+Why │  │ - PowerManager (ADPF)│  │ - LiteRtLmEngine  │  │
+│  │ - Telemetry HUD     │  │ - ConnectivityMgr    │  │   (0.18.0, GPU/CPU│  │
+│  │ - Deepen in Cloud   │  │ - ActivityMgr Memory │  │    single-thread) │  │
+│  │ - Citations & Model │  │ - Monotonic Nanos    │  │ - ModelCatalog    │  │
+│  │   Manager Sheet     │  │ - JSONL Exporter     │  │ - ModelManager    │  │
+│  └──────────┬──────────┘  └──────────┬───────────┘  └─────────┬─────────┘  │
+│             └────────────────────────┼────────────────────────┘            │
+│                                      ▼                                     │
+│             ┌─────────────────────────────────────────────────┐            │
+│             │ :router-core (Pure Kotlin JVM — KMP-Ready,      │            │
+│             │  ZERO android.* imports)                        │            │
+│             │  PiiDetector/Redactor → MlRouterClassifier      │            │
+│             │  → RoutingPolicyEngine → CascadeEvaluator       │            │
+│             │  → CostLatencyEstimator                         │            │
+│             └──────────┬─────────────────────────┬────────────┘            │
+└────────────────────────┼─────────────────────────┼─────────────────────────┘
+                         │ LOCAL / CASCADED        │ CLOUD (HTTPS JSON / SSE)
+                         ▼                         ▼
+             On-Device LiteRT-LM       ┌────────────────────────────────────┐
+             (.litertlm in filesDir)   │ FastAPI Research Backend (backend/)│
+                                       │ POST /v1/research & /research/stream│
+                                       │ POST /v1/route/explain (router_core)│
+                                       │ GET  /v1/health & /v1/models       │
+                                       │  Planner → Async Composite Search  │
+                                       │  → SSRF-Safe Fetcher → OpenAI-Comp │
+                                       │  SSE LLM (OpenRouter/OpenAI/Gemini)│
+                                       │  → Citation Verifier & Accounting  │
+                                       └────────────────────────────────────┘
+                                                   ▲
+                         ┌─────────────────────────┴────────────────────────┐
+                         │ Single Source of Truth (shared/) + Evals (evals/)│
+                         │ - shared/router_model/router_model_v1.json       │
+                         │ - shared/router_model/{pii_rules,policy,pricing} │
+                         │ - shared/conformance/golden_routing_cases.json   │
+                         │ - router_core/ (Python mirror, parity <= 1e-6)   │
+                         │ - evals/ (640+ train/val, 150 held-out, Pareto)  │
+                         └──────────────────────────────────────────────────┘
+```
+
+### Design Principles
+1. **True On-Device Inference (Zero Faking)**: Real Android local LLM runtime via **Google AI Edge LiteRT-LM (`com.google.ai.edge.litertlm:litertlm-android:0.18.0`)** (official successor to deprecated MediaPipe `tasks-genai`), behind a pluggable `LocalLlmEngine` interface (`llama.cpp` JNI / ML Kit Gemini Nano extension seam). Zero fake/canned LLM responses in production `src/main/` code.
+2. **Principled, Ultra-Fast Cross-Language ML Router (`< 5 ms` target, `< 20 ms` P95 SLA)**: Temperature-calibrated 4-class Multinomial Logistic Regression over explicit trained word (1–2g) + char (3–4g) TF-IDF vocabulary + 18 standardized structural/linguistic features, serialized in `shared/router_model/router_model_v1.json` and executed with `<= 1e-6` numerical parity in Python (`router_core`) and pure KMP-ready Kotlin (`android/router-core`).
+3. **Device-, Network-, & Privacy-Aware Routing**: Deterministic 7-level policy precedence combining real Android telemetry (with verified ADPF/Connectivity/Memory API gotchas handled) and checksum-validated on-device PII detection/redaction (`strict_local`, `redact_then_cloud`, `allow_cloud`).
+4. **Platform-Agnostic Core, Deep Android Reference Client**: FastAPI backend, versioned `/v1` REST+SSE JSON contract, shared model/policy/PII/pricing artifacts, eval harness, and pure Kotlin `:router-core` are 100% platform-agnostic (iOS skipped in v1).
+5. **Scientific Benchmark Integrity**: Zero train/eval data leakage enforced by automated tests (`0` exact overlap, max word-trigram Jaccard `< 0.50`) on a 150-prompt 6-bucket held-out set, beating a rule-based heuristic baseline, with explicit `[MEASURED]` vs `[MODELED FROM PROFILE]` vs `[LIVE_MEASURED]` provenance on every table, JSON artifact, and Pareto plot.
+
+---
+
+## 2. Feature Inventory
+
+Every feature discovered during Step 0 Survey is assigned to an owning milestone (zero unassigned features).
+
+| # | Feature | Description | Milestone | Source |
+|---|---------|-------------|-----------|--------|
+| F1 | Hybrid On-Device + Cloud Query Routing | End-to-end traffic controller routing simple queries locally and escalating complex/fresh queries to cloud research agent with graceful fallback | M1, M4, M6 | ORIGINAL_REQUEST, Survey 2/3 |
+| F2 | True Android On-Device LLM Runtime (`LiteRtLmEngine`) | Real `com.google.ai.edge.litertlm:litertlm-android:0.18.0` CPU/GPU streaming engine with single-thread executor, `Mutex`, `cancelProcess()`, close-once lifecycle, GPU→CPU fallback, and OpenCL/VNDK manifest entries | M3 | ORIGINAL_REQUEST (Trap 1), Survey 1/2/3 |
+| F3 | External Model Lifecycle & Download/Sideload Manager | `ModelCatalog` + `ModelManager` managing `.litertlm` files in `filesDir/models/` (never APK `assets/`), resumable download, atomic rename, SHA-256 & RAM/disk verification, warm `cacheDir` | M3 | ORIGINAL_REQUEST (Trap 1), Survey 2/3 |
+| F4 | Pluggable `LocalLlmEngine` Seam | Clean interface supporting LiteRT-LM primary runtime and future `llama.cpp` JNI / ML Kit Gemini Nano adapters without touching router/UI; test doubles strictly in `src/test/` | M3 | ORIGINAL_REQUEST (Trap 1), Survey 2/3 |
+| F5 | Portable Lightweight ML Classifier (`<20 ms`) | Calibrated 4-class Multinomial LogReg (`LOCAL_TRANSFORM`, `LOCAL_SIMPLE_QA`, `CLOUD_FRESHNESS`, `CLOUD_COMPLEX_RESEARCH`) over explicit word+char TF-IDF + 18 dense features in `shared/router_model/router_model_v1.json` (plus MLP ablation in training report) | M1 | ORIGINAL_REQUEST (Trap 2), Survey 2/3 |
+| F6 | Cross-Language Python ↔ Kotlin Router Parity | Single-source-of-truth artifacts + 60+ golden conformance vectors (`shared/conformance/golden_routing_cases.json`) proving exact decision equality and `\|Δp\| <= 1e-6` between Python and Kotlin (plus full 150-prompt parity in E2E) | M1, M3, M6 | ORIGINAL_REQUEST, Survey 2/3 |
+| F7 | Cascading Router & Multi-Signal Confidence Inspector | Tri-zone routing (`tau_low`, `tau_high`) attempting local first for borderline prompts, then evaluating output quality (refusal/cutoff/uncertainty cues, 4-gram repetition loop, degenerate shortness, optional runtime logprob) to auto-escalate (max 1 hop) | M1, M3, M4 | ORIGINAL_REQUEST (Trap 2), Survey 2/3 |
+| F8 | Explicit User "Deepen in Cloud" Escalation | One-tap action on local answers escalating the query to the cloud web-research agent (respecting offline & privacy rules), logged as `USER_DEEPENED` | M4 | ORIGINAL_REQUEST (Trap 2), Survey 2/3 |
+| F9 | Real Android Hardware & Network Telemetry Collector | Live `BatteryManager`, `PowerManager` (thermal status + ≥10s throttled cached `getThermalHeadroom`), `ConnectivityManager` (`INTERNET` + `VALIDATED` captive-portal check, metered, bandwidth), `ActivityManager.MemoryInfo` + `Debug.MemoryInfo` PSS, monotonic `SystemClock.elapsedRealtimeNanos()` | M3 | ORIGINAL_REQUEST (Elevated 1), Survey 2/3 |
+| F10 | Telemetry-Aware Routing Policy Engine | Strict 7-level deterministic policy precedence handling offline/captive-portal local fallback, poor-network local bias, low-battery/power-save offload, severe/moderate thermal offload, low-RAM/context-window offload with full reason codes & explanations | M1, M3 | ORIGINAL_REQUEST (Elevated 1), Survey 2/3 |
+| F11 | On-Device Checksum-Validated PII Detector | Portable Python/Kotlin regex + checksum scanner (`<2 ms`): Email, Phone (timestamp-safe), US SSN (SSA area/group/serial rules), Credit Card (Luhn mod-10), IBAN (ISO 7064 Mod-97-10), US ABA Routing (mod-10), API Keys/Secrets (`sk-`/`ghp_`/`AKIA`/JWT/PEM), IPv4/IPv6, labeled DOB/Address heuristics | M1, M3 | ORIGINAL_REQUEST (Elevated 2), Survey 2/3 |
+| F12 | Deterministic Indexed PII Redaction | Replaces detected spans with `[REDACTED_<TYPE>_<N>]` keeping redaction map strictly in-memory on device; idempotent; cloud sub-query planner strips `[REDACTED_*]` placeholders before web search | M1, M2, M3 | ORIGINAL_REQUEST (Elevated 2), Survey 2/3 |
+| F13 | Configurable Privacy Routing Modes | `strict_local` (default: hard-pins PII to local or `BLOCKED_PRIVACY_NO_LOCAL` — zero cloud leak), `redact_then_cloud` (sanitizes before cloud), `allow_cloud` (opt-in with explicit warning badge) | M1, M3, M4 | ORIGINAL_REQUEST (Elevated 2), Survey 2/3 |
+| F14 | Platform-Agnostic FastAPI Service & `/v1` REST/SSE API | FastAPI backend exposing `GET /v1/health`, `GET /v1/models`, `POST /v1/route/explain`, `POST /v1/research`, `POST /v1/research/stream` (SSE over POST), `X-Request-ID`, structured error envelopes, HTTP 503 when LLM provider unconfigured (zero fake answers) | M2 | ORIGINAL_REQUEST, Survey 1/2/3 |
+| F15 | Async Web-Search, SSRF-Safe Fetcher & Cited Synthesis | Concurrent async query planner → `CompositeSearchProvider` (dedupe/rank/circuit-breaker) → SSRF-hardened page fetcher (blocks private/loopback/metadata IPs + redirects, `trafilatura`/`bs4`) → streamed synthesis with verified inline `[n]` citations & hallucinated-ID stripping | M2 | ORIGINAL_REQUEST, Survey 2/3 |
+| F16 | Pluggable Cloud LLM & Web Search Providers | Env-driven OpenAI-compatible async SSE client (OpenRouter, OpenAI, Gemini OpenAI-compat, Anthropic via OpenRouter/native, Ollama/`litert-lm serve`) with `stream_options: {"include_usage": true}` + Search adapters: Tavily, Brave, Wikipedia, arXiv, HN Algolia, DuckDuckGo (best-effort timeout), plus injectable test Protocol | M2 | ORIGINAL_REQUEST, Survey 1/2/3 |
+| F17 | Stratified 150-Prompt Eval Set + Disjoint Train/Val Set | Disjoint `router_train_val.jsonl` (~640+ prompts across 4 classes + tricky negatives) and held-out `benchmark_prompts.jsonl` (150 prompts = 25 × 6 strata) with automated zero-leakage test (`0` exact overlap, max word-trigram Jaccard `< 0.50`) | M1 | ORIGINAL_REQUEST (Trap 3), Survey 2/3 |
+| F18 | 3-Setup Comparative Benchmark Harness & Pareto Plots | Benchmarks `Always-Local`, `Always-Cloud`, `Heuristic Baseline`, and `Hybrid ML Router (+ Cascade)` across 150 prompts + threshold sweep `τ ∈ [0.05, 0.95]`, reporting routing accuracy, FPR/FNR, ECE/Brier, TTFT/total P50/P95, cost/1k (LLM + web search), Markdown/JSON/CSV outputs, Matplotlib SVG/PNG Pareto frontier & diagnostic charts with explicit provenance tags + Mode 2 live runner | M5 | ORIGINAL_REQUEST (Trap 3), Survey 2/3 |
+| F19 | On-Device Android Telemetry Export & Importer | In-app JSONL session telemetry exporter (`TelemetryExporter`), `evals/src/router_evals/benchmark/android_import.py` ingestion script, and `docs/ON_DEVICE_VERIFICATION.md` physical-device profiling guide | M3, M4, M5 | ORIGINAL_REQUEST (Trap 1 & 3), Survey 2/3 |
+| F20 | Lean Jetpack Compose Reference Client (`:app`) | Minimal Material 3 single-screen UI: prompt bar, Privacy Mode pill, live Telemetry Bar (+ demo simulator toggle), message cards with prominent Routing Badge + expandable rationale/features/TTFT/latency/cost, clickable citations, "Deepen in Cloud", Settings & Model Manager sheet; manual `AppContainer` DI (no Hilt) | M4 | ORIGINAL_REQUEST (Trap 4), Survey 2/3 |
+| F21 | KMP-Ready Pure Kotlin `:router-core` Module | Pure `kotlin("jvm")` module with zero `android.*` dependencies + `RouterCliMain` CLI runner for automated Python↔Kotlin parity checks | M3 | ORIGINAL_REQUEST, Survey 2/3 |
+| F22 | Android-to-AI Systems Learning Guide (`docs/LEARNING_GUIDE.md`) | Structured walkthrough & study guide linked from `README.md` / `docs/`, mapping every AI/ML/systems concept (calibrated classification, temperature scaling, zero-leakage train/val/eval splits, Pareto frontiers, TTFT vs total latency, LiteRT-LM on-device constraints, ADPF/connectivity telemetry, SSE streaming, SSRF-safe web research agents) directly to actual repo files, data flows, and interview-ready talking points | M5 | ORIGINAL_REQUEST Follow-up (`2026-11-28T15:27:58Z`) |
+
+---
+
+## 3. Milestones
+
+| # | Name | Scope & Exclusive File Ownership | Dependencies | Status | Sub-Orch Conv ID |
+|---|------|----------------------------------|--------------|--------|------------------|
+| M1 | Shared Contracts, Python `router_core`, Disjoint Datasets & ML Training | `.gitignore`, `LICENSE`, `pyproject.toml`, `shared/**`, `router_core/**`, `evals/pyproject.toml`, `evals/datasets/{router_train_val,benchmark_prompts}.jsonl`, `evals/src/router_evals/{__init__.py,dataset.py,training/**}`, `evals/tests/test_{no_data_leakage,training_pipeline}.py`, `evals/results/training_report.json` | none | DONE (`81/81` pass, `val F1=0.9412`, `P95=1.57ms`, `90` golden vectors, `0` leakage) | `68e6cf3e7908a4658e9aa0b2c32c38dc` |
+| M2 | Platform-Agnostic FastAPI Cloud Research Agent | `backend/**`, `docs/API_CONTRACT.md` (+ root `pyproject.toml` workspace member) | M1 | DONE (`124/124` offline + `2/2` live pass, `ruff`/`mypy` 0, `141/141` adversarial probes, SSRF/gzip/SSE hardened) | `2df6149c3858eebf7490307d4c59ac50` |
+| M3 | Android Core (`:router-core`), Telemetry (`:telemetry`) & LiteRT-LM (`:ondevice-llm`) | `android/{settings,build}.gradle.kts`, `android/gradle.properties`, `android/gradle/**`, `android/gradlew*`, `android/router-core/**`, `android/telemetry/**`, `android/ondevice-llm/**` | M1 | DONE (`79/79` Gradle tests `2/2` uncached, `90/90` golden `6.78e-21`, `150/150` bench `1.39e-17`, Kotlin CPU `P95=0.62ms`, real `litertlm-android:0.18.0`) | `ba5c897353ddc3f451b8d1cc50abef04` |
+| M4 | Android Compose Reference Client (`:app`) | `android/app/**` | M2, M3 | DONE (`47/47` `:app` tests, `126/126` 4-module Gradle tests, `0` warnings, `app-debug.apk` built, unified `queryStateLock` + `pendingCleanupJobs` hardened) | `5ef6eb66f9e3df9201e19d4ac7f629bc` |
+| M5 | Benchmark Suite, Pareto Plots, CI, Docs & Learning Guide | `evals/datasets/hardware_profiles.json`, `evals/src/router_evals/{baselines.py,benchmark/**,reports/**}`, `evals/tests/test_{benchmark_and_reports,android_import}.py`, `evals/results/{router_eval_summary.md,router_eval_metrics.json,per_prompt_results.csv,pareto_frontier.svg,pareto_frontier.png,routing_diagnostics.png}`, `Makefile`, `.github/workflows/ci.yml`, `README.md`, `docs/{ARCHITECTURE,ON_DEVICE_VERIFICATION,LEARNING_GUIDE}.md` | M1, M2, M3, M4 | PLANNED | — |
+| E2E | E2E Testing Track (Parallel, Requirement-Driven Opaque-Box) | `TEST_INFRA.md`, `TEST_READY.md`, `tests/e2e/**` | none (runs parallel to M1–M5; tests target `PROJECT.md` contracts) | DONE (`295` tests across `F1`–`F22`, `TEST_READY.md` published, `106/106` live M1 green) | `b135d4028932598123f8fe021bafb784` |
+| M6 | Final Milestone: Phase 1 (E2E Tiers 1–4 Pass) & Phase 2 (Tier 5 Adversarial Hardening) | Cross-cutting integration fixes & Tier-5 adversarial tests across project | M1–M5, E2E (`TEST_READY.md`) | PLANNED | — |
+
+---
+
+## 4. Environment & Build Toolchain Mandates (Verified in Step 0 Survey)
+
+1. **Python Virtual Environment (`.venv`)**:
+   - System has active pyenv **Python 3.12.16** and **`uv 0.13.9`** (`/opt/pipx/bin/uv`).
+   - Do **NOT** use `/opt/pipx/bin/pytest` (isolated pipx venv). Workers MUST initialize and use a repo-local `.venv` via `uv venv .venv --python 3.12` and install workspace packages (`router_core`, `backend`, `evals`) + dev/test deps (`fastapi`, `uvicorn[standard]`, `httpx`, `pydantic`, `pydantic-settings`, `pytest`, `pytest-asyncio`, `scikit-learn`, `numpy`, `scipy`, `matplotlib`, `trafilatura`, `beautifulsoup4`, `jsonschema`, `respx`). Always invoke `.venv/bin/pytest` / `.venv/bin/python`.
+2. **CRITICAL — Android Gradle Repository Order (Maven Central HTTP 429 Bypass)**:
+   - `repo1.maven.org` and `repo.maven.apache.org` return Cloudflare **HTTP 429** from this VM's egress IP.
+   - **Google's official Maven Central mirror (`https://maven-central.storage-download.googleapis.com/maven2/`)** and **Google Maven (`https://dl.google.com/dl/android/maven2/`)** return **HTTP 200** in <100 ms.
+   - `android/settings.gradle.kts` **MUST** configure repositories in this exact order in BOTH `pluginManagement.repositories` and `dependencyResolutionManagement.repositories`:
+     ```kotlin
+     google()
+     maven("https://maven-central.storage-download.googleapis.com/maven2/")
+     gradlePluginPortal() // in pluginManagement only
+     mavenCentral()       // fallback only
+     ```
+3. **Android Toolchain Matrix (Pre-installed JDK 21 + `/opt/android-sdk`)**:
+   - `ANDROID_HOME=/opt/android-sdk` (platforms `android-34`, `android-35`, `android-36`; `build-tools` `33.0.2`, `34.0.0`, `35.0.0`; licenses pre-accepted; no NDK/emulator/`/dev/kvm`).
+   - Pin: **Gradle Wrapper `8.13`**, **AGP `8.13.2`**, **Kotlin `2.4.21`**, **`compileSdk = 35`**, **`minSdk = 24`**, **`targetSdk = 35`**, **`buildToolsVersion = "35.0.0"`**, **Java 17 bytecode target** (compiling on JDK 21).
+   - Pin **`com.google.ai.edge.litertlm:litertlm-android:0.18.0`** (carries Kotlin 2.4 metadata; verified against Nov 27, 2026 official Android Developers LiteRT-LM guide; avoids `0.19.1` GPU conversation leak Issue #4567). **Do NOT use Hilt** (use clean manual `AppContainer` DI).
+4. **Network & Keyless Search Realities**:
+   - All paid cloud LLM & search API key env vars are UNSET in this devbox.
+   - DuckDuckGo (`duckduckgo.com` / `html.` / `lite.`) times out from this VM; **Wikipedia API (`en.wikipedia.org/w/api.php`)**, **arXiv API (`export.arxiv.org/api/query`)**, and **HN Algolia API (`hn.algolia.com/api/v1/search`)** respond HTTP 200 (<220 ms) keyless.
+   - Automated test suites MUST pass offline (`pytest -m "not live_network"`) using injectable protocols/MockWebServer/respx while live keyless smoke tests are marked `@pytest.mark.live_network`.
+
+---
+
+## 5. Interface Contracts
+
+### 5.1 Shared Model, PII, Policy & Pricing Artifacts (`shared/router_model/`)
+
+1. **`shared/router_model/router_model_v1.json`** (validated by `shared/schemas/router_model.schema.json`):
+   - `schema_version`: `"1.0.0"`, `model_id`: `"hybrid-router-multinomial-v1"`, `architecture`: `"tfidf_dense_multinomial_logreg"`, `classes`: `["LOCAL_TRANSFORM", "LOCAL_SIMPLE_QA", "CLOUD_FRESHNESS", "CLOUD_COMPLEX_RESEARCH"]`, `train_dataset_sha256`, `artifact_sha256`.
+   - `calibration`: `{ "temperature": <float > 0> }` (fitted on validation split only).
+   - `thresholds`: `{ "tau_low": 0.38, "tau_high": 0.62, "default_binary_tau": 0.50 }`.
+   - `text_preprocessing`: lowercase + NFKC + collapse whitespace to single ASCII space + trim; word regex `[a-z0-9]+(?:'[a-z0-9]+)?` (1–2 grams); char_wb 3–4 grams on `" " + normalized + " "`; sublinear TF `1.0 + ln(count)`; frozen `idf`; L2 normalization over sparse TF-IDF vector in ascending index order (`float64`/`Double`).
+   - `tfidf_vocab`: explicit trained map `{ "<prefix>:<term>": { "index": int, "idf": float, "weights": [w0, w1, w2, w3] } }` (`w:` for word, `c:` for char).
+   - `dense_features`: ordered list of **18 deterministic numeric features** (`name`, `mean`, `std`, `weights: [w0, w1, w2, w3]`):
+     1. `char_len_log1p` — `ln(1 + len(raw_trimmed))`
+     2. `word_count_log1p` — `ln(1 + len(word_tokens))`
+     3. `sentence_count` — count of sentence segments (`[.!?]+` or newline splits, min 1 if non-empty)
+     4. `avg_word_len` — mean length of word tokens (0.0 if empty)
+     5. `question_mark_count` — count of `?`
+     6. `has_multiple_questions` — `1.0` if `question_mark_count >= 2` else `0.0`
+     7. `newline_count` — count of `\n` in raw text
+     8. `list_item_count` — count of lines starting with `- `, `* `, `• `, or `\d+[.)] `
+     9. `code_markup_ratio` — fraction of chars in `` `{}[]<>;=/\ ``
+     10. `embedded_block_indicator` — `1.0` if contains triple backticks, `:` followed by >=60 chars, or quoted block >=40 chars else `0.0`
+     11. `url_count` — count of `https?://` matches
+     12. `digit_ratio` — fraction of ASCII digits over `max(1, len(raw_trimmed))`
+     13. `recent_year_count` — count of `\b202[4-9]\b` matches
+     14. `temporal_recency_cue_count` — count of matches from shared canonical list (`latest`, `today`, `currently`, `recent`, `recently`, `this week`, `this month`, `this year`, `right now`, `breaking`, `news`, `price of`, `stock price`, `weather`, `score`, `release notes`, `version`, `up to date`, `current`)
+     15. `comparative_research_cue_count` — count of matches from shared canonical list (`compare`, `comparison`, `versus`, `vs`, `trade-off`, `tradeoff`, `tradeoffs`, `pros and cons`, `benchmark`, `benchmarks`, `deep dive`, `analyze`, `analysis`, `evaluate`, `architecture`, `survey`, `report`)
+     16. `citation_web_cue_count` — count of matches from shared canonical list (`cite`, `citation`, `citations`, `sources`, `with links`, `search the web`, `look up`, `find online`, `verify online`, `references`)
+     17. `local_transform_prefix` — `1.0` if normalized prompt begins with (`summarize`, `rewrite`, `rephrase`, `paraphrase`, `proofread`, `fix grammar`, `classify`, `categorize`, `extract`, `translate`, `shorten`, `make concise`, `convert to`, `format as`, `bullet points`, `tl;dr`, `tldr`, `draft an email`, `polish`) else `0.0`
+     18. `estimated_tokens_ratio` — `(len(raw_trimmed) / 4.0) / 768.0` (capped at `4.0`)
+   - `intercepts`: `[b0, b1, b2, b3]`.
+   - **Forward pass (identical IEEE-754 `float64`/`Double` in Python & Kotlin)**:
+     - For each class $k \in \{0,1,2,3\}$: `z_k = (dot(tfidf_norm, W_tfidf[k]) + dot(dense_std, W_dense[k]) + b_k) / T`.
+     - Numerically stable softmax `p_k = exp(z_k - max(z)) / sum_j exp(z_j - max(z))`.
+     - `p_cloud = p_2 + p_3` (`CLOUD_FRESHNESS + CLOUD_COMPLEX_RESEARCH`), `confidence = max(p_cloud, 1.0 - p_cloud)`, `normalized_entropy = -sum(p_k * ln(max(p_k, 1e-12))) / ln(4)`.
+
+2. **`shared/router_model/pii_rules_v1.json`**:
+   - Portable regex patterns strictly in Python `re` ∩ Kotlin `Regex` syntax + validator flags (`luhn`, `iban_mod97`, `aba_mod10`, `ssn_ssa_valid`) + risk tier (`HIGH` vs `MEDIUM`).
+   - Categories: `EMAIL`, `PHONE`, `SSN`, `CREDIT_CARD`, `IBAN`, `ABA_ROUTING`, `API_KEY`, `IP_ADDRESS`, `DOB_LABELED`, `ADDRESS_LABELED`.
+   - Overlap resolution: deterministic longest-span-first, then highest priority, then leftmost start offset.
+   - Indexed redaction: `[REDACTED_<TYPE>_<N>]` (1-indexed per category, deduplicating identical raw values to the same placeholder index within a prompt; idempotent on already-redacted text).
+
+3. **`shared/router_model/policy_defaults_v1.json`** & **Strict 7-Level `RoutingPolicyEngine` Precedence**:
+   Evaluated strictly top-to-bottom:
+   - **L1 Input Validation**: Empty/blank prompt → reject (`INVALID_EMPTY_PROMPT`).
+   - **L2 Privacy Guard (`PiiScanResult` + `PrivacyMode`)**:
+     - `hasHighRisk && STRICT_LOCAL`: hard-pin `LOCAL` (`PRIVACY_PII_FORCED_LOCAL`) if `local_engine.is_loaded`; else `BLOCKED_PRIVACY_NO_LOCAL` (NEVER sends raw PII to cloud!).
+     - `hasHighRisk && REDACT_THEN_CLOUD`: cloud allowed ONLY with `sanitized_query` (`PRIVACY_PII_REDACTED`).
+     - `hasHighRisk && ALLOW_CLOUD`: cloud allowed with warning `PII_SENT_BY_USER_OPT_IN`.
+   - **L3 Connectivity Guard (`DeviceContext.network`)**:
+     - `!is_connected || !is_validated` (offline or captive portal): hard-pin `LOCAL` (`OFFLINE_FORCED_LOCAL`, plus warning `STALE_OR_LIMITED_OFFLINE` if ML wanted cloud) if `local_engine.is_loaded`; else `UNAVAILABLE_OFFLINE_NO_LOCAL`.
+     - `downstream_kbps in 1..250` (poor cellular) AND `p(CLOUD_FRESHNESS) < 0.65`: raise effective cloud threshold by `+0.15` (`POOR_NETWORK_LOCAL_BIAS`).
+   - **L4 Device Health / Resource Offload Guard** (only when cloud permitted by L2 & L3):
+     - `!local_engine.is_loaded` → `CLOUD` (`LOCAL_ENGINE_UNAVAILABLE`).
+     - `memory.low_memory || memory.avail_mem_mb < min_free_ram_mb` (default `512`) → `CLOUD` (`LOW_MEMORY_OFFLOAD_CLOUD`).
+     - `thermal.effective_status >= SEVERE` → `CLOUD` (`THERMAL_SEVERE_OFFLOAD_CLOUD`); `thermal.effective_status == MODERATE && p_cloud >= 0.25` → `CLOUD` (`THERMAL_MODERATE_OFFLOAD_CLOUD`).
+     - `((!battery.is_charging && battery.level_pct in 0..low_battery_pct) || battery.power_save_mode) && (p_cloud >= 0.25 || estimated_tokens > 256)` → `CLOUD` (`LOW_BATTERY_OFFLOAD_CLOUD`, default `low_battery_pct = 15`).
+   - **L5 Context Window Guard** (when cloud permitted):
+     - `estimated_tokens > max_local_input_tokens` (default `768`) → `CLOUD` (`PROMPT_TOO_LONG_FOR_LOCAL`).
+   - **L6 Calibrated ML Decision + Cascading Band**:
+     - `p_cloud >= tau_high` → `CLOUD` (`CLOUD_FRESHNESS_NEEDED` if `p_2 >= p_3` else `CLOUD_COMPLEX_RESEARCH`).
+     - `p_cloud <= tau_low` → `LOCAL` (`LOCAL_TRANSFORM` if `p_0 >= p_1` else `LOCAL_SIMPLE_QA`).
+     - `tau_low < p_cloud < tau_high` → `LOCAL_THEN_CASCADE` (`BORDERLINE_LOCAL_ATTEMPT_CASCADE`) if cascading enabled, else binary split at `default_binary_tau`.
+   - **L7 Post-Local Cascading Gate (`CascadeEvaluator`)** (only when cloud permitted by L2 & L3; max 1 cascade hop):
+     - Refusal/staleness/cutoff cues → `+0.60`; 4-gram repetition loop (`>=3` repeats) or low unique-token ratio (`<0.35` on `>=30` tokens) → `+0.60`; empty/abnormally short (`<12` chars on non-classification prompt) → `+0.50`; optional `mean_token_logprob < -1.5` → `+0.45`.
+     - If `cascade_score >= 0.50` → `ESCALATE_CLOUD` (`CASCADED_LOW_LOCAL_CONFIDENCE`), else `ACCEPT_LOCAL`.
+
+4. **`shared/router_model/pricing_v1.json`**:
+   - Per-1M input/output USD rates for cloud models (e.g., `google/gemini-2.5-flash`, `openai/gpt-4o-mini`, `anthropic/claude-3.5-sonnet`, `local/on-device = 0.0`) AND per-search-query USD rates (`tavily_basic = 0.008`, `tavily_advanced = 0.016`, `brave = 0.005`, `wikipedia = 0.0`, `arxiv = 0.0`, `hn_algolia = 0.0`, `duckduckgo = 0.0`).
+
+5. **`shared/conformance/golden_routing_cases.json`**:
+   - **>= 60 deterministic vectors** testing all 4 intent classes, threshold boundaries, Unicode/punctuation/code, all PII rules (valid & invalid Luhn/IBAN/ABA/SSN) across all 3 privacy modes, full device/network/thermal/battery/RAM precedence conflicts, and cascade trigger/non-trigger cases.
+   - Both Python `router_core` and Kotlin `:router-core` MUST pass 100% of vectors with exact `target`/`primary_reason`/`pii_detected`/`redacted_prompt`/`cascade_should_escalate` and `|Δp| <= 1e-6`.
+
+### 5.2 Shared `DeviceContext` DTO Contract
+- JSON fields: `platform`, `os_api_level`, `device_model`, `battery { level_pct, is_charging, temperature_c, power_save_mode }`, `thermal { status, headroom, effective_status }`, `memory { avail_mem_mb, total_mem_mb, low_memory, process_pss_mb }`, `network { is_connected, is_validated, is_metered, transport, downstream_kbps }`, `local_engine { runtime, model_id, backend, is_loaded }`.
+- Android `:telemetry` MUST enforce:
+  - `PowerManager.getThermalHeadroom(10)` synchronized + cached `>= 10_000 ms` monotonic interval; ignore `NaN`/`0f`; `effective_status = max(status, headroomHeuristic)` (`>=0.85 LIGHT`, `>=0.95 MODERATE`, `>=1.0 SEVERE`).
+  - `ConnectivityManager` checks BOTH `NET_CAPABILITY_INTERNET` AND `NET_CAPABILITY_VALIDATED`; unregister callbacks on cleanup.
+  - `ActivityManager.getMemoryInfo()` + `Debug.getMemoryInfo().totalPss` (NEVER dead `TRIM_MEMORY_RUNNING_*`).
+  - `BatteryManager.getIntProperty(BATTERY_PROPERTY_CAPACITY)` fallback to sticky `ACTION_BATTERY_CHANGED` when `Integer.MIN_VALUE`; `EXTRA_TEMPERATURE / 10.0`.
+  - Monotonic `SystemClock.elapsedRealtimeNanos()` for router latency, TTFT, total latency, and decode tok/s.
+
+### 5.3 Android `:ondevice-llm` Contract (`LiteRtLmEngine`)
+- `LocalLlmEngine` interface: `val availability: StateFlow<EngineState>`, `suspend fun loadModel(config: LocalModelConfig): Result<Unit>`, `fun generateStream(prompt: String, systemPrompt: String?, maxTokens: Int): Flow<LocalStreamEvent>`, `suspend fun cancelActiveGeneration()`, `suspend fun unload()`.
+- `LiteRtLmEngine` wraps `com.google.ai.edge.litertlm:litertlm-android:0.18.0` via a thin testable `LiteRtRuntimeAdapter` (real production adapter in `src/main/`, test double strictly in `src/test/`):
+  - Dedicated single-thread executor + `Mutex` owning `Engine` and active `Conversation`.
+  - Automatic `Backend.GPU()` → `Backend.CPU()` fallback if OpenCL/GPU init fails.
+  - Safe lifecycle: call `cancelProcess()` until active stream settles before `conversation.close()`, then `engine.close()` exactly once; never close an uninitialized engine.
+  - Manifest declares `<uses-native-library android:name="libvndksupport.so" android:required="false" />` and `<uses-native-library android:name="libOpenCL.so" android:required="false" />`.
+  - `ModelManager` stores `.litertlm` files in `context.filesDir/models/` (never `assets/`), verifies SHA-256 + free disk + RAM headroom, supports resumable HTTP download + atomic rename + sideloaded file path registration.
+
+### 5.4 Platform-Agnostic FastAPI `/v1` Protocol (`backend/`)
+- **Endpoints**:
+  - `GET /v1/health` → `{ status, version, llm_provider, llm_configured, llm_model, search_providers, router_model_id }`
+  - `GET /v1/models` → supported cloud/local model profiles & pricing table from `shared/router_model/pricing_v1.json`
+  - `POST /v1/route/explain` → executes shared `router_core` on `{ query, privacy_mode, device_context, enable_cascade }` → full `RouteDecision` + `pii_scan` + `top_features` + `router_latency_ms`
+  - `POST /v1/research` → non-streaming cited research response (`request_id`, `answer`, `citations[]`, `sub_queries[]`, `search_status` [`ok`|`degraded`|`skipped`], `provider`, `usage` [`prompt_tokens`, `completion_tokens`, `total_tokens`, `search_queries_count`, `llm_cost_usd`, `search_cost_usd`, `total_cost_usd`, `usage_estimated`], `timing` [`plan_ms`, `search_ms`, `fetch_ms`, `llm_ttft_ms`, `e2e_ttft_ms`, `total_ms`], `citation_coverage_ratio`)
+  - `POST /v1/research/stream` → SSE (`Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`) emitting typed events:
+    - `event: status` → `{"stage": "planning"|"searching"|"fetching"|"synthesizing", "detail": "...", "elapsed_ms": ...}`
+    - `event: sources` → `{"sub_queries": [...], "citations": [...], "search_status": "ok"|"degraded", "search_ms": ...}`
+    - `event: delta` → `{"text": "...", "token_index": N}` (first non-empty delta = client TTFT!)
+    - `event: done` → full final summary (`request_id`, `answer`, `citations`, `sub_queries`, `search_status`, `provider`, `usage`, `timing`, `citation_coverage_ratio`, `finish_reason`)
+    - `event: error` → `{"code": "...", "message": "...", "retryable": bool, "request_id": "..."}`
+- **Error Envelope (pre-stream 4xx/5xx)**: `{"error": {"code": "...", "message": "...", "retryable": bool, "request_id": "..."}}` + `X-Request-ID` header.
+- **Zero-Faking & Security Mandates**:
+  - If `LLM_API_KEY` / `LLM_BASE_URL` is unconfigured on live `/v1/research*` call → return HTTP `503` (`LLM_PROVIDER_UNCONFIGURED`), NEVER canned fake answers.
+  - Strip `[REDACTED_*]` placeholders from search sub-queries before dispatching to search providers.
+  - SSRF-safe `fetcher.py` resolves DNS and blocks private RFC1918, loopback, link-local/cloud metadata (`169.254.0.0/16`, `fe80::/10`), multicast, non-`http(s)` schemes, AND re-validates every redirect hop (`max_bytes = 1_500_000`, `timeout = 6s`).
+  - Citation verifier strips/flags out-of-range `[n]` indices and never fabricates URLs; if all search providers fail, degrades gracefully with `search_status: "degraded"`, `citations: []`, and explicit note.
+
+### 5.5 Zero-Leakage Evaluation & Provenance Contract (`evals/`)
+- **Datasets**:
+  - `evals/datasets/router_train_val.jsonl`: `>= 600` prompts across the 4 intent classes + tricky negatives (stratified 80/20 train/val, `seed=42`).
+  - `evals/datasets/benchmark_prompts.jsonl`: **150 held-out prompts** (25 × 6 buckets: `rewrite_summarize`, `classification_extraction`, `simple_static_qa`, `live_web_freshness`, `multi_step_synthesis`, `edge_cases`).
+  - Zero-leakage test enforces `0` exact normalized matches AND max word-trigram Jaccard `< 0.50` across every `(train_val, benchmark)` pair.
+- **Provenance Tags (Mandatory — Zero Fabrication)**:
+  - `[MEASURED]` — directly computed on executed Python/Kotlin code (150-prompt routing accuracy, FPR, FNR, Macro-F1, ECE, Brier, ML vs Heuristic delta, Python & Kotlin JVM router latency P50/P95/P99, PII/Offline/Thermal/Battery policy checks).
+  - `[MODELED FROM PROFILE]` — Pareto sweep combining `[MEASURED]` 150-prompt per-prompt routing decisions with explicitly cited `evals/datasets/hardware_profiles.json` + `shared/router_model/pricing_v1.json`.
+  - `[LIVE_MEASURED]` — Mode 2 (`e2e_live_bench.py`) live runtime execution or Mode 3 (`android_import.py`) real physical Android JSONL telemetry.
+
+---
+
+## 6. Code Layout
+
+```text
+mobile-hybrid-ai-router/
+├── PROJECT.md                          # Living architecture & milestone index
+├── TEST_INFRA.md                       # E2E testing track specification
+├── TEST_READY.md                       # E2E suite completion signal
+├── README.md                           # Overview, benchmarks, Pareto plots, quickstart
+├── LICENSE                             # MIT License
+├── Makefile                            # Unified dev, test, eval, android targets
+├── pyproject.toml                      # Root uv workspace / tooling config
+├── .gitignore                          # Excludes .venv, build, *.apk, weights, .agents/
+├── .github/workflows/ci.yml            # Python + Android + Parity + Eval CI
+├── docs/
+│   ├── ARCHITECTURE.md                 # Deep systems design & trade-off rationale
+│   ├── API_CONTRACT.md                 # Platform-agnostic /v1 REST + SSE spec
+│   ├── ON_DEVICE_VERIFICATION.md       # Physical Android profiling & adb import guide
+│   └── LEARNING_GUIDE.md               # Android-to-AI systems walkthrough, file map & interview talking points
+├── shared/
+│   ├── schemas/                        # JSON Schemas (model, decision, API, telemetry)
+│   ├── router_model/                   # router_model_v1.json, pii_rules_v1.json, policy_defaults_v1.json, pricing_v1.json
+│   └── conformance/                    # golden_routing_cases.json (60+ Py<->Kt vectors)
+├── router_core/                        # Python mirror of Kotlin :router-core
+│   ├── pyproject.toml
+│   ├── src/router_core/                # types, model_loader, features, classifier, pii, policy, cascade, cost, engine
+│   └── tests/                          # features/classifier, pii, policy/cascade, golden conformance, latency SLA
+├── backend/                            # Platform-agnostic FastAPI cloud research agent
+│   ├── pyproject.toml, .env.example, Dockerfile
+│   ├── src/research_backend/           # config, schemas, planner, fetcher, citations, accounting, agent, main, llm/, search/
+│   └── tests/                          # ssrf/fetcher, search adapters, llm streaming, citations, api/sse, live smoke
+├── evals/                              # Zero-leakage training, 150-prompt benchmarks, plots
+│   ├── pyproject.toml
+│   ├── datasets/                       # router_train_val.jsonl, benchmark_prompts.jsonl, hardware_profiles.json
+│   ├── src/router_evals/               # dataset, baselines, training/, benchmark/, reports/
+│   ├── results/                        # training_report.json, router_eval_summary.md, metrics.json, csv, pareto.{svg,png}, diagnostics.png
+│   └── tests/                          # no_data_leakage, training_pipeline, benchmark_and_reports, android_import
+├── android/                            # Deep Android reference client (Gradle 8.13, AGP 8.13.2, Kotlin 2.4.21)
+│   ├── settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew, gradlew.bat, gradle/
+│   ├── router-core/                    # Pure Kotlin JVM (KMP-ready, ZERO android.* deps) + RouterCliMain
+│   ├── telemetry/                      # Android library: Battery, ADPF Thermal, Connectivity, Memory, TTFT/TPS, JSONL export
+│   ├── ondevice-llm/                   # Android library: LocalLlmEngine, LiteRtLmEngine (0.18.0), ModelCatalog, ModelManager
+│   └── app/                            # Minimal Jetpack Compose M3 client, CloudResearchClient SSE, HybridQueryOrchestrator, AppContainer
+└── tests/
+    └── e2e/                            # Requirement-driven 4-tier opaque-box E2E test suite (+ Tier 5 adversarial tests)
+```
+
+---
+
+## 7. Verification Commands & Integrity Rules
+
+### Canonical Verification Commands
+- **Python unit/integration/zero-leakage**: `.venv/bin/pytest router_core/tests backend/tests evals/tests -m "not live_network"`
+- **Android unit, Robolectric, golden parity & APK build**: `(cd android && ./gradlew :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug)`
+- **Benchmark & Pareto plot regeneration**: `make eval`
+- **Full E2E Suite (once `TEST_READY.md` published)**: command recorded in `TEST_READY.md`
+
+### Zero-Tolerance Integrity Rules
+- NEVER hardcode test answers, fake local LLM outputs in production `src/main/`, or fabricate cloud/phone benchmark measurements.
+- NEVER train or tune the router classifier on `evals/datasets/benchmark_prompts.jsonl`.
+- NEVER bundle `.litertlm`/`.gguf` weights inside APK `assets/` or commit `.agents/` metadata.
+- Every milestone passes ONLY via strict AND gate: 2 Reviewers APPROVE + 2 Challengers confirm + Forensic Auditor (`teamwork_preview_auditor`) CLEAN.

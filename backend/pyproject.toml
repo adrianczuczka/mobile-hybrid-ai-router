@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "research-backend"
+version = "1.0.0"
+description = "Platform-agnostic FastAPI cloud web-research agent and routing explain API for mobile-hybrid-ai-router"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+  "router-core",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "httpx>=0.27",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "trafilatura>=1.12",
+  "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.24",
+  "respx>=0.21",
+  "jsonschema>=4.20",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[project.scripts]
+research-backend = "research_backend.main:run"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/research_backend"]

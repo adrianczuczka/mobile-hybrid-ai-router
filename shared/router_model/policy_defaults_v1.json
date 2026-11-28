@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "policy_id": "mobile-hybrid-policy-v1",
+  "thresholds": {
+    "min_free_ram_mb": 512,
+    "min_free_ram_before_load_mb": 1536,
+    "low_battery_pct": 15,
+    "low_battery_p_cloud": 0.25,
+    "low_battery_token_threshold": 256,
+    "thermal_moderate_p_cloud": 0.25,
+    "thermal_severe_min_status": "SEVERE",
+    "thermal_headroom_light": 0.85,
+    "thermal_headroom_moderate": 0.95,
+    "thermal_headroom_severe": 1.0,
+    "max_local_input_tokens": 768,
+    "chars_per_token_estimate": 4.0,
+    "poor_network_max_kbps": 250,
+    "poor_network_freshness_override": 0.65,
+    "poor_network_threshold_boost": 0.15,
+    "max_effective_threshold": 0.99
+  },
+  "privacy": {
+    "default_mode": "strict_local",
+    "pin_on_high_risk_only": true
+  },
+  "cascade": {
+    "enabled_by_default": true,
+    "max_cascade_hops": 1,
+    "escalate_threshold": 0.50,
+    "weights": {
+      "refusal_staleness_cue": 0.60,
+      "repetition_or_low_diversity": 0.60,
+      "degenerate_short_output": 0.50,
+      "low_mean_logprob": 0.45
+    },
+    "repetition_ngram_size": 4,
+    "repetition_min_repeats": 3,
+    "low_diversity_min_tokens": 30,
+    "low_diversity_max_unique_ratio": 0.35,
+    "min_non_classification_chars": 12,
+    "min_mean_token_logprob": -1.5,
+    "classification_prompt_prefixes": [
+      "classify",
+      "categorize",
+      "label",
+      "sentiment",
+      "tag"
+    ],
+    "classification_prompt_phrases": [
+      "yes or no",
+      "true or false",
+      "positive or negative",
+      "one word",
+      "single word",
+      "spam or ham",
+      "label as",
+      "which category",
+      "what sentiment"
+    ],
+    "refusal_staleness_patterns": [
+      "as an (?:ai|language model)",
+      "as of my (?:last )?(?:knowledge )?cutoff",
+      "my (?:knowledge|training data) (?:cuts off|cutoff|only goes up to|is limited to)",
+      "i (?:do not|don['\u2019]t) have access to (?:real-?time|live|current|up-to-date|recent|the internet|web|browsing)",
+      "i (?:cannot|can['\u2019]t) (?:browse|search|access) (?:the )?(?:web|internet|online|live)",
+      "i (?:cannot|can['\u2019]t) verify (?:current|recent|live|latest|up-to-date)",
+      "i(?: am|['\u2019]m) (?:not sure|unsure|unable to confirm|unable to verify)",
+      "i (?:do not|don['\u2019]t) know the (?:current|latest|recent|live)",
+      "please check (?:online|a live|the latest|recent) (?:sources|news|prices|website)",
+      "no real-?time (?:data|information|access)",
+      "information (?:may be|might be|could be) outdated"
+    ]
+  }
+}

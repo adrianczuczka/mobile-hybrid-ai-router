@@ -1,0 +1,217 @@
+{
+  "schema_version": "1.0.0",
+  "rules_version": "pii-rules-v1",
+  "engine_flags": {
+    "ascii_only": true
+  },
+  "placeholder_template": "[REDACTED_{category}_{index}]",
+  "overlap_policy": "longest_span_then_priority_then_leftmost",
+  "validator_config": {
+    "iban_country_lengths": {
+      "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16,
+      "BG": 22, "BH": 22, "BR": 29, "BY": 28, "CH": 21, "CR": 22, "CY": 28,
+      "CZ": 24, "DE": 22, "DK": 18, "DO": 28, "EE": 20, "EG": 29, "ES": 24,
+      "FI": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18,
+      "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23,
+      "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32,
+      "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24,
+      "ME": 22, "MK": 19, "MR": 27, "MT": 31, "MU": 30, "NL": 18, "NO": 15,
+      "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22,
+      "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27,
+      "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22,
+      "VG": 24, "XK": 20
+    }
+  },
+  "rules": [
+    {
+      "id": "api_key_pem",
+      "category": "API_KEY",
+      "risk_tier": "HIGH",
+      "priority": 100,
+      "pattern": "-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----[A-Za-z0-9+/=\\r\\n \\t]{10,8192}-----END (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----",
+      "ignore_case": false,
+      "match_group": 0,
+      "validator": null
+    },
+    {
+      "id": "api_key_prefixed",
+      "category": "API_KEY",
+      "risk_tier": "HIGH",
+      "priority": 99,
+      "pattern": "(?<![A-Za-z0-9_-])(?:sk-(?:ant-|proj-|live-|test-|or-v1-)?[A-Za-z0-9_-]{20,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[0-9A-Za-z-]{10,}|tvly-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,})(?![A-Za-z0-9_-])",
+      "ignore_case": false,
+      "match_group": 0,
+      "validator": null
+    },
+    {
+      "id": "api_key_jwt",
+      "category": "API_KEY",
+      "risk_tier": "HIGH",
+      "priority": 98,
+      "pattern": "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])",
+      "ignore_case": false,
+      "match_group": 0,
+      "validator": null
+    },
+    {
+      "id": "api_key_bearer",
+      "category": "API_KEY",
+      "risk_tier": "HIGH",
+      "priority": 97,
+      "pattern": "\\bBearer[ \\t]{1,4}([A-Za-z0-9._~+/=-]{19,}[A-Za-z0-9_~+/=-])(?![A-Za-z0-9_~+/=-]|\\.[A-Za-z0-9_~+/=-])",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": null
+    },
+    {
+      "id": "api_key_labeled",
+      "category": "API_KEY",
+      "risk_tier": "HIGH",
+      "priority": 96,
+      "pattern": "(?=[asp])(?<![A-Za-z0-9])(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?token)[\"']?[ \\t]{0,4}[:=][ \\t]{0,4}[\"']?([A-Za-z0-9._/+=-]{15,}[A-Za-z0-9_/+=-])[\"']?",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": null
+    },
+    {
+      "id": "credit_card",
+      "category": "CREDIT_CARD",
+      "risk_tier": "HIGH",
+      "priority": 95,
+      "pattern": "(?=[23456])(?<![0-9A-Za-z-])(?:(?<![0-9]{4} )[23456][0-9]{3} [0-9]{4} [0-9]{4} [0-9]{4}(?![0-9A-Za-z]|-[0-9]| [0-9]{4})|(?:[23456][0-9]{3}-[0-9]{4}-[0-9]{4}-[0-9]{4}|[23456][0-9]{15}|3[47][0-9]{2}(?:-[0-9]{6}-[0-9]{5}|-[0-9]{4}-[0-9]{4}-[0-9]{3}| [0-9]{6} [0-9]{5}| [0-9]{4} [0-9]{4} [0-9]{3}|[0-9]{11})|3(?:0[0-5]|[689][0-9])[0-9](?:-[0-9]{6}-[0-9]{4,5}|-[0-9]{4}-[0-9]{4}-[0-9]{2,3}| [0-9]{6} [0-9]{4,5}| [0-9]{4} [0-9]{4} [0-9]{2,3}|[0-9]{10,11})|(?:5[0678]|6[37])[0-9]{2}(?:-[0-9]{4}-[0-9]{4}-[0-9]{1,3}| [0-9]{4} [0-9]{4} [0-9]{1,3}|[0-9]{9,11})|4[0-9]{3}(?:-[0-9]{4}-[0-9]{4}-[0-9]| [0-9]{4} [0-9]{4} [0-9]|[0-9]{9}))(?![0-9A-Za-z]|-[0-9]))",
+      "ignore_case": false,
+      "match_group": 0,
+      "validator": "luhn"
+    },
+    {
+      "id": "credit_card_extended",
+      "category": "CREDIT_CARD",
+      "risk_tier": "HIGH",
+      "priority": 94,
+      "pattern": "(?=[3456])(?<![0-9A-Za-z-])(?:(?<![0-9]{4} )(?:4[0-9]{3} [0-9]{4} [0-9]{4} [0-9]{4} [0-9]{3}|(?:6011|64[4-9][0-9]|65[0-9]{2}|35(?:2[89]|[3-8][0-9])|62[0-9]{2}|(?:5[0678]|6[37])[0-9]{2}) [0-9]{4} [0-9]{4} [0-9]{4} [0-9]{1,3})(?![0-9A-Za-z]|/[0-9]|-[0-9]| [0-9]{4})|(?:4[0-9]{3}-[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}|4[0-9]{18}|(?:6011|64[4-9][0-9]|65[0-9]{2}|35(?:2[89]|[3-8][0-9])|62[0-9]{2}|(?:5[0678]|6[37])[0-9]{2})(?:-[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{1,3}|[0-9]{13,15}))(?![0-9A-Za-z]|/[0-9]|-[0-9]))",
+      "ignore_case": false,
+      "match_group": 0,
+      "validator": "luhn"
+    },
+    {
+      "id": "iban",
+      "category": "IBAN",
+      "risk_tier": "HIGH",
+      "priority": 92,
+      "pattern": "(?=[A-Z])(?<![A-Za-z0-9-])[A-Z]{2}[0-9]{2}(?:[A-Z0-9]{11,30}|(?:-[A-Z0-9]{4}){2,7}(?:-[A-Z0-9]{1,4})?|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)(?![A-Za-z0-9-])",
+      "ignore_case": true,
+      "match_group": 0,
+      "validator": "iban_mod97"
+    },
+    {
+      "id": "ssn_dashed",
+      "category": "SSN",
+      "risk_tier": "HIGH",
+      "priority": 90,
+      "pattern": "(?<![0-9A-Za-z-])([0-9]{3}-[0-9]{2}-[0-9]{4})(?![0-9A-Za-z-])",
+      "ignore_case": false,
+      "match_group": 1,
+      "validator": "ssn_ssa_valid"
+    },
+    {
+      "id": "ssn_labeled",
+      "category": "SSN",
+      "risk_tier": "HIGH",
+      "priority": 89,
+      "pattern": "\\b(?:ssn|social[ \\t]{1,4}security(?:[ \\t]{1,4}(?:number|no\\.?|#))?)[ \\t]{0,4}[:#=-]?[ \\t]{0,4}([0-9]{3}[ -]?[0-9]{2}[ -]?[0-9]{4})(?![0-9A-Za-z-])",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": "ssn_ssa_valid"
+    },
+    {
+      "id": "aba_routing",
+      "category": "ABA_ROUTING",
+      "risk_tier": "HIGH",
+      "priority": 85,
+      "pattern": "\\b(?:aba(?:[ \\t]{1,4}routing)?|routing(?:[ \\t]{1,4}(?:number|no\\.?|#))?|rtn|transit[ \\t]{1,4}number)[ \\t]{0,4}[:#=-]?[ \\t]{0,4}([0-9]{9})(?![0-9A-Za-z-])",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": "aba_mod10"
+    },
+    {
+      "id": "email",
+      "category": "EMAIL",
+      "risk_tier": "HIGH",
+      "priority": 80,
+      "pattern": "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?){0,20}\\.[A-Za-z]{2,24}(?![A-Za-z0-9_%+-]|\\.[A-Za-z0-9])",
+      "ignore_case": false,
+      "match_group": 0,
+      "validator": null
+    },
+    {
+      "id": "phone_intl",
+      "category": "PHONE",
+      "risk_tier": "HIGH",
+      "priority": 76,
+      "pattern": "(?<![0-9A-Za-z+])(\\+[1-9][0-9]{0,2}(?:[ .-]{0,3}\\([0-9]{1,4}\\)[ .-]{0,3}|[ .-]{1,3})[0-9]{2,4}(?:[ .-]{1,3}[0-9]{2,4}){1,3}|\\+[1-9][0-9]{9,14})(?![0-9A-Za-z])",
+      "ignore_case": false,
+      "match_group": 1,
+      "validator": "phone_valid"
+    },
+    {
+      "id": "phone_us_formatted",
+      "category": "PHONE",
+      "risk_tier": "HIGH",
+      "priority": 75,
+      "pattern": "(?<![0-9A-Za-z.+:-])((?:1[ .-])?(?:\\([2-9][0-9]{2}\\)[ .-]?|[2-9][0-9]{2}[ .-])[2-9][0-9]{2}[ .-][0-9]{4})(?![0-9A-Za-z:-]|\\.[0-9A-Za-z])",
+      "ignore_case": false,
+      "match_group": 1,
+      "validator": "phone_valid"
+    },
+    {
+      "id": "phone_labeled",
+      "category": "PHONE",
+      "risk_tier": "HIGH",
+      "priority": 74,
+      "pattern": "\\b(?:phone|tel|telephone|mobile|cell|call[ \\t]{1,4}me[ \\t]{1,4}at|fax)[ \\t]{0,4}[:#=-]?[ \\t]{0,4}((?:\\+[1-9][0-9]{0,2}[ .-]{0,3}|1[ .-])?(?:\\([0-9]{1,4}\\)[ .-]{0,3}|[0-9]{2,4}[ .-])[0-9]{2,4}(?:[ .-][0-9]{2,4}){1,3}|\\+?[0-9]{10,15})(?![0-9A-Za-z:-]|\\.[0-9A-Za-z])",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": "phone_valid"
+    },
+    {
+      "id": "dob_labeled",
+      "category": "DOB_LABELED",
+      "risk_tier": "HIGH",
+      "priority": 70,
+      "pattern": "\\b(?:dob|d\\.o\\.b\\.?|date[ \\t]{1,4}of[ \\t]{1,4}birth|birth[ \\t]{0,4}date|born(?:[ \\t]{1,4}on)?)[ \\t]{0,4}[:=-]?[ \\t]{0,4}([0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4}|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[ \\t]{1,4}[0-9]{1,2},?[ \\t]{1,4}[0-9]{4})(?![0-9A-Za-z-])",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": null
+    },
+    {
+      "id": "address_labeled",
+      "category": "ADDRESS_LABELED",
+      "risk_tier": "HIGH",
+      "priority": 65,
+      "pattern": "\\b(?:(?:home|street|mailing|shipping|billing|residential)[ \\t]{1,4})?address[ \\t]{0,4}[:=-][ \\t]{0,4}([0-9]{1,6}[A-Za-z]?[ \\t]{1,4}[A-Za-z0-9.' -]{2,40}[ \\t]{1,4}(?:Street|St|Avenue|Ave|Boulevard|Blvd|Road|Rd|Drive|Dr|Lane|Ln|Way|Court|Ct|Place|Pl|Circle|Cir|Parkway|Pkwy|Terrace|Ter|Trail|Trl)\\b(?:\\.(?=[ \\t]{0,4}(?:,|Apartment|Apt|Suite|Ste|Unit|#)))?(?:[ \\t]{0,4}(?:,[ \\t]{0,4})?(?:(?:Apartment|Apt\\.?|Suite|Ste\\.?|Unit)(?:[ \\t]{0,4}#)?|#)[ \\t]{0,4}[A-Za-z0-9-]{1,10})?(?:,[ \\t]{0,4}[A-Za-z .]{2,30},[ \\t]{0,4}[A-Za-z]{2}(?:[ \\t]{1,4}[0-9]{5}(?:-[0-9]{4})?)?)?)",
+      "ignore_case": true,
+      "match_group": 1,
+      "validator": null
+    },
+    {
+      "id": "ip_ipv4",
+      "category": "IP_ADDRESS",
+      "risk_tier": "MEDIUM",
+      "priority": 60,
+      "pattern": "(?<![0-9A-Za-z.])([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})(?![0-9A-Za-z]|\\.[0-9A-Za-z])",
+      "ignore_case": false,
+      "match_group": 1,
+      "validator": "ipv4_valid"
+    },
+    {
+      "id": "ip_ipv6",
+      "category": "IP_ADDRESS",
+      "risk_tier": "MEDIUM",
+      "priority": 59,
+      "pattern": "(?<![0-9A-Za-z_:])(::(?:(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})|[0-9A-Fa-f]{1,4}:(?:(?:[0-9A-Fa-f]{1,4}:){5}[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|(?:[0-9A-Fa-f]{1,4}:){0,4}:(?:[0-9A-Fa-f]{1,4}:){0,4}[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|(?:[0-9A-Fa-f]{1,4}:){6}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){0,5}:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5}|(?:[0-9A-Fa-f]{1,4}:){0,6}:))(?![0-9A-Za-z_:]|\\.[0-9A-Za-z])",
+      "ignore_case": false,
+      "match_group": 1,
+      "validator": "ipv6_valid"
+    }
+  ]
+}

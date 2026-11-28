@@ -1,0 +1,79 @@
+package com.hybridai.router.ondevice
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ModelSpec(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val downloadUrl: String,
+    val expectedSizeBytes: Long,
+    val sha256: String?,
+    val minFreeRamMb: Int,
+    val recommendedMaxTokens: Int,
+    val requiresAuth: Boolean,
+    val huggingFaceRepo: String,
+    val quantization: String,
+)
+
+/**
+ * Verified HuggingFace `litert-community` on-device `.litertlm` catalog.
+ *
+ * Weights are downloaded externally into `context.filesDir/models/` or sideloaded via `adb push` —
+ * NEVER bundled inside APK `assets/` or `res/raw/`.
+ */
+object ModelCatalog {
+
+    val QWEN3_0_6B: ModelSpec = ModelSpec(
+        id = "qwen3-0.6b",
+        displayName = "Qwen3 0.6B (LiteRT-LM)",
+        fileName = "Qwen3-0.6B.litertlm",
+        downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+        expectedSizeBytes = 613_722_264L,
+        sha256 = "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108",
+        minFreeRamMb = 1536,
+        recommendedMaxTokens = 2048,
+        requiresAuth = false,
+        huggingFaceRepo = "litert-community/Qwen3-0.6B",
+        quantization = "INT4/INT8",
+    )
+
+    val GEMMA3_1B_IT_INT4: ModelSpec = ModelSpec(
+        id = "gemma3-1b-it-int4",
+        displayName = "Gemma 3 1B IT INT4 (LiteRT-LM)",
+        fileName = "gemma3-1b-it-int4.litertlm",
+        downloadUrl = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm",
+        expectedSizeBytes = 584_417_280L,
+        sha256 = null, // Gated repo: pass HF Bearer token or sideload with explicit expectedSha256
+        minFreeRamMb = 1536,
+        recommendedMaxTokens = 2048,
+        requiresAuth = true,
+        huggingFaceRepo = "litert-community/Gemma3-1B-IT",
+        quantization = "INT4",
+    )
+
+    val GEMMA4_E2B_IT: ModelSpec = ModelSpec(
+        id = "gemma-4-e2b-it",
+        displayName = "Gemma 4 E2B IT (LiteRT-LM)",
+        fileName = "gemma-4-E2B-it.litertlm",
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+        expectedSizeBytes = 2_588_147_712L,
+        sha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+        minFreeRamMb = 3584,
+        recommendedMaxTokens = 4096,
+        requiresAuth = false,
+        huggingFaceRepo = "litert-community/gemma-4-E2B-it-litert-lm",
+        quantization = "INT4",
+    )
+
+    val ALL: List<ModelSpec> = listOf(
+        QWEN3_0_6B,
+        GEMMA3_1B_IT_INT4,
+        GEMMA4_E2B_IT,
+    )
+
+    val DEFAULT: ModelSpec = QWEN3_0_6B
+
+    fun findById(modelId: String): ModelSpec? = ALL.firstOrNull { it.id == modelId }
+}

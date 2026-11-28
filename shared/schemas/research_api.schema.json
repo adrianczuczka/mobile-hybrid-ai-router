@@ -1,0 +1,544 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobile-hybrid-ai-router.local/schemas/research_api.schema.json",
+  "title": "ResearchApiV1Contracts",
+  "description": "Platform-agnostic FastAPI /v1 REST, SSE wire event, and error envelope contracts (PROJECT.md §5.4).",
+  "anyOf": [
+    { "$ref": "#/$defs/HealthResponse" },
+    { "$ref": "#/$defs/ModelsResponse" },
+    { "$ref": "#/$defs/RouteExplainRequest" },
+    { "$ref": "#/$defs/RouteExplainResponse" },
+    { "$ref": "#/$defs/ResearchRequest" },
+    { "$ref": "#/$defs/ResearchResponse" },
+    { "$ref": "#/$defs/SseStatusEvent" },
+    { "$ref": "#/$defs/SseSourcesEvent" },
+    { "$ref": "#/$defs/SseDeltaEvent" },
+    { "$ref": "#/$defs/SseDoneEvent" },
+    { "$ref": "#/$defs/SseErrorEvent" },
+    { "$ref": "#/$defs/ErrorEnvelope" }
+  ],
+  "$defs": {
+    "PrivacyMode": {
+      "type": "string",
+      "enum": ["strict_local", "redact_then_cloud", "allow_cloud"]
+    },
+    "PiiCategory": {
+      "type": "string",
+      "enum": [
+        "EMAIL",
+        "PHONE",
+        "SSN",
+        "CREDIT_CARD",
+        "IBAN",
+        "ABA_ROUTING",
+        "API_KEY",
+        "IP_ADDRESS",
+        "DOB_LABELED",
+        "ADDRESS_LABELED"
+      ]
+    },
+    "ThermalStatus": {
+      "type": "string",
+      "enum": [
+        "UNKNOWN",
+        "NONE",
+        "LIGHT",
+        "MODERATE",
+        "SEVERE",
+        "CRITICAL",
+        "EMERGENCY",
+        "SHUTDOWN"
+      ]
+    },
+    "DeviceContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "os_api_level",
+        "device_model",
+        "battery",
+        "thermal",
+        "memory",
+        "network",
+        "local_engine"
+      ],
+      "properties": {
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "linux", "macos", "windows", "web", "unknown"]
+        },
+        "os_api_level": { "type": ["integer", "null"], "minimum": 0 },
+        "device_model": { "type": "string", "minLength": 1 },
+        "battery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level_pct", "is_charging", "temperature_c", "power_save_mode"],
+          "properties": {
+            "level_pct": { "type": "integer", "minimum": -1, "maximum": 100 },
+            "is_charging": { "type": "boolean" },
+            "temperature_c": { "type": ["number", "null"], "minimum": -40.0, "maximum": 120.0 },
+            "power_save_mode": { "type": "boolean" }
+          }
+        },
+        "thermal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "headroom", "effective_status"],
+          "properties": {
+            "status": { "$ref": "#/$defs/ThermalStatus" },
+            "headroom": { "type": ["number", "null"], "minimum": 0.0, "maximum": 10.0 },
+            "effective_status": { "$ref": "#/$defs/ThermalStatus" }
+          }
+        },
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["avail_mem_mb", "total_mem_mb", "low_memory", "process_pss_mb"],
+          "properties": {
+            "avail_mem_mb": { "type": "integer", "minimum": 0 },
+            "total_mem_mb": { "type": "integer", "minimum": 0 },
+            "low_memory": { "type": "boolean" },
+            "process_pss_mb": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        },
+        "network": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is_connected", "is_validated", "is_metered", "transport", "downstream_kbps"],
+          "properties": {
+            "is_connected": { "type": "boolean" },
+            "is_validated": { "type": "boolean" },
+            "is_metered": { "type": "boolean" },
+            "transport": {
+              "type": "string",
+              "enum": ["NONE", "WIFI", "CELLULAR", "ETHERNET", "VPN", "OTHER"]
+            },
+            "downstream_kbps": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        },
+        "local_engine": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["runtime", "model_id", "backend", "is_loaded"],
+          "properties": {
+            "runtime": {
+              "type": "string",
+              "enum": ["litert_lm", "llama_cpp", "gemini_nano", "none", "other"]
+            },
+            "model_id": { "type": ["string", "null"] },
+            "backend": {
+              "type": "string",
+              "enum": ["GPU", "CPU", "NPU", "NONE", "UNKNOWN"]
+            },
+            "is_loaded": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "HealthResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "version",
+        "llm_provider",
+        "llm_configured",
+        "llm_model",
+        "search_providers",
+        "router_model_id"
+      ],
+      "properties": {
+        "status": { "type": "string", "enum": ["ok", "degraded"] },
+        "version": { "type": "string", "minLength": 1 },
+        "llm_provider": { "type": "string", "minLength": 1 },
+        "llm_configured": { "type": "boolean" },
+        "llm_model": { "type": ["string", "null"] },
+        "search_providers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "router_model_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ModelProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "provider",
+        "deployment",
+        "input_per_1m_usd",
+        "output_per_1m_usd",
+        "context_window_tokens",
+        "notes"
+      ],
+      "properties": {
+        "model_id": { "type": "string", "minLength": 1 },
+        "provider": { "type": "string", "minLength": 1 },
+        "deployment": { "type": "string", "enum": ["local", "cloud"] },
+        "input_per_1m_usd": { "type": "number", "minimum": 0.0 },
+        "output_per_1m_usd": { "type": "number", "minimum": 0.0 },
+        "context_window_tokens": { "type": "integer", "minimum": 256 },
+        "notes": { "type": "string" }
+      }
+    },
+    "SearchProviderPricing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "cost_per_query_usd", "requires_api_key", "notes"],
+      "properties": {
+        "provider_id": { "type": "string", "minLength": 1 },
+        "cost_per_query_usd": { "type": "number", "minimum": 0.0 },
+        "requires_api_key": { "type": "boolean" },
+        "notes": { "type": "string" }
+      }
+    },
+    "ModelsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pricing_version",
+        "currency",
+        "default_cloud_model",
+        "llm_models",
+        "search_providers"
+      ],
+      "properties": {
+        "pricing_version": { "type": "string", "minLength": 1 },
+        "currency": { "type": "string", "const": "USD" },
+        "default_cloud_model": { "type": "string", "minLength": 1 },
+        "llm_models": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/ModelProfile" }
+        },
+        "search_providers": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/SearchProviderPricing" }
+        }
+      }
+    },
+    "RouteExplainRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query"],
+      "properties": {
+        "query": { "type": "string", "maxLength": 32000 },
+        "privacy_mode": { "$ref": "#/$defs/PrivacyMode", "default": "strict_local" },
+        "device_context": {
+          "anyOf": [{ "$ref": "#/$defs/DeviceContext" }, { "type": "null" }]
+        },
+        "enable_cascade": { "type": "boolean", "default": true }
+      }
+    },
+    "RouteExplainResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "target",
+        "primary_reason",
+        "reason_codes",
+        "warnings",
+        "explanation",
+        "policy_level_triggered",
+        "privacy_mode",
+        "cloud_allowed",
+        "outbound_query",
+        "sanitized_query",
+        "estimated_input_tokens",
+        "effective_tau_low",
+        "effective_tau_high",
+        "effective_binary_tau",
+        "ml_prediction",
+        "top_features",
+        "pii_scan",
+        "cost_estimate",
+        "router_latency_ms"
+      ],
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1 },
+        "target": {
+          "type": "string",
+          "enum": [
+            "LOCAL",
+            "CLOUD",
+            "LOCAL_THEN_CASCADE",
+            "BLOCKED_PRIVACY_NO_LOCAL",
+            "UNAVAILABLE_OFFLINE_NO_LOCAL",
+            "REJECTED_INVALID_INPUT"
+          ]
+        },
+        "primary_reason": { "type": "string", "minLength": 1 },
+        "reason_codes": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "explanation": { "type": "string", "minLength": 1 },
+        "policy_level_triggered": { "type": "string", "minLength": 1 },
+        "privacy_mode": { "$ref": "#/$defs/PrivacyMode" },
+        "cloud_allowed": { "type": "boolean" },
+        "outbound_query": { "type": ["string", "null"] },
+        "sanitized_query": { "type": ["string", "null"] },
+        "estimated_input_tokens": { "type": "integer", "minimum": 0 },
+        "effective_tau_low": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "effective_tau_high": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "effective_binary_tau": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "ml_prediction": { "type": ["object", "null"] },
+        "top_features": { "type": "array", "items": { "type": "object" } },
+        "pii_scan": { "type": "object" },
+        "cost_estimate": { "type": "object" },
+        "router_latency_ms": { "type": "number", "minimum": 0.0 },
+        "cascade_result": { "type": ["object", "null"] }
+      }
+    },
+    "RouteContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route_source"],
+      "properties": {
+        "p_cloud": { "type": ["number", "null"], "minimum": 0.0, "maximum": 1.0 },
+        "route_source": {
+          "type": "string",
+          "enum": [
+            "ML_CLOUD",
+            "CASCADE_ESCALATED",
+            "USER_DEEPENED",
+            "DEVICE_OFFLOAD",
+            "DIRECT_API"
+          ]
+        },
+        "cascade_reason": { "type": ["string", "null"] }
+      }
+    },
+    "ResearchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query"],
+      "properties": {
+        "request_id": { "type": ["string", "null"], "maxLength": 128 },
+        "query": { "type": "string", "minLength": 1, "maxLength": 32000 },
+        "privacy_mode": { "$ref": "#/$defs/PrivacyMode", "default": "redact_then_cloud" },
+        "pii_redacted": { "type": "boolean", "default": false },
+        "redacted_categories": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PiiCategory" },
+          "default": []
+        },
+        "max_sources": { "type": "integer", "minimum": 1, "maximum": 10, "default": 5 },
+        "search_depth": { "type": "string", "enum": ["basic", "advanced"], "default": "basic" },
+        "enable_web_search": { "type": "boolean", "default": true },
+        "device_context": {
+          "anyOf": [{ "$ref": "#/$defs/DeviceContext" }, { "type": "null" }]
+        },
+        "route_context": {
+          "anyOf": [{ "$ref": "#/$defs/RouteContext" }, { "type": "null" }]
+        },
+        "model_override": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "Citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "title", "url", "snippet", "domain", "score"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string" },
+        "url": { "type": "string", "pattern": "^https?://.+" },
+        "snippet": { "type": "string" },
+        "domain": { "type": "string" },
+        "score": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "fetched": { "type": "boolean" }
+      }
+    },
+    "ProviderInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["llm_provider", "llm_model", "search_providers"],
+      "properties": {
+        "llm_provider": { "type": "string", "minLength": 1 },
+        "llm_model": { "type": "string", "minLength": 1 },
+        "search_providers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "UsageMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "search_queries_count",
+        "llm_cost_usd",
+        "search_cost_usd",
+        "total_cost_usd",
+        "usage_estimated"
+      ],
+      "properties": {
+        "prompt_tokens": { "type": "integer", "minimum": 0 },
+        "completion_tokens": { "type": "integer", "minimum": 0 },
+        "total_tokens": { "type": "integer", "minimum": 0 },
+        "search_queries_count": { "type": "integer", "minimum": 0 },
+        "llm_cost_usd": { "type": "number", "minimum": 0.0 },
+        "search_cost_usd": { "type": "number", "minimum": 0.0 },
+        "total_cost_usd": { "type": "number", "minimum": 0.0 },
+        "usage_estimated": { "type": "boolean" }
+      }
+    },
+    "TimingMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan_ms",
+        "search_ms",
+        "fetch_ms",
+        "llm_ttft_ms",
+        "e2e_ttft_ms",
+        "total_ms"
+      ],
+      "properties": {
+        "plan_ms": { "type": "number", "minimum": 0.0 },
+        "search_ms": { "type": "number", "minimum": 0.0 },
+        "fetch_ms": { "type": "number", "minimum": 0.0 },
+        "llm_ttft_ms": { "type": "number", "minimum": 0.0 },
+        "e2e_ttft_ms": { "type": "number", "minimum": 0.0 },
+        "total_ms": { "type": "number", "minimum": 0.0 }
+      }
+    },
+    "SearchStatus": {
+      "type": "string",
+      "enum": ["ok", "degraded", "skipped"]
+    },
+    "FinishReason": {
+      "type": "string",
+      "enum": ["stop", "length", "error", "cancelled"]
+    },
+    "ResearchResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "answer",
+        "citations",
+        "sub_queries",
+        "search_status",
+        "provider",
+        "usage",
+        "timing",
+        "citation_coverage_ratio"
+      ],
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1 },
+        "answer": { "type": "string" },
+        "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+        "sub_queries": { "type": "array", "items": { "type": "string" } },
+        "search_status": { "$ref": "#/$defs/SearchStatus" },
+        "provider": { "$ref": "#/$defs/ProviderInfo" },
+        "usage": { "$ref": "#/$defs/UsageMetrics" },
+        "timing": { "$ref": "#/$defs/TimingMetrics" },
+        "citation_coverage_ratio": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "finish_reason": { "$ref": "#/$defs/FinishReason" }
+      }
+    },
+    "SseStatusEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "detail", "elapsed_ms"],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": ["planning", "searching", "fetching", "synthesizing"]
+        },
+        "detail": { "type": "string" },
+        "elapsed_ms": { "type": "number", "minimum": 0.0 }
+      }
+    },
+    "SseSourcesEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sub_queries", "citations", "search_status", "search_ms"],
+      "properties": {
+        "sub_queries": { "type": "array", "items": { "type": "string" } },
+        "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+        "search_status": { "$ref": "#/$defs/SearchStatus" },
+        "search_ms": { "type": "number", "minimum": 0.0 }
+      }
+    },
+    "SseDeltaEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "token_index"],
+      "properties": {
+        "text": { "type": "string" },
+        "token_index": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SseDoneEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "answer",
+        "citations",
+        "sub_queries",
+        "search_status",
+        "provider",
+        "usage",
+        "timing",
+        "citation_coverage_ratio",
+        "finish_reason"
+      ],
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1 },
+        "answer": { "type": "string" },
+        "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+        "sub_queries": { "type": "array", "items": { "type": "string" } },
+        "search_status": { "$ref": "#/$defs/SearchStatus" },
+        "provider": { "$ref": "#/$defs/ProviderInfo" },
+        "usage": { "$ref": "#/$defs/UsageMetrics" },
+        "timing": { "$ref": "#/$defs/TimingMetrics" },
+        "citation_coverage_ratio": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "finish_reason": { "$ref": "#/$defs/FinishReason" }
+      }
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "VALIDATION_ERROR",
+        "LLM_PROVIDER_UNCONFIGURED",
+        "AUTH_ERROR",
+        "RATE_LIMITED",
+        "UPSTREAM_RATE_LIMIT",
+        "UPSTREAM_TIMEOUT",
+        "UPSTREAM_ERROR",
+        "SERVICE_UNAVAILABLE",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable", "request_id"],
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string", "minLength": 1 },
+        "retryable": { "type": "boolean" },
+        "request_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SseErrorEvent": {
+      "$ref": "#/$defs/ErrorDetail"
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": { "$ref": "#/$defs/ErrorDetail" }
+      }
+    }
+  }
+}

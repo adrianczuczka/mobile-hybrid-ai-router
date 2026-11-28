@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobile-hybrid-ai-router.local/schemas/device_context.schema.json",
+  "title": "DeviceContext",
+  "description": "Cross-platform hardware, thermal, memory, network, and on-device LLM availability telemetry snapshot (PROJECT.md §5.2).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "platform",
+    "os_api_level",
+    "device_model",
+    "battery",
+    "thermal",
+    "memory",
+    "network",
+    "local_engine"
+  ],
+  "properties": {
+    "platform": {
+      "type": "string",
+      "enum": ["android", "ios", "linux", "macos", "windows", "web", "unknown"]
+    },
+    "os_api_level": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "device_model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "battery": { "$ref": "#/$defs/BatteryContext" },
+    "thermal": { "$ref": "#/$defs/ThermalContext" },
+    "memory": { "$ref": "#/$defs/MemoryContext" },
+    "network": { "$ref": "#/$defs/NetworkContext" },
+    "local_engine": { "$ref": "#/$defs/LocalEngineContext" }
+  },
+  "$defs": {
+    "ThermalStatus": {
+      "type": "string",
+      "enum": [
+        "UNKNOWN",
+        "NONE",
+        "LIGHT",
+        "MODERATE",
+        "SEVERE",
+        "CRITICAL",
+        "EMERGENCY",
+        "SHUTDOWN"
+      ]
+    },
+    "BatteryContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level_pct", "is_charging", "temperature_c", "power_save_mode"],
+      "properties": {
+        "level_pct": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 100,
+          "description": "Battery percentage 0..100, or -1 if unavailable."
+        },
+        "is_charging": { "type": "boolean" },
+        "temperature_c": {
+          "type": ["number", "null"],
+          "minimum": -40.0,
+          "maximum": 120.0
+        },
+        "power_save_mode": { "type": "boolean" }
+      }
+    },
+    "ThermalContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "headroom", "effective_status"],
+      "properties": {
+        "status": { "$ref": "#/$defs/ThermalStatus" },
+        "headroom": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "maximum": 10.0,
+          "description": "Cached ADPF getThermalHeadroom(10); NaN/0f serialized as null."
+        },
+        "effective_status": { "$ref": "#/$defs/ThermalStatus" }
+      }
+    },
+    "MemoryContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["avail_mem_mb", "total_mem_mb", "low_memory", "process_pss_mb"],
+      "properties": {
+        "avail_mem_mb": { "type": "integer", "minimum": 0 },
+        "total_mem_mb": { "type": "integer", "minimum": 0 },
+        "low_memory": { "type": "boolean" },
+        "process_pss_mb": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "NetworkContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "is_connected",
+        "is_validated",
+        "is_metered",
+        "transport",
+        "downstream_kbps"
+      ],
+      "properties": {
+        "is_connected": { "type": "boolean" },
+        "is_validated": { "type": "boolean" },
+        "is_metered": { "type": "boolean" },
+        "transport": {
+          "type": "string",
+          "enum": ["NONE", "WIFI", "CELLULAR", "ETHERNET", "VPN", "OTHER"]
+        },
+        "downstream_kbps": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "LocalEngineContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime", "model_id", "backend", "is_loaded"],
+      "properties": {
+        "runtime": {
+          "type": "string",
+          "enum": ["litert_lm", "llama_cpp", "gemini_nano", "none", "other"]
+        },
+        "model_id": { "type": ["string", "null"] },
+        "backend": {
+          "type": "string",
+          "enum": ["GPU", "CPU", "NPU", "NONE", "UNKNOWN"]
+        },
+        "is_loaded": { "type": "boolean" }
+      }
+    }
+  }
+}
