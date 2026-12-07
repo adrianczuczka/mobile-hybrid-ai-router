@@ -979,7 +979,8 @@ class LiteRtLmEngine(
     }
 
     override suspend fun cancelActiveGeneration() {
-        val current = synchronized(stateLock) { activeGeneration } ?: return
+        val current = synchronized(stateLock) { activeGeneration }
+        if (current == null) return
         if (!current.settled.isCompleted) {
             current.cancelRequested.set(true)
             if (!current.isCancelProcessInvoked) {

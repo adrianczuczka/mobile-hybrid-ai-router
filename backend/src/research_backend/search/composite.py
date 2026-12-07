@@ -181,15 +181,47 @@ class CompositeSearchProvider:
             timeout_s = self._provider_timeouts.get(provider.name, self._per_provider_timeout_s)
             async with semaphore:
                 try:
-                    hits = await asyncio.wait_for(
-                        provider.search(
+                    import inspect
+
+                    sig = inspect.signature(provider.search)
+                    params = sig.parameters
+                    accepts_depth = "search_depth" in params or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+                    )
+                    if accepts_depth:
+                        coro = provider.search(
                             query,
                             max_results=per_query_limit,
                             search_depth=search_depth,
-                        ),
-                        timeout=timeout_s,
-                    )
-                    return provider, hits
+                        )
+                    else:
+                        coro = provider.search(query, max_results=per_query_limit)  # type: ignore[call-arg]
+                    raw_hits = await asyncio.wait_for(coro, timeout=timeout_s)
+                    normalized: list[SearchHit] = []
+                    for idx, item in enumerate(raw_hits, start=1):
+                        if isinstance(item, SearchHit):
+                            normalized.append(item)
+                        elif isinstance(item, Mapping):
+                            url = str(item.get("url") or "").strip()
+                            if not url:
+                                continue
+                            normalized.append(
+                                SearchHit(
+                                    title=str(item.get("title") or url),
+                                    url=url,
+                                    snippet=str(item.get("snippet") or ""),
+                                    provider=str(item.get("provider") or provider.name),
+                                    score=float(item.get("score") or 0.7),
+                                    rank=int(item.get("rank") or idx),
+                                    published_at=(
+                                        str(item["published_at"])
+                                        if item.get("published_at") is not None
+                                        else None
+                                    ),
+                                    domain=str(item.get("domain") or ""),
+                                )
+                            )
+                    return provider, normalized
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:

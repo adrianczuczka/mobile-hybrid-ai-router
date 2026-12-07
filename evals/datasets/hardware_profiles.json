@@ -1,0 +1,112 @@
+{
+  "schema_version": "1.0.0",
+  "provenance": "[MODELED FROM PROFILE]",
+  "default_profile_id": "pixel9pro_gpu_openrouter_flash_tavily",
+  "methodology_notes": "All end-to-end TTFT, total latency, and cloud USD cost numbers derived from these profiles are explicitly labeled [MODELED FROM PROFILE]. They combine [MEASURED] per-prompt routing decisions and [MEASURED] router inference latencies on the 150-prompt held-out benchmark with conservative, reproducible mobile/cloud hardware timing constants and shared/router_model/pricing_v1.json rates. Replace with [LIVE_MEASURED] traces via evals/src/router_evals/benchmark/e2e_live_bench.py or android_import.py (docs/ON_DEVICE_VERIFICATION.md).",
+  "profiles": {
+    "pixel9pro_gpu_openrouter_flash_tavily": {
+      "display_name": "Pixel 9 Pro (LiteRT-LM GPU INT4) + OpenRouter Gemini 2.5 Flash + Tavily Basic",
+      "provenance": "[MODELED FROM PROFILE]",
+      "device_tier": "flagship_android_2025_2026",
+      "local_model_id": "qwen3-0.6b-int4",
+      "local_runtime": "litert_lm_0.18.0_gpu",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "search_provider": "tavily_basic",
+      "local": {
+        "base_overhead_ms": 28.0,
+        "prefill_tokens_per_sec": 550.0,
+        "decode_tokens_per_sec": 48.0,
+        "expected_output_tokens_by_bucket": {
+          "rewrite_summarize": 75,
+          "classification_extraction": 32,
+          "simple_static_qa": 90,
+          "live_web_freshness": 100,
+          "multi_step_synthesis": 120,
+          "edge_cases": 75
+        },
+        "context_overhead_tokens": 64
+      },
+      "cloud": {
+        "network_rtt_ms": 95.0,
+        "planner_ms": 18.0,
+        "search_api_ms_when_web": 480.0,
+        "search_api_ms_no_web": 260.0,
+        "page_fetch_ms_when_web": 390.0,
+        "page_fetch_ms_no_web": 160.0,
+        "llm_ttft_ms": 340.0,
+        "decode_tokens_per_sec": 95.0,
+        "search_queries_when_web": 2,
+        "search_queries_no_web": 1,
+        "context_overhead_tokens_when_web": 1450,
+        "context_overhead_tokens_no_web": 520,
+        "expected_output_tokens_by_bucket": {
+          "rewrite_summarize": 110,
+          "classification_extraction": 48,
+          "simple_static_qa": 145,
+          "live_web_freshness": 240,
+          "multi_step_synthesis": 360,
+          "edge_cases": 180
+        }
+      },
+      "quality_model": {
+        "notes": "Task-suitability probabilities used only as a clearly labeled [MODELED FROM PROFILE] reference; primary benchmark metrics report exact [MEASURED] routing accuracy, FPR, FNR, Macro-F1, ECE, and Brier score.",
+        "local_can_satisfy_local_bucket": 0.96,
+        "local_can_satisfy_cloud_freshness": 0.08,
+        "local_can_satisfy_cloud_research": 0.34,
+        "cloud_can_satisfy_any_non_pii": 0.97
+      }
+    },
+    "midrange_cpu_openrouter_gpt4omini_brave": {
+      "display_name": "Mid-Range Android (LiteRT-LM CPU INT4) + OpenRouter GPT-4o-mini + Brave Search",
+      "provenance": "[MODELED FROM PROFILE]",
+      "device_tier": "midrange_android_cpu_fallback",
+      "local_model_id": "qwen3-0.6b-int4",
+      "local_runtime": "litert_lm_0.18.0_cpu",
+      "cloud_model_id": "openai/gpt-4o-mini",
+      "search_provider": "brave",
+      "local": {
+        "base_overhead_ms": 45.0,
+        "prefill_tokens_per_sec": 135.0,
+        "decode_tokens_per_sec": 11.5,
+        "expected_output_tokens_by_bucket": {
+          "rewrite_summarize": 75,
+          "classification_extraction": 32,
+          "simple_static_qa": 90,
+          "live_web_freshness": 110,
+          "multi_step_synthesis": 140,
+          "edge_cases": 80
+        },
+        "context_overhead_tokens": 64
+      },
+      "cloud": {
+        "network_rtt_ms": 145.0,
+        "planner_ms": 22.0,
+        "search_api_ms_when_web": 540.0,
+        "search_api_ms_no_web": 290.0,
+        "page_fetch_ms_when_web": 440.0,
+        "page_fetch_ms_no_web": 190.0,
+        "llm_ttft_ms": 410.0,
+        "decode_tokens_per_sec": 80.0,
+        "search_queries_when_web": 2,
+        "search_queries_no_web": 1,
+        "context_overhead_tokens_when_web": 1450,
+        "context_overhead_tokens_no_web": 520,
+        "expected_output_tokens_by_bucket": {
+          "rewrite_summarize": 110,
+          "classification_extraction": 48,
+          "simple_static_qa": 145,
+          "live_web_freshness": 240,
+          "multi_step_synthesis": 360,
+          "edge_cases": 180
+        }
+      },
+      "quality_model": {
+        "notes": "CPU fallback tier profile for comparing GPU vs CPU mobile trade-offs.",
+        "local_can_satisfy_local_bucket": 0.95,
+        "local_can_satisfy_cloud_freshness": 0.08,
+        "local_can_satisfy_cloud_research": 0.32,
+        "cloud_can_satisfy_any_non_pii": 0.97
+      }
+    }
+  }
+}

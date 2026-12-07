@@ -31,6 +31,9 @@ dev = [
 [project.scripts]
 router-train = "router_evals.training.train_router:main"
 router-gen-conformance = "router_evals.training.generate_conformance:main"
+router-eval = "router_evals.benchmark.run_benchmarks:main"
+router-live-bench = "router_evals.benchmark.e2e_live_bench:main"
+router-android-import = "router_evals.benchmark.android_import:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/router_evals"]

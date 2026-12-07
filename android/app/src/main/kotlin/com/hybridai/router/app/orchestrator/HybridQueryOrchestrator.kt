@@ -1833,7 +1833,7 @@ class HybridQueryOrchestrator(
                 val baseRecord = TelemetrySessionRecord.fromDecision(
                     sessionId = sessionId,
                     turnId = turnId,
-                    rawPrompt = rawPrompt,
+                    promptForHash = rawPrompt,
                     decision = decision,
                     deviceContext = deviceContext,
                     metrics = metrics,

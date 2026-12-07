@@ -1,0 +1,92 @@
+name: CI — Hybrid On-Device + Cloud AI Router
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-core-backend-evals:
+    name: Python (router_core, backend, evals, zero-leakage)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv and workspace packages
+        run: |
+          pip install uv
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python -e ./router_core -e ./backend[dev] -e ./evals[dev]
+
+      - name: Lint & Typecheck (ruff + mypy)
+        run: |
+          .venv/bin/ruff check router_core/src router_core/tests backend/src backend/tests evals/src evals/tests
+          .venv/bin/mypy router_core/src backend/src evals/src
+
+      - name: Run Python unit, backend & zero-leakage test suites
+        run: .venv/bin/pytest router_core/tests backend/tests evals/tests -m "not live_network" -v
+
+      - name: Regenerate 150-prompt benchmark & Pareto plots in isolated dir
+        run: |
+          .venv/bin/python evals/src/router_evals/benchmark/run_benchmarks.py --output-dir /tmp/ci_eval_results
+          ls -lh /tmp/ci_eval_results
+
+  android-build-and-parity:
+    name: Android (Kotlin :router-core parity, :telemetry, LiteRT-LM :ondevice-llm, :app APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run all 4 Android module unit/Robolectric/parity tests & assembleDebug APK
+        working-directory: android
+        run: ./gradlew :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+      - name: Verify APK contains zero bundled LLM weight files
+        run: |
+          ! unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -E '\.(litertlm|gguf|task|tflite|onnx)$'
+
+  e2e-opaque-box-suite:
+    name: E2E Opaque-Box Suite (Tiers 1-4 + Cross-Language 150-Prompt Parity)
+    runs-on: ubuntu-latest
+    needs: [python-core-backend-evals, android-build-and-parity]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 & JDK 21
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Python workspace
+        run: |
+          pip install uv
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python -e ./router_core -e ./backend[dev] -e ./evals[dev]
+
+      - name: Run full offline opaque-box E2E suite (F1-F22)
+        run: .venv/bin/pytest --strict-markers tests/e2e -m "not live_network" -v

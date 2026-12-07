@@ -95,7 +95,7 @@ class TelemetryExporterTest {
         val record = TelemetrySessionRecord.fromDecision(
             sessionId = "demo_session_01",
             turnId = "turn_1",
-            rawPrompt = secretPrompt,
+            promptForHash = secretPrompt,
             decision = decision,
             deviceContext = healthyCtx,
             metrics = metrics,

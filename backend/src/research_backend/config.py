@@ -215,9 +215,10 @@ class Settings(BaseSettings):
                 selected.append("tavily")
             if self.resolved_brave_api_key:
                 selected.append("brave")
-            selected.extend(["wikipedia", "arxiv", "hn_algolia"])
-            if self.search_enable_duckduckgo:
-                selected.append("duckduckgo")
+            if not selected:
+                selected.extend(["wikipedia", "arxiv", "hn_algolia"])
+                if self.search_enable_duckduckgo:
+                    selected.append("duckduckgo")
             return selected
 
         seen: set[str] = set()
