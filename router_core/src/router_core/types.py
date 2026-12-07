@@ -213,6 +213,41 @@ class ReasonCode(StrEnum):
     USER_DEEPENED = "USER_DEEPENED"
 
 
+class CloudExecutionMode(StrEnum):
+    """3-tier cloud execution mode recommendation (F24)."""
+
+    NONE = "NONE"
+    CLOUD_DIRECT_LLM = "CLOUD_DIRECT_LLM"
+    CLOUD_WEB_RESEARCH = "CLOUD_WEB_RESEARCH"
+
+
+class UtilityPreset(StrEnum):
+    """Operating-point presets for Expected-Utility Bayes routing (F23)."""
+
+    BUDGET_SAVER = "BUDGET_SAVER"
+    BALANCED = "BALANCED"
+    QUALITY_FIRST = "QUALITY_FIRST"
+
+
+class PrefixCascadeAction(StrEnum):
+    """Incremental streaming prefix cascade monitor action (F25)."""
+
+    CONTINUE = "CONTINUE"
+    ABORT_AND_ESCALATE = "ABORT_AND_ESCALATE"
+
+
+class StreamingCascadeSignal(StrEnum):
+    """Canonical streaming early-abort cascade signal names (F25)."""
+
+    EARLY_REFUSAL_OR_STALENESS = "EARLY_REFUSAL_OR_STALENESS"
+    EARLY_REPETITION_LOOP = "EARLY_REPETITION_LOOP"
+    EARLY_LOW_UNIQUE_TOKEN_RATIO = "EARLY_LOW_UNIQUE_TOKEN_RATIO"
+    EARLY_DEGENERATE_NON_ALNUM_PREFIX = "EARLY_DEGENERATE_NON_ALNUM_PREFIX"
+    EARLY_GENERATION_STALL = "EARLY_GENERATION_STALL"
+    EARLY_LOW_MEAN_LOGPROB = "EARLY_LOW_MEAN_LOGPROB"
+    EX_ANTE_UNCERTAINTY_BOOST = "EX_ANTE_UNCERTAINTY_BOOST"
+
+
 # ---------------------------------------------------------------------------
 # DeviceContext DTOs (PROJECT.md §5.2 & shared/schemas/device_context.schema.json)
 # ---------------------------------------------------------------------------
@@ -778,6 +813,347 @@ class CascadeConfig:
     classification_prompt_phrases: tuple[str, ...] = ()
 
 
+def _validate_finite_non_neg(value: float, name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite number >= 0.0, got {value!r}")
+    f = float(value)
+    if not math.isfinite(f) or f < 0.0:
+        raise ValueError(f"{name} must be a finite number >= 0.0, got {value!r}")
+
+
+def _validate_prob_vec4(vec: tuple[float, float, float, float], name: str) -> None:
+    if len(vec) != 4:
+        raise ValueError(f"{name} must have length 4, got {len(vec)}")
+    for i, v in enumerate(vec):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError(f"{name}[{i}] must be a finite float in [0.0, 1.0], got {v!r}")
+        f = float(v)
+        if not math.isfinite(f) or not (0.0 <= f <= 1.0):
+            raise ValueError(f"{name}[{i}] must be in [0.0, 1.0], got {v!r}")
+
+
+def _validate_strict_int_min(value: int, minimum: int, name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}, got {value!r}")
+
+
+@dataclass(frozen=True)
+class UtilityPresetWeights:
+    """Trade-off weights for a single Expected-Utility operating preset."""
+
+    lambda_cost: float
+    lambda_latency: float
+    lambda_device: float
+    gamma_cascade: float
+
+    def __post_init__(self) -> None:
+        _validate_finite_non_neg(self.lambda_cost, "lambda_cost")
+        _validate_finite_non_neg(self.lambda_latency, "lambda_latency")
+        _validate_finite_non_neg(self.lambda_device, "lambda_device")
+        _validate_finite_non_neg(self.gamma_cascade, "gamma_cascade")
+
+
+def _default_utility_presets() -> dict[UtilityPreset, UtilityPresetWeights]:
+    return {
+        UtilityPreset.BUDGET_SAVER: UtilityPresetWeights(
+            lambda_cost=0.48,
+            lambda_latency=0.03,
+            lambda_device=0.20,
+            gamma_cascade=0.09,
+        ),
+        UtilityPreset.BALANCED: UtilityPresetWeights(
+            lambda_cost=0.28,
+            lambda_latency=0.04,
+            lambda_device=0.25,
+            gamma_cascade=0.09,
+        ),
+        UtilityPreset.QUALITY_FIRST: UtilityPresetWeights(
+            lambda_cost=0.06,
+            lambda_latency=0.05,
+            lambda_device=0.20,
+            gamma_cascade=0.07,
+        ),
+    }
+
+
+@dataclass(frozen=True)
+class UtilityPolicyConfig:
+    """Configuration for F23 Expected-Utility Bayes Routing (Law-of-Total-Expectation)."""
+
+    default_preset: UtilityPreset = UtilityPreset.BALANCED
+    q_local_accepted: tuple[float, float, float, float] = (0.97, 0.95, 0.26, 0.56)
+    q_local_rejected: tuple[float, float, float, float] = (0.72, 0.575, 0.02, 0.12)
+    cascade_trigger_rate: tuple[float, float, float, float] = (0.04, 0.08, 0.75, 0.50)
+    q_cloud: tuple[float, float, float, float] = (0.97, 0.97, 0.97, 0.97)
+    q_cloud_direct: tuple[float, float, float, float] = (0.97, 0.94, 0.15, 0.50)
+    early_abort_alpha: float = 0.30
+    reference_cloud_cost_usd: float = 0.0165
+    reference_latency_ms: float = 5000.0
+    cloud_base_penalty: float = 0.08
+    direct_llm_context_overhead_tokens: int = 128
+    direct_llm_output_tokens: int = 180
+    presets: Mapping[UtilityPreset, UtilityPresetWeights] = field(
+        default_factory=_default_utility_presets
+    )
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.default_preset, UtilityPreset):
+            raise ValueError(f"default_preset must be a UtilityPreset, got {self.default_preset!r}")
+        _validate_prob_vec4(self.q_local_accepted, "q_local_accepted")
+        _validate_prob_vec4(self.q_local_rejected, "q_local_rejected")
+        _validate_prob_vec4(self.cascade_trigger_rate, "cascade_trigger_rate")
+        _validate_prob_vec4(self.q_cloud, "q_cloud")
+        _validate_prob_vec4(self.q_cloud_direct, "q_cloud_direct")
+        for i in range(4):
+            if self.q_local_rejected[i] > self.q_local_accepted[i]:
+                raise ValueError(
+                    f"q_local_rejected[{i}] ({self.q_local_rejected[i]}) must be <= "
+                    f"q_local_accepted[{i}] ({self.q_local_accepted[i]})"
+                )
+        if (
+            isinstance(self.early_abort_alpha, bool)
+            or not isinstance(self.early_abort_alpha, (int, float))
+            or not math.isfinite(float(self.early_abort_alpha))
+            or not (0.0 < float(self.early_abort_alpha) <= 1.0)
+        ):
+            raise ValueError(
+                f"early_abort_alpha must be finite in (0.0, 1.0], got {self.early_abort_alpha!r}"
+            )
+        if (
+            isinstance(self.reference_cloud_cost_usd, bool)
+            or not isinstance(self.reference_cloud_cost_usd, (int, float))
+            or not math.isfinite(float(self.reference_cloud_cost_usd))
+            or float(self.reference_cloud_cost_usd) <= 0.0
+        ):
+            raise ValueError(
+                f"reference_cloud_cost_usd must be finite and > 0.0, got {self.reference_cloud_cost_usd!r}"
+            )
+        if (
+            isinstance(self.reference_latency_ms, bool)
+            or not isinstance(self.reference_latency_ms, (int, float))
+            or not math.isfinite(float(self.reference_latency_ms))
+            or float(self.reference_latency_ms) <= 0.0
+        ):
+            raise ValueError(
+                f"reference_latency_ms must be finite and > 0.0, got {self.reference_latency_ms!r}"
+            )
+        _validate_finite_non_neg(self.cloud_base_penalty, "cloud_base_penalty")
+        _validate_strict_int_min(
+            self.direct_llm_context_overhead_tokens, 0, "direct_llm_context_overhead_tokens"
+        )
+        _validate_strict_int_min(self.direct_llm_output_tokens, 0, "direct_llm_output_tokens")
+        if not isinstance(self.presets, Mapping):
+            raise ValueError("presets must be a mapping covering all UtilityPreset entries.")
+        missing = [p.value for p in UtilityPreset if p not in self.presets]
+        if missing:
+            raise ValueError(f"presets must contain all UtilityPreset entries; missing: {missing}")
+        for k, v in self.presets.items():
+            if not isinstance(k, UtilityPreset) or not isinstance(v, UtilityPresetWeights):
+                raise ValueError(f"Invalid preset entry: {k!r} -> {v!r}")
+
+    def q_local_for_class(self, class_idx: int) -> float:
+        """Exact Law-of-Total-Expectation local quality: (1 - rho)*q_acc + rho*q_rej."""
+        rho = self.cascade_trigger_rate[class_idx]
+        return (1.0 - rho) * self.q_local_accepted[class_idx] + rho * self.q_local_rejected[class_idx]
+
+    def q_cascade_for_class(self, class_idx: int) -> float:
+        """Exact Law-of-Total-Expectation cascade quality: q_L + rho*(q_C - q_L_rej)."""
+        q_l = self.q_local_for_class(class_idx)
+        rho = self.cascade_trigger_rate[class_idx]
+        return q_l + rho * (self.q_cloud[class_idx] - self.q_local_rejected[class_idx])
+
+
+@dataclass(frozen=True)
+class StreamingCascadeConfig:
+    """Configuration for F25 Streaming Early-Abort Prefix Cascade Monitor."""
+
+    enabled: bool = True
+    checkpoint_chunk_interval: int = 8
+    checkpoint_char_stride: int = 24
+    sentence_boundary_min_chars: int = 12
+    prefix_escalate_threshold: float = 0.50
+    weight_refusal_staleness: float = 0.60
+    weight_repetition_or_low_diversity: float = 0.60
+    weight_degenerate_non_alnum: float = 0.55
+    weight_generation_stall: float = 0.55
+    weight_low_mean_logprob: float = 0.55
+    weight_marginal_logprob: float = 0.35
+    ex_ante_p_cloud_threshold: float = 0.45
+    ex_ante_uncertainty_boost_weight: float = 0.15
+    marginal_logprob_threshold: float = -1.15
+    min_logprob_tokens: int = 8
+    degenerate_non_alnum_min_chars: int = 24
+    max_prefill_stall_ms: float = 6000.0
+    max_inter_token_stall_ms: float = 4000.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError(f"enabled must be a bool, got {self.enabled!r}")
+        _validate_strict_int_min(self.checkpoint_chunk_interval, 1, "checkpoint_chunk_interval")
+        _validate_strict_int_min(self.checkpoint_char_stride, 1, "checkpoint_char_stride")
+        _validate_strict_int_min(self.sentence_boundary_min_chars, 0, "sentence_boundary_min_chars")
+        _validate_strict_int_min(self.min_logprob_tokens, 1, "min_logprob_tokens")
+        _validate_strict_int_min(
+            self.degenerate_non_alnum_min_chars, 1, "degenerate_non_alnum_min_chars"
+        )
+        for name, val in (
+            ("prefix_escalate_threshold", self.prefix_escalate_threshold),
+            ("ex_ante_p_cloud_threshold", self.ex_ante_p_cloud_threshold),
+        ):
+            if (
+                isinstance(val, bool)
+                or not isinstance(val, (int, float))
+                or not math.isfinite(float(val))
+                or not (0.0 <= float(val) <= 1.0)
+            ):
+                raise ValueError(f"{name} must be finite in [0.0, 1.0], got {val!r}")
+        for name, val in (
+            ("weight_refusal_staleness", self.weight_refusal_staleness),
+            ("weight_repetition_or_low_diversity", self.weight_repetition_or_low_diversity),
+            ("weight_degenerate_non_alnum", self.weight_degenerate_non_alnum),
+            ("weight_generation_stall", self.weight_generation_stall),
+            ("weight_low_mean_logprob", self.weight_low_mean_logprob),
+            ("weight_marginal_logprob", self.weight_marginal_logprob),
+            ("ex_ante_uncertainty_boost_weight", self.ex_ante_uncertainty_boost_weight),
+        ):
+            _validate_finite_non_neg(val, name)
+        if (
+            isinstance(self.marginal_logprob_threshold, bool)
+            or not isinstance(self.marginal_logprob_threshold, (int, float))
+            or not math.isfinite(float(self.marginal_logprob_threshold))
+        ):
+            raise ValueError(
+                f"marginal_logprob_threshold must be finite, got {self.marginal_logprob_threshold!r}"
+            )
+        for name, val in (
+            ("max_prefill_stall_ms", self.max_prefill_stall_ms),
+            ("max_inter_token_stall_ms", self.max_inter_token_stall_ms),
+        ):
+            if (
+                isinstance(val, bool)
+                or not isinstance(val, (int, float))
+                or not math.isfinite(float(val))
+                or float(val) <= 0.0
+            ):
+                raise ValueError(f"{name} must be finite and > 0.0, got {val!r}")
+
+
+@dataclass(frozen=True)
+class ActionUtilityScore:
+    """Decomposed expected utility score for one candidate routing action."""
+
+    action: RoutingTarget
+    expected_quality: float
+    expected_cost_usd: float
+    expected_latency_ms: float
+    device_stress: float
+    cloud_base_penalty: float
+    cascade_transition_penalty: float
+    total_utility: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "action": self.action.value,
+            "expected_quality": float(self.expected_quality),
+            "expected_cost_usd": float(self.expected_cost_usd),
+            "expected_latency_ms": float(self.expected_latency_ms),
+            "device_stress": float(self.device_stress),
+            "cloud_base_penalty": float(self.cloud_base_penalty),
+            "cascade_transition_penalty": float(self.cascade_transition_penalty),
+            "total_utility": float(self.total_utility),
+        }
+
+
+@dataclass(frozen=True)
+class ExpectedUtilityBreakdown:
+    """Full explainability breakdown of the 3-action Expected-Utility Bayes decision."""
+
+    preset: UtilityPreset
+    lambda_cost: float
+    lambda_latency: float
+    lambda_device: float
+    gamma_cascade: float
+    early_abort_enabled: bool
+    early_abort_alpha: float
+    cascade_probability: float
+    local_device_stress: float
+    cloud_device_stress: float
+    direct_cloud_uses_web_search: bool
+    selected_action: RoutingTarget
+    action_scores: tuple[ActionUtilityScore, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "preset": self.preset.value,
+            "lambda_cost": float(self.lambda_cost),
+            "lambda_latency": float(self.lambda_latency),
+            "lambda_device": float(self.lambda_device),
+            "gamma_cascade": float(self.gamma_cascade),
+            "early_abort_enabled": bool(self.early_abort_enabled),
+            "early_abort_alpha": float(self.early_abort_alpha),
+            "cascade_probability": float(self.cascade_probability),
+            "local_device_stress": float(self.local_device_stress),
+            "cloud_device_stress": float(self.cloud_device_stress),
+            "direct_cloud_uses_web_search": bool(self.direct_cloud_uses_web_search),
+            "selected_action": self.selected_action.value,
+            "action_scores": [s.to_dict() for s in self.action_scores],
+        }
+
+
+@dataclass(frozen=True)
+class UtilityRouteDecision:
+    """Additive v2 wrapper returned by ``HybridRouterEngine.route_with_utility(...)``."""
+
+    decision: RouteDecision
+    recommended_cloud_mode: CloudExecutionMode
+    recommend_web_search: bool
+    utility_breakdown: ExpectedUtilityBreakdown | None
+    bypassed_by_hard_gate: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "decision": self.decision.to_dict(),
+            "recommended_cloud_mode": self.recommended_cloud_mode.value,
+            "recommend_web_search": bool(self.recommend_web_search),
+            "bypassed_by_hard_gate": bool(self.bypassed_by_hard_gate),
+            "utility_breakdown": (
+                None if self.utility_breakdown is None else self.utility_breakdown.to_dict()
+            ),
+        }
+
+
+@dataclass(frozen=True)
+class PrefixCascadeUpdate:
+    """Result emitted by ``StreamingCascadeMonitor.on_chunk(...)``."""
+
+    action: PrefixCascadeAction
+    checked_at_checkpoint: bool
+    prefix_score: float
+    threshold: float
+    triggered_signals: tuple[str, ...]
+    chunk_index: int
+    token_count: int
+    elapsed_ms: float
+    cascade_decision: CascadeDecision | None = None
+    explanation: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "action": self.action.value,
+            "checked_at_checkpoint": bool(self.checked_at_checkpoint),
+            "prefix_score": float(self.prefix_score),
+            "threshold": float(self.threshold),
+            "triggered_signals": list(self.triggered_signals),
+            "chunk_index": int(self.chunk_index),
+            "token_count": int(self.token_count),
+            "elapsed_ms": float(self.elapsed_ms),
+            "cascade_decision": (
+                None if self.cascade_decision is None else self.cascade_decision.to_dict()
+            ),
+            "explanation": self.explanation,
+        }
+
+
 @dataclass(frozen=True)
 class PolicyDefaultsArtifact:
     schema_version: str
@@ -785,6 +1161,8 @@ class PolicyDefaultsArtifact:
     thresholds: PolicyThresholds
     privacy: PrivacyConfig
     cascade: CascadeConfig
+    utility_policy: UtilityPolicyConfig = field(default_factory=UtilityPolicyConfig)
+    streaming_cascade: StreamingCascadeConfig = field(default_factory=StreamingCascadeConfig)
 
 
 @dataclass(frozen=True)

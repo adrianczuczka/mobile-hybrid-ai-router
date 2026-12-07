@@ -137,18 +137,18 @@ object RouterCliMain {
                         val results = casesVal.elements.mapIndexed { idx, elem ->
                             val obj = elem as? StrictJsonObject
                                 ?: throw IllegalArgumentException("cases[$idx] must be a JSON object.")
-                            evaluateCase(engine, obj).toJson()
+                            evaluateCaseToJson(engine, obj)
                         }
                         "{\"results\":[${results.joinToString(",")}]}\n"
                     } else {
-                        evaluateCase(engine, parsed).toJson() + "\n"
+                        evaluateCaseToJson(engine, parsed) + "\n"
                     }
                 }
                 is StrictJsonArray -> {
                     val results = parsed.elements.mapIndexed { idx, elem ->
                         val obj = elem as? StrictJsonObject
                             ?: throw IllegalArgumentException("Case at index $idx must be a JSON object.")
-                        evaluateCase(engine, obj).toJson()
+                        evaluateCaseToJson(engine, obj)
                     }
                     "[${results.joinToString(",")}]\n"
                 }
@@ -177,9 +177,51 @@ object RouterCliMain {
             }
             val obj = lineVal as? StrictJsonObject
                 ?: throw IllegalArgumentException("JSONL line ${lineIdx + 1} must be a JSON object.")
-            results.add(evaluateCase(engine, obj).toJson())
+            results.add(evaluateCaseToJson(engine, obj))
         }
         return results.joinToString("\n") + "\n"
+    }
+
+    private fun evaluateCaseToJson(engine: HybridRouterEngine, obj: StrictJsonObject): String {
+        val useUtilityRouter = optionalBoolean(obj["use_utility_router"], "use_utility_router") ?: false
+        if (useUtilityRouter) {
+            return evaluateUtilityCase(engine, obj).toJson()
+        }
+        return evaluateCase(engine, obj).toJson()
+    }
+
+    private fun evaluateUtilityCase(engine: HybridRouterEngine, obj: StrictJsonObject): UtilityRouteDecision {
+        val queryVal = obj["query"] ?: obj["prompt"]
+            ?: throw IllegalArgumentException("Request object must include 'query' or 'prompt' string.")
+        val query = (queryVal as? StrictJsonString)?.value
+            ?: throw IllegalArgumentException("'query'/'prompt' must be a string.")
+        val privacyMode = optionalString(obj["privacy_mode"], "privacy_mode")
+            ?.let { PrivacyMode.fromWireValue(it) }
+        val deviceContext = optionalObject(obj["device_context"], "device_context")
+            ?.let { parseDeviceContext(it) }
+        val enableCascade = optionalBoolean(obj["enable_cascade"], "enable_cascade")
+        val requestId = optionalString(obj["request_id"], "request_id")
+        val topK = optionalInt(obj["top_k"], "top_k") ?: 8
+        val preset = optionalString(obj["preset"], "preset")?.let { UtilityPreset.fromWireValue(it) }
+        val lambdaCost = optionalDouble(obj["lambda_cost"], "lambda_cost")
+        val lambdaLatency = optionalDouble(obj["lambda_latency"], "lambda_latency")
+        val lambdaDevice = optionalDouble(obj["lambda_device"], "lambda_device")
+        val gammaCascade = optionalDouble(obj["gamma_cascade"], "gamma_cascade")
+        val earlyAbortEnabled = optionalBoolean(obj["early_abort_enabled"], "early_abort_enabled") ?: true
+        return engine.routeWithUtility(
+            query = query,
+            privacyMode = privacyMode,
+            deviceContext = deviceContext,
+            enableCascade = enableCascade,
+            requestId = requestId,
+            topK = topK,
+            preset = preset,
+            lambdaCost = lambdaCost,
+            lambdaLatency = lambdaLatency,
+            lambdaDevice = lambdaDevice,
+            gammaCascade = gammaCascade,
+            earlyAbortEnabled = earlyAbortEnabled,
+        )
     }
 
     private fun evaluateCase(engine: HybridRouterEngine, obj: StrictJsonObject): RouteDecision {

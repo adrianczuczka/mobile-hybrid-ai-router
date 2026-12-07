@@ -20,8 +20,10 @@ from router_core.model_loader import (
 )
 from router_core.pii import PiiDetector
 from router_core.policy import RoutingPolicyEngine
+from router_core.streaming_cascade import StreamingCascadeMonitor
 from router_core.types import (
     CascadeDecision,
+    CloudExecutionMode,
     DeviceContext,
     MlPrediction,
     PiiRulesArtifact,
@@ -31,7 +33,12 @@ from router_core.types import (
     PrivacyMode,
     RouteDecision,
     RouterModelArtifact,
+    StreamingCascadeConfig,
+    UtilityPolicyConfig,
+    UtilityPreset,
+    UtilityRouteDecision,
 )
+from router_core.utility import ExpectedUtilityRouter, recommend_cloud_execution_mode
 
 
 class HybridRouterEngine:
@@ -60,6 +67,13 @@ class HybridRouterEngine:
             cost_estimator=self.cost_estimator,
         )
         self.cascade_evaluator = CascadeEvaluator(policy_defaults)
+        self.utility_router = ExpectedUtilityRouter(
+            classifier=self.classifier,
+            pii_detector=self.pii_detector,
+            policy=policy_defaults,
+            cost_estimator=self.cost_estimator,
+            model_thresholds=model.thresholds,
+        )
 
     @classmethod
     def from_directory(
@@ -115,6 +129,82 @@ class HybridRouterEngine:
             tau_low_override=tau_low_override,
             tau_high_override=tau_high_override,
             binary_tau_override=binary_tau_override,
+        )
+
+    def route_with_utility(
+        self,
+        query: str,
+        *,
+        privacy_mode: PrivacyMode | str | None = None,
+        device_context: DeviceContext | None = None,
+        enable_cascade: bool | None = None,
+        request_id: str | None = None,
+        top_k: int = 8,
+        preset: UtilityPreset | str | None = None,
+        lambda_cost: float | None = None,
+        lambda_latency: float | None = None,
+        lambda_device: float | None = None,
+        gamma_cascade: float | None = None,
+        early_abort_enabled: bool = True,
+        cloud_model_id: str | None = None,
+        search_provider_id: str | None = None,
+        utility_config: UtilityPolicyConfig | None = None,
+    ) -> UtilityRouteDecision:
+        """Additive v2 opt-in entry point for F23 Expected-Utility Bayes routing."""
+        return self.utility_router.route(
+            query,
+            privacy_mode=privacy_mode,
+            device_context=device_context,
+            enable_cascade=enable_cascade,
+            request_id=request_id,
+            top_k=top_k,
+            preset=preset,
+            lambda_cost=lambda_cost,
+            lambda_latency=lambda_latency,
+            lambda_device=lambda_device,
+            gamma_cascade=gamma_cascade,
+            early_abort_enabled=early_abort_enabled,
+            cloud_model_id=cloud_model_id,
+            search_provider_id=search_provider_id,
+            utility_config=utility_config,
+        )
+
+    def recommend_cloud_execution_mode(
+        self,
+        decision: RouteDecision,
+        *,
+        is_cascade_escalation: bool = False,
+        is_user_deepen: bool = False,
+    ) -> CloudExecutionMode:
+        """Additive v2 entry point for F24 3-tier cloud execution recommendation."""
+        return recommend_cloud_execution_mode(
+            decision,
+            is_cascade_escalation=is_cascade_escalation,
+            is_user_deepen=is_user_deepen,
+        )
+
+    def create_streaming_cascade_monitor(
+        self,
+        *,
+        prompt: str,
+        route_decision: RouteDecision,
+        hop_count: int = 0,
+        streaming_config: StreamingCascadeConfig | None = None,
+    ) -> StreamingCascadeMonitor:
+        """Additive v2 factory creating a stateful F25 ``StreamingCascadeMonitor``."""
+        ex_ante_p = (
+            route_decision.ml_prediction.p_cloud
+            if route_decision.ml_prediction is not None
+            else 0.0
+        )
+        return StreamingCascadeMonitor(
+            policy=self.policy_defaults,
+            prompt=prompt,
+            ex_ante_p_cloud=ex_ante_p,
+            cloud_allowed=route_decision.cloud_allowed,
+            hop_count=hop_count,
+            streaming_config=streaming_config,
+            cascade_evaluator=self.cascade_evaluator,
         )
 
     def evaluate_cascade(

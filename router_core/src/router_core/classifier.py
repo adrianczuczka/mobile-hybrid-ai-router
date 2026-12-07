@@ -35,6 +35,10 @@ class MlRouterClassifier:
         self.model = model
         self._cue_matchers = CompiledCueMatchers(model.cue_lists)
 
+    @property
+    def model_id(self) -> str:
+        return self.model.model_id
+
     def predict(self, query: str, *, top_k: int = 8) -> MlPrediction:
         """Run deterministic calibrated forward pass and compute top features."""
         normalized = normalize_text(query)

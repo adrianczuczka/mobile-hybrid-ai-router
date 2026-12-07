@@ -9,14 +9,20 @@ import com.hybridai.router.app.network.CloudStreamEvent
 import com.hybridai.router.app.network.ResearchRequestDto
 import com.hybridai.router.app.network.RouteContextDto
 import com.hybridai.router.app.network.RouteSourceDto
+import com.hybridai.router.core.CascadeDecision
+import com.hybridai.router.core.CloudExecutionMode
 import com.hybridai.router.core.DeviceContext
 import com.hybridai.router.core.HybridRouterEngine
 import com.hybridai.router.core.PiiCategory
 import com.hybridai.router.core.PolicyLevel
+import com.hybridai.router.core.PrefixCascadeAction
+import com.hybridai.router.core.PrefixCascadeUpdate
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.ReasonCode
 import com.hybridai.router.core.RouteDecision
 import com.hybridai.router.core.RoutingTarget
+import com.hybridai.router.core.StreamingCascadeMonitor
+import com.hybridai.router.core.StreamingCascadeSignal
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LocalLlmEngine
 import com.hybridai.router.ondevice.LocalStreamEvent
@@ -31,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -334,6 +341,10 @@ class HybridQueryOrchestrator(
             ),
         )
 
+        val deepenCloudMode = routerEngine.recommendCloudExecutionMode(
+            decision = deepenedDecision,
+            isUserDeepen = true,
+        )
         val request = ResearchRequestDto(
             requestId = "${turnId}_deepen",
             query = outboundQuery,
@@ -342,7 +353,7 @@ class HybridQueryOrchestrator(
             redactedCategories = redactedCategories,
             maxSources = maxSources,
             searchDepth = searchDepth,
-            enableWebSearch = true,
+            enableWebSearch = deepenCloudMode == CloudExecutionMode.CLOUD_WEB_RESEARCH,
             deviceContext = freshContext,
             routeContext = RouteContextDto(
                 pCloud = originalDecision.mlPrediction?.pCloud,
@@ -707,6 +718,9 @@ class HybridQueryOrchestrator(
             }
         }.distinct()
 
+        val cloudExecutionMode = routerEngine.recommendCloudExecutionMode(decision)
+        val enableWebSearch = cloudExecutionMode == CloudExecutionMode.CLOUD_WEB_RESEARCH
+
         val request = ResearchRequestDto(
             requestId = turnId,
             query = cloudQuery,
@@ -715,7 +729,7 @@ class HybridQueryOrchestrator(
             redactedCategories = redactedCategories,
             maxSources = maxSources,
             searchDepth = searchDepth,
-            enableWebSearch = true,
+            enableWebSearch = enableWebSearch,
             deviceContext = effectiveContext,
             routeContext = RouteContextDto(
                 pCloud = decision.mlPrediction?.pCloud,
@@ -972,6 +986,15 @@ class HybridQueryOrchestrator(
     ): QueryExecutionUpdate {
         val localPrompt = decision.effectivePromptForLocal ?: rawPrompt
         val (localModelId, localBackend) = activeLocalModelMeta(effectiveContext)
+        val streamingMonitor = if (decision.cloudAllowed) {
+            routerEngine.createStreamingCascadeMonitor(
+                prompt = rawPrompt,
+                routeDecision = decision,
+                hopCount = 0,
+            )
+        } else {
+            null
+        }
         val localRun = collectLocalStream(
             turnId = turnId,
             prompt = localPrompt,
@@ -981,12 +1004,18 @@ class HybridQueryOrchestrator(
             executionPathHint = ExecutionPath.LOCAL_CASCADE_ACCEPTED,
             modelId = localModelId,
             backend = localBackend,
+            streamingMonitor = streamingMonitor,
             onUpdate = onUpdate,
         )
 
+        // Guarantee user-initiated coroutine cancellation always wins before any escalation work.
+        currentCoroutineContext().ensureActive()
+
+        val earlyAbortUpdate = localRun.earlyAbortUpdate
+        val earlyAbortDecision = localRun.earlyAbortCascadeDecision
         val localCompleted = localRun.completedEvent
         // CRITICAL: Never escalate to cloud when the user explicitly cancelled local generation.
-        if (localCompleted?.cancelled == true) {
+        if (earlyAbortDecision == null && localCompleted?.cancelled == true) {
             val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
             val metrics = reconcileLocalMetrics(
                 turnMetricsBase = rawMetrics,
@@ -1034,7 +1063,7 @@ class HybridQueryOrchestrator(
 
         // CRITICAL: Check local engine failure / abnormal termination BEFORE evaluateCascade so a native
         // crash is never misclassified as EMPTY_RESPONSE cascade or silently accepted as clean output.
-        if (localCompleted == null) {
+        if (earlyAbortDecision == null && localCompleted == null) {
             val freshContext = withContext(ioDispatcher) {
                 demoOverride.applyTo(deviceContextProvider())
             }
@@ -1090,16 +1119,42 @@ class HybridQueryOrchestrator(
             return update
         }
 
-        val localText = localCompleted.fullText
-        val cascadeDecision = withContext(defaultDispatcher) {
-            routerEngine.evaluateCascade(
-                prompt = rawPrompt,
-                localResponse = localText,
-                routeDecision = decision,
-                hopCount = 0,
-                meanTokenLogprob = localCompleted.meanTokenLogprob,
-            )
+        val localText = if (earlyAbortDecision != null) {
+            localRun.accumulatedText
+        } else {
+            localCompleted!!.fullText
         }
+        val effectiveLocalCompleted = localCompleted ?: LocalStreamEvent.Completed(
+            fullText = localText,
+            tokenCount = localRun.stageMetrics.tokensGenerated,
+            ttftMs = localRun.stageMetrics.ttftMs,
+            totalLatencyMs = localRun.localAttemptMs,
+            decodeTokensPerSec = localRun.stageMetrics.decodeTokensPerSec,
+            meanTokenLogprob = null,
+            cancelled = true,
+        )
+        val cascadeDecision = earlyAbortDecision ?: withContext(defaultDispatcher) {
+            if (streamingMonitor != null) {
+                streamingMonitor.finalize(
+                    fullText = localText,
+                    elapsedMs = localRun.localAttemptMs,
+                    routeDecision = decision,
+                    meanTokenLogprob = effectiveLocalCompleted.meanTokenLogprob,
+                )
+            } else {
+                routerEngine.evaluateCascade(
+                    prompt = rawPrompt,
+                    localResponse = localText,
+                    routeDecision = decision,
+                    hopCount = 0,
+                    meanTokenLogprob = effectiveLocalCompleted.meanTokenLogprob,
+                )
+            }
+        }
+        val wasEarlyAborted = earlyAbortUpdate != null && earlyAbortDecision != null
+        val corruptedEarlyAbort = earlyAbortUpdate != null &&
+            earlyAbortDecision != null &&
+            isCorruptedEarlyAbort(earlyAbortDecision.triggeredSignals)
         val updatedDecision = decision.withCascadeResult(cascadeDecision)
         val freshContext = withContext(ioDispatcher) {
             demoOverride.applyTo(deviceContextProvider())
@@ -1122,9 +1177,60 @@ class HybridQueryOrchestrator(
             val metrics = reconcileLocalMetrics(
                 turnMetricsBase = rawMetrics,
                 stageMetrics = localRun.stageMetrics,
-                completed = localCompleted,
+                completed = effectiveLocalCompleted,
                 localAttemptMs = localRun.localAttemptMs,
             )
+            if (wasEarlyAborted) {
+                val abortSignals = cascadeDecision.triggeredSignals.joinToString(", ")
+                    .ifBlank { cascadeDecision.reasonCode.wireValue }
+                val unavailableReason = if (!isOnlineValidated) {
+                    "device is offline or behind an unvalidated network"
+                } else {
+                    "cloud escalation is unavailable under current policy"
+                }
+                val displayedAnswer = if (corruptedEarlyAbort) "" else localText
+                val errorMessage = if (corruptedEarlyAbort) {
+                    "On-device output was aborted early ($abortSignals) and discarded because cloud escalation was unavailable ($unavailableReason)."
+                } else {
+                    "On-device output was aborted early ($abortSignals) and cloud escalation was unavailable ($unavailableReason). Showing incomplete on-device prefix."
+                }
+                val abortedUnavailableUpdate = QueryExecutionUpdate(
+                    turnId = turnId,
+                    phase = TurnPhase.COMPLETED,
+                    decision = updatedDecision.copy(warnings = extraWarnings),
+                    deviceContext = freshContext,
+                    executionPath = ExecutionPath.LOCAL_ERROR,
+                    answer = displayedAnswer,
+                    metrics = metrics,
+                    localAttemptMs = localRun.localAttemptMs,
+                    localTtftMs = effectiveLocalCompleted.ttftMs ?: metrics.ttftMs,
+                    actualCostUsd = 0.0,
+                    modelId = localModelId,
+                    backend = localBackend,
+                    cascadeTriggered = false,
+                    canDeepenInCloud = decision.cloudAllowed && isOnlineValidated,
+                    isStreaming = false,
+                    cancelled = true,
+                    warnings = extraWarnings,
+                    errorMessage = errorMessage,
+                )
+                appendTelemetryRecord(
+                    turnId = turnId,
+                    rawPrompt = rawPrompt,
+                    decision = updatedDecision.copy(warnings = extraWarnings),
+                    deviceContext = freshContext,
+                    metrics = metrics,
+                    executionPath = ExecutionPath.LOCAL_ERROR,
+                    modelId = localModelId,
+                    backend = localBackend,
+                    cascadeTriggered = false,
+                    localAttemptMs = localRun.localAttemptMs,
+                    actualCostUsd = 0.0,
+                    isSimulated = demoOverride.isSimulated,
+                )
+                onUpdate(abortedUnavailableUpdate)
+                return abortedUnavailableUpdate
+            }
             val acceptedUpdate = QueryExecutionUpdate(
                 turnId = turnId,
                 phase = TurnPhase.COMPLETED,
@@ -1134,7 +1240,7 @@ class HybridQueryOrchestrator(
                 answer = localText,
                 metrics = metrics,
                 localAttemptMs = localRun.localAttemptMs,
-                localTtftMs = localCompleted.ttftMs ?: metrics.ttftMs,
+                localTtftMs = effectiveLocalCompleted.ttftMs ?: metrics.ttftMs,
                 actualCostUsd = 0.0,
                 modelId = localModelId,
                 backend = localBackend,
@@ -1168,6 +1274,11 @@ class HybridQueryOrchestrator(
             primaryReason = ReasonCode.CASCADED_LOW_LOCAL_CONFIDENCE,
             reasonCodes = (listOf(ReasonCode.CASCADED_LOW_LOCAL_CONFIDENCE) + updatedDecision.reasonCodes).distinct(),
         )
+        val escalationStageLabel = if (earlyAbortUpdate != null) {
+            "Early-abort cascade at chunk ${earlyAbortUpdate.chunkIndex} ($signalSummary) — escalating to cloud..."
+        } else {
+            "Auto-escalating to cloud research ($signalSummary)..."
+        }
         onUpdate(
             QueryExecutionUpdate(
                 turnId = turnId,
@@ -1176,9 +1287,9 @@ class HybridQueryOrchestrator(
                 deviceContext = freshContext,
                 executionPath = ExecutionPath.CASCADED_TO_CLOUD,
                 answer = localText,
-                streamingStage = "Auto-escalating to cloud research ($signalSummary)...",
+                streamingStage = escalationStageLabel,
                 localAttemptMs = localRun.localAttemptMs,
-                localTtftMs = localCompleted.ttftMs,
+                localTtftMs = effectiveLocalCompleted.ttftMs,
                 cascadeTriggered = true,
                 canDeepenInCloud = false,
                 isStreaming = true,
@@ -1188,6 +1299,10 @@ class HybridQueryOrchestrator(
 
         val piiRedacted = decision.piiScan.hasPii && decision.privacyMode != PrivacyMode.ALLOW_CLOUD
         val redactedCategories = if (piiRedacted) decision.piiScan.categoriesDetected else emptyList()
+        val cascadeCloudMode = routerEngine.recommendCloudExecutionMode(
+            decision = escalatedDecision,
+            isCascadeEscalation = true,
+        )
         val request = ResearchRequestDto(
             requestId = "${turnId}_cascade",
             query = safeCloudQuery,
@@ -1196,7 +1311,7 @@ class HybridQueryOrchestrator(
             redactedCategories = redactedCategories,
             maxSources = maxSources,
             searchDepth = searchDepth,
-            enableWebSearch = true,
+            enableWebSearch = cascadeCloudMode == CloudExecutionMode.CLOUD_WEB_RESEARCH,
             deviceContext = freshContext,
             routeContext = RouteContextDto(
                 pCloud = decision.mlPrediction?.pCloud,
@@ -1255,7 +1370,7 @@ class HybridQueryOrchestrator(
                 metrics = metrics,
                 localAttemptMs = localRun.localAttemptMs,
                 cloudLatencyMs = done.clientTotalMs,
-                localTtftMs = localCompleted.ttftMs,
+                localTtftMs = effectiveLocalCompleted.ttftMs,
                 cloudTtftMs = done.clientTtftMs,
                 actualCostUsd = done.response.usage.totalCostUsd,
                 modelId = done.response.provider.llmModel,
@@ -1284,17 +1399,18 @@ class HybridQueryOrchestrator(
             return cascadedUpdate
         }
 
-        // Cloud cascade failed: preserve the already-generated local answer & its isolated local metrics cleanly!
+        // Cloud cascade failed: never display corrupted early-aborted garbage as a clean local answer;
+        // preserve completed local answers (or readable partial prefixes with explicit error notice).
         val cloudErrorEvent = cloudOutcome.errorEvent
         val cloudError = cloudErrorEvent?.error
         val cloudElapsedMs = cloudErrorEvent?.clientTotalMs ?: cloudOutcome.stageMetrics.elapsedMs
         val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
 
-        if (localText.isNotBlank()) {
+        if (localText.isNotBlank() && !corruptedEarlyAbort) {
             val baseLocalMetrics = reconcileLocalMetrics(
                 turnMetricsBase = rawMetrics,
                 stageMetrics = localRun.stageMetrics,
-                completed = localCompleted,
+                completed = effectiveLocalCompleted,
                 localAttemptMs = localRun.localAttemptMs,
             )
             val combinedTotalMs = maxOf(
@@ -1305,7 +1421,14 @@ class HybridQueryOrchestrator(
                 ttftMs = baseLocalMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
                 totalLatencyMs = combinedTotalMs,
             )
-            val warnMsg = if (cloudError != null) {
+            val warnMsg = if (wasEarlyAborted) {
+                val errDetail = if (cloudError != null) {
+                    "${cloudError.code}: ${cloudError.message}"
+                } else {
+                    "cloud request did not complete"
+                }
+                "Early-abort cloud escalation failed ($errDetail). Showing incomplete aborted on-device prefix."
+            } else if (cloudError != null) {
                 "Auto-escalation to cloud failed (${cloudError.code}: ${cloudError.message}). Showing on-device answer."
             } else {
                 "Auto-escalation to cloud did not complete. Showing on-device answer."
@@ -1321,14 +1444,16 @@ class HybridQueryOrchestrator(
                 metrics = metrics,
                 localAttemptMs = localRun.localAttemptMs,
                 cloudLatencyMs = cloudElapsedMs,
-                localTtftMs = localCompleted.ttftMs ?: metrics.ttftMs,
+                localTtftMs = effectiveLocalCompleted.ttftMs ?: metrics.ttftMs,
                 actualCostUsd = 0.0,
                 modelId = localModelId,
                 backend = localBackend,
                 cascadeTriggered = true,
                 canDeepenInCloud = true,
                 isStreaming = false,
+                cancelled = wasEarlyAborted,
                 warnings = preservedWarnings,
+                errorMessage = if (wasEarlyAborted) warnMsg else null,
                 cloudError = cloudError,
             )
             appendTelemetryRecord(
@@ -1360,7 +1485,14 @@ class HybridQueryOrchestrator(
             tokensGenerated = 0,
             decodeTokensPerSec = null,
         )
-        val errorMsg = formatCloudErrorMessage(cloudError, updatedDecision.primaryReason)
+        val baseCloudErr = formatCloudErrorMessage(cloudError, updatedDecision.primaryReason)
+        val errorMsg = if (corruptedEarlyAbort) {
+            val abortSignals = cascadeDecision.triggeredSignals.joinToString(", ")
+                .ifBlank { cascadeDecision.reasonCode.wireValue }
+            "$baseCloudErr On-device prefix was aborted early ($abortSignals) and discarded."
+        } else {
+            baseCloudErr
+        }
         val failedUpdate = QueryExecutionUpdate(
             turnId = turnId,
             phase = TurnPhase.COMPLETED,
@@ -1396,6 +1528,12 @@ class HybridQueryOrchestrator(
         onUpdate(failedUpdate)
         return failedUpdate
     }
+
+    private class EarlyAbortLocalStreamException :
+        CancellationException("Streaming early-abort triggered.")
+
+    private fun isCorruptedEarlyAbort(signals: List<String>): Boolean =
+        signals.any { it in CORRUPTED_EARLY_ABORT_SIGNALS }
 
     private data class StageMetrics(
         val elapsedMs: Double,
@@ -1458,6 +1596,8 @@ class HybridQueryOrchestrator(
         val stageMetrics: StageMetrics,
         val completedEvent: LocalStreamEvent.Completed?,
         val errorEvent: LocalStreamEvent.Error?,
+        val earlyAbortUpdate: PrefixCascadeUpdate? = null,
+        val earlyAbortCascadeDecision: CascadeDecision? = null,
     )
 
     private suspend fun collectLocalStream(
@@ -1469,12 +1609,16 @@ class HybridQueryOrchestrator(
         executionPathHint: ExecutionPath,
         modelId: String?,
         backend: String?,
+        streamingMonitor: StreamingCascadeMonitor? = null,
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): LocalStreamRun {
         val stageRecorder = StageMetricsRecorder(clock)
         val buffer = StringBuilder()
         var completed: LocalStreamEvent.Completed? = null
         var error: LocalStreamEvent.Error? = null
+        var earlyAbortUpdate: PrefixCascadeUpdate? = null
+        var earlyAbortCascadeDecision: CascadeDecision? = null
+        var earlyAbortStageMetrics: StageMetrics? = null
 
         try {
             localLlmEngine.generateStream(
@@ -1501,6 +1645,23 @@ class HybridQueryOrchestrator(
                                 warnings = decision.warnings,
                             ),
                         )
+                        if (streamingMonitor != null) {
+                            val currentSnap = stageRecorder.snapshot()
+                            val prefixUpdate = streamingMonitor.onChunk(
+                                chunkText = event.text,
+                                elapsedMs = currentSnap.elapsedMs,
+                            )
+                            if (prefixUpdate.action == PrefixCascadeAction.ABORT_AND_ESCALATE &&
+                                prefixUpdate.cascadeDecision != null
+                            ) {
+                                earlyAbortUpdate = prefixUpdate
+                                earlyAbortCascadeDecision = prefixUpdate.cascadeDecision
+                                earlyAbortStageMetrics = currentSnap
+                                // Immediately break out of .collect {} to cancel upstream callbackFlow /
+                                // cold Flow without hanging on native cancel timeout or draining trailing tokens.
+                                throw EarlyAbortLocalStreamException()
+                            }
+                        }
                     }
 
                     is LocalStreamEvent.Completed -> {
@@ -1512,6 +1673,19 @@ class HybridQueryOrchestrator(
                     }
                 }
             }
+        } catch (_: EarlyAbortLocalStreamException) {
+            // User-initiated cancellation ALWAYS wins over early-abort escalation.
+            currentCoroutineContext().ensureActive()
+            try {
+                localLlmEngine.cancelActiveGeneration()
+            } catch (ce: CancellationException) {
+                if (!currentCoroutineContext().isActive) {
+                    throw ce
+                }
+            } catch (_: Throwable) {
+                // Best-effort local stream cancellation; still escalate to cloud cleanly.
+            }
+            currentCoroutineContext().ensureActive()
         } catch (ce: CancellationException) {
             // If our caller coroutine itself was cancelled, propagate cancellation strictly.
             if (!currentCoroutineContext().isActive) {
@@ -1531,14 +1705,22 @@ class HybridQueryOrchestrator(
             )
         }
 
-        val stageMetrics = stageRecorder.snapshot()
-        val localAttemptMs = maxOf(stageMetrics.elapsedMs, completed?.totalLatencyMs ?: 0.0)
+        val finalSnapshot = stageRecorder.snapshot()
+        val abortedSnap = earlyAbortStageMetrics
+        val stageMetrics = abortedSnap ?: finalSnapshot
+        val localAttemptMs = if (abortedSnap != null) {
+            maxOf(finalSnapshot.elapsedMs, abortedSnap.elapsedMs)
+        } else {
+            maxOf(finalSnapshot.elapsedMs, completed?.totalLatencyMs ?: 0.0)
+        }
         return LocalStreamRun(
             accumulatedText = buffer.toString(),
             localAttemptMs = localAttemptMs,
             stageMetrics = stageMetrics,
             completedEvent = completed,
             errorEvent = error,
+            earlyAbortUpdate = earlyAbortUpdate,
+            earlyAbortCascadeDecision = earlyAbortCascadeDecision,
         )
     }
 
@@ -1865,6 +2047,12 @@ class HybridQueryOrchestrator(
         const val LOCAL_SYSTEM_PROMPT: String =
             "You are a concise, helpful on-device AI assistant. Answer clearly and honestly; " +
                 "if you lack up-to-date real-time information, state that explicitly."
+
+        private val CORRUPTED_EARLY_ABORT_SIGNALS: Set<String> = setOf(
+            StreamingCascadeSignal.EARLY_DEGENERATE_NON_ALNUM_PREFIX.wireValue,
+            StreamingCascadeSignal.EARLY_REPETITION_LOOP.wireValue,
+            StreamingCascadeSignal.EARLY_GENERATION_STALL.wireValue,
+        )
 
         private const val NANOS_PER_MS: Double = 1_000_000.0
         private const val NANOS_PER_SEC: Double = 1_000_000_000.0

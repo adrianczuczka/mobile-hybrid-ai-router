@@ -41,8 +41,12 @@ from router_core.types import (
     PrivacyMode,
     RouterModelArtifact,
     SearchProviderPricing,
+    StreamingCascadeConfig,
     TfidfTermSpec,
     ThermalStatus,
+    UtilityPolicyConfig,
+    UtilityPreset,
+    UtilityPresetWeights,
 )
 
 ARTIFACTS_DIR_ENV = "ROUTER_ARTIFACTS_DIR"
@@ -595,12 +599,388 @@ def load_policy_defaults(path: Path | str) -> PolicyDefaultsArtifact:
         ),
     )
 
+    utility_policy = _parse_optional_utility_policy(doc.get("utility_policy"))
+    streaming_cascade = _parse_optional_streaming_cascade(doc.get("streaming_cascade"))
+
     return PolicyDefaultsArtifact(
         schema_version=str(doc["schema_version"]),
         policy_id=str(doc["policy_id"]),
         thresholds=thresholds,
         privacy=privacy,
         cascade=cascade,
+        utility_policy=utility_policy,
+        streaming_cascade=streaming_cascade,
+    )
+
+
+def _require_prob_vec4(raw: Any, field_name: str) -> tuple[float, float, float, float]:
+    if not isinstance(raw, list) or len(raw) != 4:
+        raise ArtifactValidationError(f"{field_name} must be a 4-element numeric list.")
+    vals = tuple(_require_finite_float(x, f"{field_name}[{i}]") for i, x in enumerate(raw))
+    for i, v in enumerate(vals):
+        if not (0.0 <= v <= 1.0):
+            raise ArtifactValidationError(f"{field_name}[{i}] must be in [0.0, 1.0], got {v}")
+    return (vals[0], vals[1], vals[2], vals[3])
+
+
+def _require_non_neg_float(raw: Any, field_name: str) -> float:
+    val = _require_finite_float(raw, field_name)
+    if val < 0.0:
+        raise ArtifactValidationError(f"{field_name} must be >= 0.0, got {val}")
+    return val
+
+
+def _require_strict_int(raw: Any, field_name: str) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ArtifactValidationError(
+            f"{field_name} must be an integer, got {type(raw).__name__}: {raw!r}"
+        )
+    return int(raw)
+
+
+def _require_strict_bool(raw: Any, field_name: str) -> bool:
+    if not isinstance(raw, bool):
+        raise ArtifactValidationError(
+            f"{field_name} must be a boolean, got {type(raw).__name__}: {raw!r}"
+        )
+    return raw
+
+
+def _require_strict_str(raw: Any, field_name: str) -> str:
+    if not isinstance(raw, str):
+        raise ArtifactValidationError(
+            f"{field_name} must be a string, got {type(raw).__name__}: {raw!r}"
+        )
+    return raw
+
+
+def _parse_utility_preset(raw: Any, field_name: str) -> UtilityPreset:
+    text = _require_strict_str(raw, field_name)
+    try:
+        return UtilityPreset(text)
+    except ValueError as exc:
+        raise ArtifactValidationError(f"Invalid {field_name}: {text!r}") from exc
+
+
+def _parse_optional_utility_policy(raw: Any) -> UtilityPolicyConfig:
+    defaults = UtilityPolicyConfig()
+    if raw is None:
+        return defaults
+    if not isinstance(raw, dict):
+        raise ArtifactValidationError("policy_defaults.utility_policy must be an object.")
+
+    default_preset = (
+        _parse_utility_preset(raw["default_preset"], "utility_policy.default_preset")
+        if "default_preset" in raw
+        else defaults.default_preset
+    )
+    q_acc = (
+        _require_prob_vec4(raw["q_local_accepted"], "utility_policy.q_local_accepted")
+        if "q_local_accepted" in raw
+        else defaults.q_local_accepted
+    )
+    q_rej = (
+        _require_prob_vec4(raw["q_local_rejected"], "utility_policy.q_local_rejected")
+        if "q_local_rejected" in raw
+        else defaults.q_local_rejected
+    )
+    rho = (
+        _require_prob_vec4(raw["cascade_trigger_rate"], "utility_policy.cascade_trigger_rate")
+        if "cascade_trigger_rate" in raw
+        else defaults.cascade_trigger_rate
+    )
+    q_cloud = (
+        _require_prob_vec4(raw["q_cloud"], "utility_policy.q_cloud")
+        if "q_cloud" in raw
+        else defaults.q_cloud
+    )
+    q_cloud_direct = (
+        _require_prob_vec4(raw["q_cloud_direct"], "utility_policy.q_cloud_direct")
+        if "q_cloud_direct" in raw
+        else defaults.q_cloud_direct
+    )
+    for i in range(4):
+        if q_rej[i] > q_acc[i]:
+            raise ArtifactValidationError(
+                f"utility_policy.q_local_rejected[{i}] ({q_rej[i]}) must be <= "
+                f"q_local_accepted[{i}] ({q_acc[i]})."
+            )
+
+    early_abort_alpha = (
+        _require_finite_float(raw["early_abort_alpha"], "utility_policy.early_abort_alpha")
+        if "early_abort_alpha" in raw
+        else defaults.early_abort_alpha
+    )
+    if not (0.0 < early_abort_alpha <= 1.0):
+        raise ArtifactValidationError(
+            f"utility_policy.early_abort_alpha must be in (0.0, 1.0], got {early_abort_alpha}"
+        )
+
+    ref_cost = (
+        _require_finite_float(
+            raw["reference_cloud_cost_usd"], "utility_policy.reference_cloud_cost_usd"
+        )
+        if "reference_cloud_cost_usd" in raw
+        else defaults.reference_cloud_cost_usd
+    )
+    if ref_cost <= 0.0:
+        raise ArtifactValidationError(
+            f"utility_policy.reference_cloud_cost_usd must be > 0, got {ref_cost}"
+        )
+
+    ref_lat = (
+        _require_finite_float(raw["reference_latency_ms"], "utility_policy.reference_latency_ms")
+        if "reference_latency_ms" in raw
+        else defaults.reference_latency_ms
+    )
+    if ref_lat <= 0.0:
+        raise ArtifactValidationError(
+            f"utility_policy.reference_latency_ms must be > 0, got {ref_lat}"
+        )
+
+    cloud_base_penalty = (
+        _require_non_neg_float(raw["cloud_base_penalty"], "utility_policy.cloud_base_penalty")
+        if "cloud_base_penalty" in raw
+        else defaults.cloud_base_penalty
+    )
+    direct_ctx_tok = (
+        _require_strict_int(
+            raw["direct_llm_context_overhead_tokens"],
+            "utility_policy.direct_llm_context_overhead_tokens",
+        )
+        if "direct_llm_context_overhead_tokens" in raw
+        else defaults.direct_llm_context_overhead_tokens
+    )
+    direct_out_tok = (
+        _require_strict_int(
+            raw["direct_llm_output_tokens"], "utility_policy.direct_llm_output_tokens"
+        )
+        if "direct_llm_output_tokens" in raw
+        else defaults.direct_llm_output_tokens
+    )
+    if direct_ctx_tok < 0 or direct_out_tok < 0:
+        raise ArtifactValidationError("utility_policy direct LLM token counts must be >= 0.")
+
+    presets: dict[UtilityPreset, UtilityPresetWeights] = dict(defaults.presets)
+    if "presets" in raw:
+        presets_raw = raw["presets"]
+        if not isinstance(presets_raw, dict):
+            raise ArtifactValidationError("utility_policy.presets must be an object.")
+        for key, val in presets_raw.items():
+            preset_enum = _parse_utility_preset(key, f"utility_policy.presets.{key}")
+            if not isinstance(val, dict):
+                raise ArtifactValidationError(f"utility_policy.presets.{key} must be an object.")
+            for weight_key in ("lambda_cost", "lambda_latency", "lambda_device", "gamma_cascade"):
+                if weight_key not in val:
+                    raise ArtifactValidationError(
+                        f"Missing required field utility_policy.presets.{key}.{weight_key}"
+                    )
+            presets[preset_enum] = UtilityPresetWeights(
+                lambda_cost=_require_non_neg_float(
+                    val["lambda_cost"], f"utility_policy.presets.{key}.lambda_cost"
+                ),
+                lambda_latency=_require_non_neg_float(
+                    val["lambda_latency"], f"utility_policy.presets.{key}.lambda_latency"
+                ),
+                lambda_device=_require_non_neg_float(
+                    val["lambda_device"], f"utility_policy.presets.{key}.lambda_device"
+                ),
+                gamma_cascade=_require_non_neg_float(
+                    val["gamma_cascade"], f"utility_policy.presets.{key}.gamma_cascade"
+                ),
+            )
+
+    return UtilityPolicyConfig(
+        default_preset=default_preset,
+        q_local_accepted=q_acc,
+        q_local_rejected=q_rej,
+        cascade_trigger_rate=rho,
+        q_cloud=q_cloud,
+        q_cloud_direct=q_cloud_direct,
+        early_abort_alpha=early_abort_alpha,
+        reference_cloud_cost_usd=ref_cost,
+        reference_latency_ms=ref_lat,
+        cloud_base_penalty=cloud_base_penalty,
+        direct_llm_context_overhead_tokens=direct_ctx_tok,
+        direct_llm_output_tokens=direct_out_tok,
+        presets=presets,
+    )
+
+
+def _parse_optional_streaming_cascade(raw: Any) -> StreamingCascadeConfig:
+    defaults = StreamingCascadeConfig()
+    if raw is None:
+        return defaults
+    if not isinstance(raw, dict):
+        raise ArtifactValidationError("policy_defaults.streaming_cascade must be an object.")
+
+    enabled = (
+        _require_strict_bool(raw["enabled"], "streaming_cascade.enabled")
+        if "enabled" in raw
+        else defaults.enabled
+    )
+    checkpoint_interval = (
+        _require_strict_int(
+            raw["checkpoint_chunk_interval"], "streaming_cascade.checkpoint_chunk_interval"
+        )
+        if "checkpoint_chunk_interval" in raw
+        else defaults.checkpoint_chunk_interval
+    )
+    if checkpoint_interval < 1:
+        raise ArtifactValidationError(
+            f"streaming_cascade.checkpoint_chunk_interval must be >= 1, got {checkpoint_interval}"
+        )
+    checkpoint_char_stride = (
+        _require_strict_int(
+            raw["checkpoint_char_stride"], "streaming_cascade.checkpoint_char_stride"
+        )
+        if "checkpoint_char_stride" in raw
+        else defaults.checkpoint_char_stride
+    )
+    if checkpoint_char_stride < 1:
+        raise ArtifactValidationError(
+            f"streaming_cascade.checkpoint_char_stride must be >= 1, got {checkpoint_char_stride}"
+        )
+    sentence_min_chars = (
+        _require_strict_int(
+            raw["sentence_boundary_min_chars"], "streaming_cascade.sentence_boundary_min_chars"
+        )
+        if "sentence_boundary_min_chars" in raw
+        else defaults.sentence_boundary_min_chars
+    )
+    if sentence_min_chars < 0:
+        raise ArtifactValidationError(
+            f"streaming_cascade.sentence_boundary_min_chars must be >= 0, got {sentence_min_chars}"
+        )
+    prefix_thresh = (
+        _require_finite_float(
+            raw["prefix_escalate_threshold"], "streaming_cascade.prefix_escalate_threshold"
+        )
+        if "prefix_escalate_threshold" in raw
+        else defaults.prefix_escalate_threshold
+    )
+    if not (0.0 <= prefix_thresh <= 1.0):
+        raise ArtifactValidationError(
+            f"streaming_cascade.prefix_escalate_threshold must be in [0.0, 1.0], got {prefix_thresh}"
+        )
+    ex_ante_thresh = (
+        _require_finite_float(
+            raw["ex_ante_p_cloud_threshold"], "streaming_cascade.ex_ante_p_cloud_threshold"
+        )
+        if "ex_ante_p_cloud_threshold" in raw
+        else defaults.ex_ante_p_cloud_threshold
+    )
+    if not (0.0 <= ex_ante_thresh <= 1.0):
+        raise ArtifactValidationError(
+            f"streaming_cascade.ex_ante_p_cloud_threshold must be in [0.0, 1.0], got {ex_ante_thresh}"
+        )
+
+    min_logprob_tokens = (
+        _require_strict_int(raw["min_logprob_tokens"], "streaming_cascade.min_logprob_tokens")
+        if "min_logprob_tokens" in raw
+        else defaults.min_logprob_tokens
+    )
+    if min_logprob_tokens < 1:
+        raise ArtifactValidationError(
+            f"streaming_cascade.min_logprob_tokens must be >= 1, got {min_logprob_tokens}"
+        )
+    degen_min_chars = (
+        _require_strict_int(
+            raw["degenerate_non_alnum_min_chars"],
+            "streaming_cascade.degenerate_non_alnum_min_chars",
+        )
+        if "degenerate_non_alnum_min_chars" in raw
+        else defaults.degenerate_non_alnum_min_chars
+    )
+    if degen_min_chars < 1:
+        raise ArtifactValidationError(
+            f"streaming_cascade.degenerate_non_alnum_min_chars must be >= 1, got {degen_min_chars}"
+        )
+
+    max_prefill = (
+        _require_finite_float(raw["max_prefill_stall_ms"], "streaming_cascade.max_prefill_stall_ms")
+        if "max_prefill_stall_ms" in raw
+        else defaults.max_prefill_stall_ms
+    )
+    max_inter = (
+        _require_finite_float(
+            raw["max_inter_token_stall_ms"], "streaming_cascade.max_inter_token_stall_ms"
+        )
+        if "max_inter_token_stall_ms" in raw
+        else defaults.max_inter_token_stall_ms
+    )
+    if max_prefill <= 0.0 or max_inter <= 0.0:
+        raise ArtifactValidationError("streaming_cascade stall thresholds must be > 0.0.")
+
+    return StreamingCascadeConfig(
+        enabled=enabled,
+        checkpoint_chunk_interval=checkpoint_interval,
+        checkpoint_char_stride=checkpoint_char_stride,
+        sentence_boundary_min_chars=sentence_min_chars,
+        prefix_escalate_threshold=prefix_thresh,
+        weight_refusal_staleness=(
+            _require_non_neg_float(
+                raw["weight_refusal_staleness"], "streaming_cascade.weight_refusal_staleness"
+            )
+            if "weight_refusal_staleness" in raw
+            else defaults.weight_refusal_staleness
+        ),
+        weight_repetition_or_low_diversity=(
+            _require_non_neg_float(
+                raw["weight_repetition_or_low_diversity"],
+                "streaming_cascade.weight_repetition_or_low_diversity",
+            )
+            if "weight_repetition_or_low_diversity" in raw
+            else defaults.weight_repetition_or_low_diversity
+        ),
+        weight_degenerate_non_alnum=(
+            _require_non_neg_float(
+                raw["weight_degenerate_non_alnum"], "streaming_cascade.weight_degenerate_non_alnum"
+            )
+            if "weight_degenerate_non_alnum" in raw
+            else defaults.weight_degenerate_non_alnum
+        ),
+        weight_generation_stall=(
+            _require_non_neg_float(
+                raw["weight_generation_stall"], "streaming_cascade.weight_generation_stall"
+            )
+            if "weight_generation_stall" in raw
+            else defaults.weight_generation_stall
+        ),
+        weight_low_mean_logprob=(
+            _require_non_neg_float(
+                raw["weight_low_mean_logprob"], "streaming_cascade.weight_low_mean_logprob"
+            )
+            if "weight_low_mean_logprob" in raw
+            else defaults.weight_low_mean_logprob
+        ),
+        weight_marginal_logprob=(
+            _require_non_neg_float(
+                raw["weight_marginal_logprob"], "streaming_cascade.weight_marginal_logprob"
+            )
+            if "weight_marginal_logprob" in raw
+            else defaults.weight_marginal_logprob
+        ),
+        ex_ante_p_cloud_threshold=ex_ante_thresh,
+        ex_ante_uncertainty_boost_weight=(
+            _require_non_neg_float(
+                raw["ex_ante_uncertainty_boost_weight"],
+                "streaming_cascade.ex_ante_uncertainty_boost_weight",
+            )
+            if "ex_ante_uncertainty_boost_weight" in raw
+            else defaults.ex_ante_uncertainty_boost_weight
+        ),
+        marginal_logprob_threshold=(
+            _require_finite_float(
+                raw["marginal_logprob_threshold"], "streaming_cascade.marginal_logprob_threshold"
+            )
+            if "marginal_logprob_threshold" in raw
+            else defaults.marginal_logprob_threshold
+        ),
+        min_logprob_tokens=min_logprob_tokens,
+        degenerate_non_alnum_min_chars=degen_min_chars,
+        max_prefill_stall_ms=max_prefill,
+        max_inter_token_stall_ms=max_inter,
     )
 
 

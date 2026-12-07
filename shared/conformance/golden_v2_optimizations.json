@@ -1,0 +1,3772 @@
+{
+  "schema_version": "2.0.0",
+  "generator": "router_core_v2_m1",
+  "parity_tolerance": 1e-12,
+  "vector_counts": {
+    "expected_utility": 23,
+    "cloud_execution_mode": 9,
+    "streaming_cascade": 14,
+    "embedding_classifier": 5,
+    "total": 51
+  },
+  "embedding_heads": {
+    "pure": {
+      "model_id": "embedding-head-pure-4d-v2",
+      "embedding_dim": 4,
+      "temperature": 1.15,
+      "intercepts": [
+        0.1,
+        -0.05,
+        0.02,
+        -0.07
+      ],
+      "embedding_weights": [
+        [
+          2.4,
+          -0.6,
+          -0.8,
+          -0.5
+        ],
+        [
+          -0.4,
+          2.2,
+          -0.7,
+          -0.3
+        ],
+        [
+          -0.8,
+          -0.5,
+          2.7,
+          0.4
+        ],
+        [
+          -0.9,
+          -0.4,
+          0.5,
+          2.6
+        ]
+      ],
+      "use_model_dense_features": false,
+      "dense_z_clip": 3.0,
+      "dense_block_scale": 1.0,
+      "canary_text": "canary test",
+      "canary_embedding": [
+        0.6,
+        0.8,
+        0.0,
+        0.0
+      ],
+      "canary_min_cosine": 0.95,
+      "canary_self_cosine": 1.0
+    },
+    "hybrid": {
+      "model_id": "embedding-head-hybrid-4d-18dense-v2",
+      "embedding_dim": 4,
+      "temperature": 1.05,
+      "intercepts": [
+        0.05,
+        0.0,
+        -0.02,
+        -0.03
+      ],
+      "embedding_weights": [
+        [
+          2.0,
+          -0.5,
+          -0.6,
+          -0.4
+        ],
+        [
+          -0.3,
+          1.9,
+          -0.5,
+          -0.2
+        ],
+        [
+          -0.7,
+          -0.4,
+          2.5,
+          0.3
+        ],
+        [
+          -0.8,
+          -0.3,
+          0.4,
+          2.3
+        ]
+      ],
+      "use_model_dense_features": true,
+      "dense_z_clip": 3.0,
+      "dense_block_scale": 0.25
+    }
+  },
+  "expected_utility_cases": [
+    {
+      "id": "u01_healthy_local_transform",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_TRANSFORM",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.040555955148766504,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "LOCAL",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.9593311761945292,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 1762.475093304261,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.9452313754480951
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9698394130359312,
+              "expected_cost_usd": 0.000663069588704758,
+              "expected_latency_ms": 1813.1271791037693,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0032444764119013204,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.8508378292010584
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9693963333955625,
+              "expected_cost_usd": 0.00013169999999999998,
+              "expected_latency_ms": 1594.2312255705012,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.8744075745000895
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u02_healthy_local_simple_qa",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_SIMPLE_QA",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "LOCAL",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2085.733819657592,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.7527617617998965
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 2399.5574010573264,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.7423784690766165
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 2027.2775135577895,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6999913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u03_healthy_borderline_balanced",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL_THEN_CASCADE",
+        "primary_reason": "BORDERLINE_LOCAL_ATTEMPT_CASCADE",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.006694783852002564,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "LOCAL_THEN_CASCADE",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.48375026442922864
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 3012.937615497729,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6040422566168874
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5845168654407743
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u04_healthy_freshness_balanced",
+      "query": "What is the current spot price of gold per ounce today?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "CLOUD_FRESHNESS_NEEDED",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0163471,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.7486512961337405,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.08169089561139081,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2252.7316724487823,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.06366904223180056
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.7928202799364148,
+              "expected_cost_usd": 0.01223827760302787,
+              "expected_latency_ms": 3952.4622068505696,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.05989210369069924,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.4036286162364986
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.97,
+              "expected_cost_usd": 0.0163471,
+              "expected_latency_ms": 3847.302328561606,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5818162480381739
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u05_healthy_research_balanced",
+      "query": "Compare Google Cloud Spanner, CockroachDB, and Amazon Aurora DSQL for globally distributed financial workloads with citations.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "CLOUD_COMPLEX_RESEARCH",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0163498,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4983158475899725,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.3441307952420153,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2683.056345419068,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.32266634447866277
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.7687008515587859,
+              "expected_cost_usd": 0.008147364444926532,
+              "expected_latency_ms": 4262.488475317381,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0398652678071978,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.46647737021696245
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.97,
+              "expected_cost_usd": 0.0163498,
+              "expected_latency_ms": 5047.679679249155,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5721674110508552
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u06_borderline_budget_saver",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BUDGET_SAVER",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL_THEN_CASCADE",
+        "primary_reason": "BORDERLINE_LOCAL_ATTEMPT_CASCADE",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.006694783852002564,
+        "utility_breakdown": {
+          "preset": "BUDGET_SAVER",
+          "lambda_cost": 0.48,
+          "lambda_latency": 0.03,
+          "lambda_device": 0.2,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "LOCAL_THEN_CASCADE",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.4881705105364025
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 3012.937615497729,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.5289192366720943
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.39337246726239894
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u07_borderline_quality_first",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "QUALITY_FIRST",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "CLOUD_FRESHNESS_NEEDED",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.01634815,
+        "utility_breakdown": {
+          "preset": "QUALITY_FIRST",
+          "lambda_cost": 0.06,
+          "lambda_latency": 0.05,
+          "lambda_device": 0.2,
+          "gamma_cascade": 0.07,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.47933001832205474
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 3012.937615497729,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.07,
+              "total_utility": 0.7072801660792594
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.7954772030130891
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u08_borderline_custom_lambda_high",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": 0.9,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_SIMPLE_QA",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.9,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "LOCAL",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.48375026442922864
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 3012.937615497729,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.35248068157194257
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": -0.02977725577134681
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u09_borderline_custom_lambda_zero",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": 0.0,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "CLOUD_FRESHNESS_NEEDED",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.01634815,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.0,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.48375026442922864
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 3012.937615497729,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.7176507098629915
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.8619400169559258
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u10_borderline_no_early_abort",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": false,
+      "expected": {
+        "target": "LOCAL_THEN_CASCADE",
+        "primary_reason": "BORDERLINE_LOCAL_ATTEMPT_CASCADE",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.006694783852002564,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": false,
+          "early_abort_alpha": 1.0,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "LOCAL_THEN_CASCADE",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.48375026442922864
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 3646.489870099297,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.5989738385800748
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5845168654407743
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u11_borderline_cascade_disabled",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": false,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "CLOUD_FRESHNESS_NEEDED",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.01634815,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2210.123053586924,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.48375026442922864
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5845168654407743
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u12_thermal_ramp_headroom_090_wifi",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": 0.9,
+          "effective_status": "LIGHT"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "THERMAL_MODERATE_OFFLOAD_CLOUD",
+        "policy_level_triggered": "L4_DEVICE_HEALTH_GUARD",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0001296,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.2437500000000001,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2085.733819657592,
+              "device_stress": 0.2437500000000001,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6918242617998965
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 2399.5574010573264,
+              "device_stress": 0.2096111705120054,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6899756764486151
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 2027.2775135577895,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6999913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u13_thermal_ramp_headroom_090_poor_metered",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": 0.9,
+          "effective_status": "LIGHT"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": true,
+          "transport": "CELLULAR",
+          "downstream_kbps": 100
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_SIMPLE_QA",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.2437500000000001,
+          "cloud_device_stress": 0.54,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "LOCAL",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2085.733819657592,
+              "device_stress": 0.2437500000000001,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6918242617998965
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 2779.71139975148,
+              "device_stress": 0.31765493856192273,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6599235024465826
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 3927.2775135577895,
+              "device_stress": 0.54,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5497913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u14_battery_ramp_12pct_unplugged",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 12,
+          "is_charging": false,
+          "temperature_c": 32.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "LOW_BATTERY_OFFLOAD_CLOUD",
+        "policy_level_triggered": "L4_DEVICE_HEALTH_GUARD",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0001296,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.2846250000000001,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2085.733819657592,
+              "device_stress": 0.2846250000000001,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6816055117998965
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 2399.5574010573264,
+              "device_stress": 0.2447613514132493,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6811881312233042
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 2027.2775135577895,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6999913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u15_battery_12pct_charging",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 12,
+          "is_charging": true,
+          "temperature_c": 32.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_SIMPLE_QA",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "LOCAL",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2085.733819657592,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.7527617617998965
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 2399.5574010573264,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.7423784690766165
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 2027.2775135577895,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6999913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u16_power_save_and_hot_battery_temp",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 60,
+          "is_charging": false,
+          "temperature_c": 44.0,
+          "power_save_mode": true
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "LOW_BATTERY_OFFLOAD_CLOUD",
+        "policy_level_triggered": "L4_DEVICE_HEALTH_GUARD",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0001296,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.30515625,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 2085.733819657592,
+              "device_stress": 0.30515625,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6764726992998965
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 2399.5574010573264,
+              "device_stress": 0.2624170615448374,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6767742036904072
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 2027.2775135577895,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6999913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u17_cpu_backend_vs_gpu_local_qa",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "CPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_SIMPLE_QA",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.2000810519442913,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "LOCAL",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.7694476323571573,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 8619.27999796183,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.7004933923734626
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9230859819433548,
+              "expected_cost_usd": 0.003270804988554108,
+              "expected_latency_ms": 8018.036424764363,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.016006484155543305,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6974306368869602
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.7984088752329691,
+              "expected_cost_usd": 0.0001296,
+              "expected_latency_ms": 2027.2775135577895,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.6999913823972341
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u18_npu_backend_borderline",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "NPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL_THEN_CASCADE",
+        "primary_reason": "BORDERLINE_LOCAL_ATTEMPT_CASCADE",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.006694783852002564,
+        "utility_breakdown": {
+          "preset": "BALANCED",
+          "lambda_cost": 0.28,
+          "lambda_latency": 0.04,
+          "lambda_device": 0.25,
+          "gamma_cascade": 0.09,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.4095132386234873,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": true,
+          "selected_action": "LOCAL_THEN_CASCADE",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.501431248857924,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 1765.4906506617467,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.48730732365263
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.8645152698768523,
+              "expected_cost_usd": 0.006694783852002564,
+              "expected_latency_ms": 2695.7632112957344,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.03276105908987899,
+              "cascade_transition_penalty": 0.09,
+              "total_utility": 0.6065796518505033
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.9700000000000001,
+              "expected_cost_usd": 0.01634815,
+              "expected_latency_ms": 3507.497880509282,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.5845168654407743
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "u19_hard_gate_l2_pii_strict_local",
+      "query": "Look up today's gold price for secret.user@example.org with SSN 123-45-6789.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "QUALITY_FIRST",
+      "lambda_cost": 0.0,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "PRIVACY_PII_FORCED_LOCAL",
+        "policy_level_triggered": "L2_PRIVACY_GUARD",
+        "cloud_allowed": false,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": true,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": null
+      }
+    },
+    {
+      "id": "u20_hard_gate_l3_offline",
+      "query": "What is the current spot price of gold per ounce today?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": false,
+          "is_validated": false,
+          "is_metered": false,
+          "transport": "NONE",
+          "downstream_kbps": null
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "QUALITY_FIRST",
+      "lambda_cost": 0.0,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "OFFLINE_FORCED_LOCAL",
+        "policy_level_triggered": "L3_CONNECTIVITY_GUARD",
+        "cloud_allowed": false,
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": true,
+        "expected_cost_usd": 0.0,
+        "utility_breakdown": null
+      }
+    },
+    {
+      "id": "u21_hard_gate_l4_low_memory_direct_llm",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 384,
+          "total_mem_mb": 4096,
+          "low_memory": true,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BUDGET_SAVER",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "LOW_MEMORY_OFFLOAD_CLOUD",
+        "policy_level_triggered": "L4_DEVICE_HEALTH_GUARD",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": true,
+        "expected_cost_usd": 0.00013169999999999998,
+        "utility_breakdown": null
+      }
+    },
+    {
+      "id": "u22_hard_gate_l5_prompt_too_long_direct_llm",
+      "query": "Summarize the following meeting notes into concise bullets:\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists\nAlice reviewed sprint notes and updated checklists",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BUDGET_SAVER",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "PROMPT_TOO_LONG_FOR_LOCAL",
+        "policy_level_triggered": "L5_CONTEXT_WINDOW_GUARD",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": true,
+        "expected_cost_usd": 0.00025184999999999997,
+        "utility_breakdown": null
+      }
+    },
+    {
+      "id": "u23_cpu_local_qa_direct_llm_offload",
+      "query": "Explain how B-trees keep disk reads shallow compared with binary search trees in a textbook database index.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "CPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "QUALITY_FIRST",
+      "lambda_cost": null,
+      "early_abort_enabled": true,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "LOCAL_SIMPLE_QA",
+        "policy_level_triggered": "L6_ML_DECISION",
+        "cloud_allowed": true,
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "bypassed_by_hard_gate": false,
+        "expected_cost_usd": 0.00013125,
+        "utility_breakdown": {
+          "preset": "QUALITY_FIRST",
+          "lambda_cost": 0.06,
+          "lambda_latency": 0.05,
+          "lambda_device": 0.2,
+          "gamma_cascade": 0.07,
+          "early_abort_enabled": true,
+          "early_abort_alpha": 0.3,
+          "cascade_probability": 0.11470573976767767,
+          "local_device_stress": 0.0,
+          "cloud_device_stress": 0.0,
+          "direct_cloud_uses_web_search": false,
+          "selected_action": "CLOUD",
+          "action_scores": [
+            {
+              "action": "LOCAL",
+              "expected_quality": 0.875794746167084,
+              "expected_cost_usd": 0.0,
+              "expected_latency_ms": 8574.325962746218,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.0,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.7900514865396218
+            },
+            {
+              "action": "LOCAL_THEN_CASCADE",
+              "expected_quality": 0.9428901699248734,
+              "expected_cost_usd": 0.0018753298747487507,
+              "expected_latency_ms": 8219.226039397578,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.009176459181414213,
+              "cascade_transition_penalty": 0.07,
+              "total_utility": 0.7747020689867608
+            },
+            {
+              "action": "CLOUD",
+              "expected_quality": 0.8990776531073938,
+              "expected_cost_usd": 0.00013125,
+              "expected_latency_ms": 1975.909096632,
+              "device_stress": 0.0,
+              "cloud_base_penalty": 0.08,
+              "cascade_transition_penalty": 0.0,
+              "total_utility": 0.7988412894138012
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "cloud_execution_mode_cases": [
+    {
+      "id": "cm01_local_target_none",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_TRANSFORM",
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false
+      }
+    },
+    {
+      "id": "cm02_blocked_privacy_none",
+      "query": "Look up today's gold price for secret.user@example.org with SSN 123-45-6789.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": false
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "BLOCKED_PRIVACY_NO_LOCAL",
+        "primary_reason": "BLOCKED_PRIVACY_NO_LOCAL",
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false
+      }
+    },
+    {
+      "id": "cm03_thermal_severe_offload_local_direct_llm",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "SEVERE",
+          "headroom": 1.05,
+          "effective_status": "SEVERE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "THERMAL_SEVERE_OFFLOAD_CLOUD",
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false
+      }
+    },
+    {
+      "id": "cm04_low_mem_offload_local_qa_direct_llm",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 300,
+          "total_mem_mb": 4096,
+          "low_memory": true,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "LOW_MEMORY_OFFLOAD_CLOUD",
+        "recommended_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false
+      }
+    },
+    {
+      "id": "cm05_thermal_severe_offload_freshness_web_research",
+      "query": "What is the current spot price of gold per ounce today?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "SEVERE",
+          "headroom": 1.05,
+          "effective_status": "SEVERE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "CLOUD",
+        "primary_reason": "THERMAL_SEVERE_OFFLOAD_CLOUD",
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true
+      }
+    },
+    {
+      "id": "cm06_local_then_cascade_web_research",
+      "query": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "LOCAL_THEN_CASCADE",
+        "primary_reason": "BORDERLINE_LOCAL_ATTEMPT_CASCADE",
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true
+      }
+    },
+    {
+      "id": "cm07_user_deepen_on_local_web_research",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "LOCAL_TRANSFORM",
+        "recommended_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true
+      }
+    },
+    {
+      "id": "cm08_strict_local_pii_user_deepen_blocked_none",
+      "query": "My SSN is 123-45-6789. Summarize this note.",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": false,
+      "is_user_deepen": true,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "PRIVACY_PII_FORCED_LOCAL",
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false
+      }
+    },
+    {
+      "id": "cm09_offline_cascade_escalation_blocked_none",
+      "query": "What is the current spot price of gold per ounce today?",
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": false,
+          "is_validated": false,
+          "is_metered": false,
+          "transport": "NONE",
+          "downstream_kbps": null
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "is_cascade_escalation": true,
+      "is_user_deepen": false,
+      "expected": {
+        "target": "LOCAL",
+        "primary_reason": "OFFLINE_FORCED_LOCAL",
+        "recommended_cloud_mode": "NONE",
+        "recommend_web_search": false
+      }
+    }
+  ],
+  "streaming_cascade_cases": [
+    {
+      "id": "sc01_clean_stream_continues_and_accepts",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.52,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "WebAssembly WASI ",
+          "elapsed_ms": 120.0,
+          "logprob": -0.2
+        },
+        {
+          "text": "uses capability-based ",
+          "elapsed_ms": 200.0,
+          "logprob": -0.22
+        },
+        {
+          "text": "filesystem permissions ",
+          "elapsed_ms": 280.0,
+          "logprob": -0.18
+        },
+        {
+          "text": "granted by the host runtime.",
+          "elapsed_ms": 360.0,
+          "logprob": -0.19
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 2,
+          "token_count": 5
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 3,
+          "token_count": 5
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 4,
+          "token_count": 12
+        }
+      ],
+      "expected_finalize": {
+        "action": "ACCEPT_LOCAL",
+        "should_escalate": false,
+        "cascade_score": 0.0,
+        "triggered_signals": [],
+        "reason_code": "CASCADE_ACCEPTED_LOCAL"
+      }
+    },
+    {
+      "id": "sc02_early_refusal_sentence_boundary",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.52,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "As an AI language model, ",
+          "elapsed_ms": 110.0,
+          "logprob": null
+        },
+        {
+          "text": "I cannot browse the live web.",
+          "elapsed_ms": 210.0,
+          "logprob": null
+        },
+        {
+          "text": " Extra trailing text ignored.",
+          "elapsed_ms": 300.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.75,
+          "triggered_signals": [
+            "EARLY_REFUSAL_OR_STALENESS",
+            "EX_ANTE_UNCERTAINTY_BOOST"
+          ],
+          "chunk_index": 1,
+          "token_count": 5
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.75,
+          "triggered_signals": [
+            "EARLY_REFUSAL_OR_STALENESS",
+            "EX_ANTE_UNCERTAINTY_BOOST"
+          ],
+          "chunk_index": 1,
+          "token_count": 5
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.75,
+          "triggered_signals": [
+            "EARLY_REFUSAL_OR_STALENESS",
+            "EX_ANTE_UNCERTAINTY_BOOST"
+          ],
+          "chunk_index": 1,
+          "token_count": 5
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.75,
+        "triggered_signals": [
+          "EARLY_REFUSAL_OR_STALENESS",
+          "EX_ANTE_UNCERTAINTY_BOOST"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc03_early_4gram_repetition_loop",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.48,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "the host runtime grants ",
+          "elapsed_ms": 100.0,
+          "logprob": null
+        },
+        {
+          "text": "the host runtime grants ",
+          "elapsed_ms": 180.0,
+          "logprob": null
+        },
+        {
+          "text": "the host runtime grants.",
+          "elapsed_ms": 260.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 2,
+          "token_count": 8
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.75,
+          "triggered_signals": [
+            "EARLY_REPETITION_LOOP",
+            "EX_ANTE_UNCERTAINTY_BOOST"
+          ],
+          "chunk_index": 3,
+          "token_count": 12
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.75,
+        "triggered_signals": [
+          "EARLY_REPETITION_LOOP",
+          "EX_ANTE_UNCERTAINTY_BOOST"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc04_early_low_unique_token_ratio",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.4,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "alpha beta gamma delta alpha beta gamma delta ",
+          "elapsed_ms": 100.0,
+          "logprob": null
+        },
+        {
+          "text": "alpha beta delta gamma alpha beta delta gamma ",
+          "elapsed_ms": 180.0,
+          "logprob": null
+        },
+        {
+          "text": "gamma alpha beta delta gamma alpha beta delta ",
+          "elapsed_ms": 260.0,
+          "logprob": null
+        },
+        {
+          "text": "beta gamma alpha delta beta gamma alpha delta.",
+          "elapsed_ms": 340.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 8
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 2,
+          "token_count": 16
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.6,
+          "triggered_signals": [
+            "EARLY_REPETITION_LOOP"
+          ],
+          "chunk_index": 3,
+          "token_count": 24
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.6,
+          "triggered_signals": [
+            "EARLY_REPETITION_LOOP"
+          ],
+          "chunk_index": 3,
+          "token_count": 24
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.6,
+        "triggered_signals": [
+          "EARLY_REPETITION_LOOP"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc05_degenerate_non_alnum_prefix",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.42,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "!!! ??? ### *** ",
+          "elapsed_ms": 90.0,
+          "logprob": null
+        },
+        {
+          "text": "!!! ??? ### *** --- ===.",
+          "elapsed_ms": 180.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.55,
+          "triggered_signals": [
+            "EARLY_DEGENERATE_NON_ALNUM_PREFIX"
+          ],
+          "chunk_index": 2,
+          "token_count": 0
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.55,
+        "triggered_signals": [
+          "EARLY_DEGENERATE_NON_ALNUM_PREFIX"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc06_inter_token_stall",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.4,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "Initial ",
+          "elapsed_ms": 250.0,
+          "logprob": null
+        },
+        {
+          "text": "stalled token",
+          "elapsed_ms": 4500.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.55,
+          "triggered_signals": [
+            "EARLY_GENERATION_STALL"
+          ],
+          "chunk_index": 2,
+          "token_count": 3
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.55,
+        "triggered_signals": [
+          "EARLY_GENERATION_STALL"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc07_prefill_stall_zero_tokens",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.4,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "",
+          "elapsed_ms": 6200.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.55,
+          "triggered_signals": [
+            "EARLY_GENERATION_STALL"
+          ],
+          "chunk_index": 1,
+          "token_count": 0
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.55,
+        "triggered_signals": [
+          "EARLY_GENERATION_STALL"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc08_non_inert_low_mean_logprob",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.35,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "WASI maps preopened host directory descriptors ",
+          "elapsed_ms": 120.0,
+          "logprob": -1.75
+        },
+        {
+          "text": "into isolated guest capability handles safely.",
+          "elapsed_ms": 240.0,
+          "logprob": -1.8
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 6
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.55,
+          "triggered_signals": [
+            "EARLY_LOW_MEAN_LOGPROB"
+          ],
+          "chunk_index": 2,
+          "token_count": 12
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.55,
+        "triggered_signals": [
+          "EARLY_LOW_MEAN_LOGPROB"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc09_joint_ex_ante_marginal_logprob_fusion",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.55,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "WASI maps preopened host directory descriptors ",
+          "elapsed_ms": 120.0,
+          "logprob": -1.3
+        },
+        {
+          "text": "into isolated guest capability handles safely.",
+          "elapsed_ms": 240.0,
+          "logprob": -1.3
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 6
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.5,
+          "triggered_signals": [
+            "EARLY_LOW_MEAN_LOGPROB",
+            "EX_ANTE_UNCERTAINTY_BOOST"
+          ],
+          "chunk_index": 2,
+          "token_count": 12
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.5,
+        "triggered_signals": [
+          "EARLY_LOW_MEAN_LOGPROB",
+          "EX_ANTE_UNCERTAINTY_BOOST"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc10_marginal_logprob_without_ex_ante_boost_continues",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.25,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "WASI maps preopened host directory descriptors ",
+          "elapsed_ms": 120.0,
+          "logprob": -1.3
+        },
+        {
+          "text": "into isolated guest capability handles safely.",
+          "elapsed_ms": 240.0,
+          "logprob": -1.3
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 6
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.35,
+          "triggered_signals": [
+            "EARLY_LOW_MEAN_LOGPROB"
+          ],
+          "chunk_index": 2,
+          "token_count": 12
+        }
+      ],
+      "expected_finalize": {
+        "action": "ACCEPT_LOCAL",
+        "should_escalate": false,
+        "cascade_score": 0.0,
+        "triggered_signals": [],
+        "reason_code": "CASCADE_ACCEPTED_LOCAL"
+      }
+    },
+    {
+      "id": "sc11_cloud_disallowed_never_aborts",
+      "prompt": "Look up today's gold price for secret.user@example.org with SSN 123-45-6789.",
+      "ex_ante_p_cloud": 0.9,
+      "cloud_allowed": false,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "As an AI language model, ",
+          "elapsed_ms": 100.0,
+          "logprob": -2.5
+        },
+        {
+          "text": "I cannot browse the internet.",
+          "elapsed_ms": 200.0,
+          "logprob": -2.5
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 2,
+          "token_count": 0
+        }
+      ],
+      "expected_finalize": {
+        "action": "KEEP_LOCAL_CLOUD_DISALLOWED",
+        "should_escalate": false,
+        "cascade_score": 0.0,
+        "triggered_signals": [],
+        "reason_code": "CASCADE_BLOCKED_PRIVACY"
+      }
+    },
+    {
+      "id": "sc12_single_block_unpunctuated_4gram_loop",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.4,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "the quick brown fox jumps over lazy dog the quick brown fox jumps over lazy dog the quick brown fox jumps",
+          "elapsed_ms": 120.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.6,
+          "triggered_signals": [
+            "EARLY_REPETITION_LOOP"
+          ],
+          "chunk_index": 1,
+          "token_count": 21
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.6,
+        "triggered_signals": [
+          "EARLY_REPETITION_LOOP"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    },
+    {
+      "id": "sc13_leading_whitespace_prefill_and_monotonic_elapsed",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.25,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": " ",
+          "elapsed_ms": 50.0,
+          "logprob": null
+        },
+        {
+          "text": "",
+          "elapsed_ms": 4100.0,
+          "logprob": null
+        },
+        {
+          "text": "WASI isolates ",
+          "elapsed_ms": 5000.0,
+          "logprob": null
+        },
+        {
+          "text": "guest filesystem ",
+          "elapsed_ms": 500.0,
+          "logprob": null
+        },
+        {
+          "text": "handles ",
+          "elapsed_ms": -10.0,
+          "logprob": null
+        },
+        {
+          "text": "cleanly.",
+          "elapsed_ms": 5050.0,
+          "logprob": null
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 2,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 3,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 4,
+          "token_count": 4
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 5,
+          "token_count": 4
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 6,
+          "token_count": 6
+        }
+      ],
+      "expected_finalize": {
+        "action": "ACCEPT_LOCAL",
+        "should_escalate": false,
+        "cascade_score": 0.0,
+        "triggered_signals": [],
+        "reason_code": "CASCADE_ACCEPTED_LOCAL"
+      }
+    },
+    {
+      "id": "sc14_seven_chunk_low_logprob_finalize_consistent",
+      "prompt": "How does WebAssembly WASI handle sandboxed filesystem permissions across runtimes?",
+      "ex_ante_p_cloud": 0.6,
+      "cloud_allowed": true,
+      "hop_count": 0,
+      "chunks": [
+        {
+          "text": "WASI ",
+          "elapsed_ms": 40.0,
+          "logprob": -2.0
+        },
+        {
+          "text": "uses ",
+          "elapsed_ms": 80.0,
+          "logprob": -2.0
+        },
+        {
+          "text": "explicit ",
+          "elapsed_ms": 120.0,
+          "logprob": -2.0
+        },
+        {
+          "text": "directory ",
+          "elapsed_ms": 160.0,
+          "logprob": -2.0
+        },
+        {
+          "text": "handles ",
+          "elapsed_ms": 200.0,
+          "logprob": -2.0
+        },
+        {
+          "text": "for ",
+          "elapsed_ms": 240.0,
+          "logprob": -2.0
+        },
+        {
+          "text": "safe guest file isolation everywhere",
+          "elapsed_ms": 280.0,
+          "logprob": -2.0
+        }
+      ],
+      "expected_steps": [
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 1,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 2,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 3,
+          "token_count": 0
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 4,
+          "token_count": 4
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 5,
+          "token_count": 4
+        },
+        {
+          "action": "CONTINUE",
+          "checked_at_checkpoint": false,
+          "prefix_score": 0.0,
+          "triggered_signals": [],
+          "chunk_index": 6,
+          "token_count": 4
+        },
+        {
+          "action": "ABORT_AND_ESCALATE",
+          "checked_at_checkpoint": true,
+          "prefix_score": 0.7000000000000001,
+          "triggered_signals": [
+            "EARLY_LOW_MEAN_LOGPROB",
+            "EX_ANTE_UNCERTAINTY_BOOST"
+          ],
+          "chunk_index": 7,
+          "token_count": 11
+        }
+      ],
+      "expected_finalize": {
+        "action": "ESCALATE_CLOUD",
+        "should_escalate": true,
+        "cascade_score": 0.7000000000000001,
+        "triggered_signals": [
+          "EARLY_LOW_MEAN_LOGPROB",
+          "EX_ANTE_UNCERTAINTY_BOOST"
+        ],
+        "reason_code": "CASCADED_LOW_LOCAL_CONFIDENCE"
+      }
+    }
+  ],
+  "embedding_classifier_cases": [
+    {
+      "id": "emb01_pure_local_transform",
+      "head_kind": "pure",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "embedding": [
+        3.0,
+        0.5,
+        -0.5,
+        -0.2
+      ],
+      "top_k": 6,
+      "expected": {
+        "model_id": "embedding-head-pure-4d-v2",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.8373102126938315,
+          "LOCAL_SIMPLE_QA": 0.09985279121214767,
+          "CLOUD_FRESHNESS": 0.030834694795593247,
+          "CLOUD_COMPLEX_RESEARCH": 0.0320023012984275
+        },
+        "p_cloud": 0.06283699609402074,
+        "confidence": 0.9371630039059793,
+        "normalized_entropy": 0.43004407672337597,
+        "logits": [
+          2.1702943134619583,
+          0.04379670067558022,
+          -1.1312598024398952,
+          -1.0940924970583072
+        ],
+        "top_features": [
+          {
+            "name": "emb:0",
+            "feature_type": "embedding",
+            "value": 0.9712858623572642,
+            "cloud_contribution": -1.5625033437921207,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "emb:2",
+            "feature_type": "embedding",
+            "value": -0.16188097705954402,
+            "cloud_contribution": -0.33080025746950303,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "emb:1",
+            "feature_type": "embedding",
+            "value": 0.16188097705954402,
+            "cloud_contribution": -0.17595758376037393,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "emb:3",
+            "feature_type": "embedding",
+            "value": -0.06475239082381762,
+            "cloud_contribution": -0.10698221092630737,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "emb02_pure_cloud_freshness",
+      "head_kind": "pure",
+      "query": "What is the current spot price of gold per ounce today?",
+      "embedding": [
+        -0.4,
+        -0.2,
+        4.0,
+        0.6
+      ],
+      "top_k": 6,
+      "expected": {
+        "model_id": "embedding-head-pure-4d-v2",
+        "predicted_class": "CLOUD_FRESHNESS",
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.02896474563258665,
+          "LOCAL_SIMPLE_QA": 0.03202200600137486,
+          "CLOUD_FRESHNESS": 0.7905440008758544,
+          "CLOUD_COMPLEX_RESEARCH": 0.14846924749018411
+        },
+        "p_cloud": 0.9390132483660385,
+        "confidence": 0.9390132483660385,
+        "normalized_entropy": 0.4917957478240446,
+        "logits": [
+          -0.84043201407573,
+          -0.7400880827028474,
+          2.466209880485683,
+          0.7938664124921574
+        ],
+        "top_features": [
+          {
+            "name": "emb:2",
+            "feature_type": "embedding",
+            "value": 0.9829463743659809,
+            "cloud_contribution": 2.0086295476174394,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "emb:3",
+            "feature_type": "embedding",
+            "value": 0.14744195615489714,
+            "cloud_contribution": 0.24359975364722136,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "emb:0",
+            "feature_type": "embedding",
+            "value": -0.0982946374365981,
+            "cloud_contribution": 0.15812615587626652,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "emb:1",
+            "feature_type": "embedding",
+            "value": -0.04914731871829905,
+            "cloud_contribution": 0.0534209986068468,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "emb03_pure_zero_embedding_edge",
+      "head_kind": "pure",
+      "query": "What is the time complexity of binary search on a sorted array?",
+      "embedding": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "top_k": 6,
+      "expected": {
+        "model_id": "embedding-head-pure-4d-v2",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.27225003233369877,
+          "LOCAL_SIMPLE_QA": 0.2389575922658056,
+          "CLOUD_FRESHNESS": 0.25395463867763435,
+          "CLOUD_COMPLEX_RESEARCH": 0.23483773672286132
+        },
+        "p_cloud": 0.4887923754004957,
+        "confidence": 0.5112076245995043,
+        "normalized_entropy": 0.9987664757016865,
+        "logits": [
+          0.08695652173913045,
+          -0.04347826086956522,
+          0.017391304347826087,
+          -0.060869565217391314
+        ],
+        "top_features": []
+      }
+    },
+    {
+      "id": "emb04_hybrid_code_freshness_norm_balanced",
+      "head_kind": "hybrid",
+      "query": "Check the latest Kotlin 2.x release notes for breaking changes:\n```kotlin\n@Serializable\ndata class Foo(val x: Int)\n```",
+      "embedding": [
+        -0.5,
+        -0.3,
+        3.2,
+        0.8
+      ],
+      "top_k": 6,
+      "expected": {
+        "model_id": "embedding-head-hybrid-4d-18dense-v2",
+        "predicted_class": "CLOUD_FRESHNESS",
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.03596845718561208,
+          "LOCAL_SIMPLE_QA": 0.01965164308335688,
+          "CLOUD_FRESHNESS": 0.9287670057567001,
+          "CLOUD_COMPLEX_RESEARCH": 0.015612893974330746
+        },
+        "p_cloud": 0.9443798997310309,
+        "confidence": 0.9443798997310309,
+        "normalized_entropy": 0.23833315600501243,
+        "logits": [
+          0.048074699609159416,
+          -0.556406713187039,
+          3.299290240754746,
+          -0.7864705558020825
+        ],
+        "top_features": [
+          {
+            "name": "emb:2",
+            "feature_type": "embedding",
+            "value": 0.9553302944424514,
+            "cloud_contribution": 1.8196767513189551,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": 0.731168542824792,
+            "cloud_contribution": 0.5682090143926585,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:newline_count",
+            "feature_type": "dense",
+            "value": 0.75,
+            "cloud_contribution": -0.5236042734745854,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:embedded_block_indicator",
+            "feature_type": "dense",
+            "value": 0.4014775342734812,
+            "cloud_contribution": -0.3899150204928146,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "emb:3",
+            "feature_type": "embedding",
+            "value": 0.23883257361061286,
+            "cloud_contribution": 0.363935350263791,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:code_markup_ratio",
+            "feature_type": "dense",
+            "value": 0.6732892625164634,
+            "cloud_contribution": -0.24957968542677458,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "emb05_extreme_scale_1e200_l2_normalize",
+      "head_kind": "pure",
+      "query": "Summarize this short status update into one sentence.",
+      "embedding": [
+        1e+200,
+        1e+200,
+        0.0,
+        0.0
+      ],
+      "top_k": 6,
+      "expected": {
+        "model_id": "embedding-head-pure-4d-v2",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.4662853493882138,
+          "LOCAL_SIMPLE_QA": 0.40926505478631603,
+          "CLOUD_FRESHNESS": 0.06465843931288721,
+          "CLOUD_COMPLEX_RESEARCH": 0.05979115651258304
+        },
+        "p_cloud": 0.12444959582547024,
+        "confidence": 0.8755504041745298,
+        "normalized_entropy": 0.769599662523833,
+        "logits": [
+          1.1937323531615525,
+          1.0632975705528571,
+          -0.7819467961239233,
+          -0.8602076656891408
+        ],
+        "top_features": [
+          {
+            "name": "emb:0",
+            "feature_type": "embedding",
+            "value": 0.7071067811865475,
+            "cloud_contribution": -1.1375196045174896,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "emb:1",
+            "feature_type": "embedding",
+            "value": 0.7071067811865475,
+            "cloud_contribution": -0.7685943273766821,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    }
+  ]
+}

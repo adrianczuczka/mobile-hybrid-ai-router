@@ -748,12 +748,274 @@ object ModelLoader {
             classificationPromptPhrases = phrases,
         )
 
+        val utilityPolicy = parseOptionalUtilityPolicy(doc["utility_policy"])
+        val streamingCascade = parseOptionalStreamingCascade(doc["streaming_cascade"])
+
         return PolicyDefaultsArtifact(
             schemaVersion = requireString(doc["schema_version"], "schema_version"),
             policyId = requireString(doc["policy_id"], "policy_id"),
             thresholds = thresholds,
             privacy = privacy,
             cascade = cascade,
+            utilityPolicy = utilityPolicy,
+            streamingCascade = streamingCascade,
+        )
+    }
+
+    private fun requireProbVec4(value: StrictJsonValue?, fieldName: String): DoubleArray {
+        val arr = requireArray(value, fieldName)
+        if (arr.elements.size != 4) {
+            throw ArtifactValidationError("$fieldName must be a 4-element numeric list.")
+        }
+        return DoubleArray(4) { i ->
+            val v = requireFiniteDouble(arr.elements[i], "$fieldName[$i]")
+            if (v !in 0.0..1.0) {
+                throw ArtifactValidationError("$fieldName[$i] must be in [0.0, 1.0], got $v")
+            }
+            v
+        }
+    }
+
+    private fun parseOptionalUtilityPolicy(raw: StrictJsonValue?): UtilityPolicyConfig {
+        val defaults = UtilityPolicyConfig()
+        if (raw == null || raw is StrictJsonNull) return defaults
+        val obj = requireObject(raw, "utility_policy")
+
+        val defaultPreset = obj["default_preset"]?.let {
+            try {
+                UtilityPreset.fromWireValue(requireString(it, "utility_policy.default_preset"))
+            } catch (e: IllegalArgumentException) {
+                throw ArtifactValidationError(e.message ?: "Invalid utility_policy.default_preset", e)
+            }
+        } ?: defaults.defaultPreset
+
+        val qAcc = obj["q_local_accepted"]?.let {
+            requireProbVec4(it, "utility_policy.q_local_accepted")
+        } ?: defaults.qLocalAccepted
+        val qRej = obj["q_local_rejected"]?.let {
+            requireProbVec4(it, "utility_policy.q_local_rejected")
+        } ?: defaults.qLocalRejected
+        val rho = obj["cascade_trigger_rate"]?.let {
+            requireProbVec4(it, "utility_policy.cascade_trigger_rate")
+        } ?: defaults.cascadeTriggerRate
+        val qCloud = obj["q_cloud"]?.let {
+            requireProbVec4(it, "utility_policy.q_cloud")
+        } ?: defaults.qCloud
+        val qCloudDirect = obj["q_cloud_direct"]?.let {
+            requireProbVec4(it, "utility_policy.q_cloud_direct")
+        } ?: defaults.qCloudDirect
+
+        for (i in 0 until 4) {
+            if (qRej[i] > qAcc[i]) {
+                throw ArtifactValidationError(
+                    "utility_policy.q_local_rejected[$i] (${qRej[i]}) must be <= " +
+                        "q_local_accepted[$i] (${qAcc[i]}).",
+                )
+            }
+        }
+
+        val earlyAbortAlpha = obj["early_abort_alpha"]?.let {
+            requireFiniteDouble(it, "utility_policy.early_abort_alpha")
+        } ?: defaults.earlyAbortAlpha
+        if (earlyAbortAlpha <= 0.0 || earlyAbortAlpha > 1.0) {
+            throw ArtifactValidationError(
+                "utility_policy.early_abort_alpha must be in (0.0, 1.0], got $earlyAbortAlpha",
+            )
+        }
+
+        val refCost = obj["reference_cloud_cost_usd"]?.let {
+            requireFiniteDouble(it, "utility_policy.reference_cloud_cost_usd")
+        } ?: defaults.referenceCloudCostUsd
+        if (refCost <= 0.0) {
+            throw ArtifactValidationError(
+                "utility_policy.reference_cloud_cost_usd must be > 0, got $refCost",
+            )
+        }
+
+        val refLat = obj["reference_latency_ms"]?.let {
+            requireFiniteDouble(it, "utility_policy.reference_latency_ms")
+        } ?: defaults.referenceLatencyMs
+        if (refLat <= 0.0) {
+            throw ArtifactValidationError(
+                "utility_policy.reference_latency_ms must be > 0, got $refLat",
+            )
+        }
+
+        val cloudBasePenalty = obj["cloud_base_penalty"]?.let {
+            requireNonNegativeDouble(it, "utility_policy.cloud_base_penalty")
+        } ?: defaults.cloudBasePenalty
+
+        val directCtxTok = obj["direct_llm_context_overhead_tokens"]?.let {
+            requireInt(it, "utility_policy.direct_llm_context_overhead_tokens")
+        } ?: defaults.directLlmContextOverheadTokens
+        val directOutTok = obj["direct_llm_output_tokens"]?.let {
+            requireInt(it, "utility_policy.direct_llm_output_tokens")
+        } ?: defaults.directLlmOutputTokens
+        if (directCtxTok < 0 || directOutTok < 0) {
+            throw ArtifactValidationError("utility_policy direct LLM token counts must be >= 0.")
+        }
+
+        val presets = LinkedHashMap<UtilityPreset, UtilityPresetWeights>(defaults.presets)
+        obj["presets"]?.let { rawPresets ->
+            val presetsObj = requireObject(rawPresets, "utility_policy.presets")
+            for ((key, value) in presetsObj.entries) {
+                val presetEnum = try {
+                    UtilityPreset.fromWireValue(key)
+                } catch (e: IllegalArgumentException) {
+                    throw ArtifactValidationError(e.message ?: "Invalid preset '$key'", e)
+                }
+                val pObj = requireObject(value, "utility_policy.presets.$key")
+                presets[presetEnum] = UtilityPresetWeights(
+                    lambdaCost = requireNonNegativeDouble(
+                        pObj["lambda_cost"],
+                        "utility_policy.presets.$key.lambda_cost",
+                    ),
+                    lambdaLatency = requireNonNegativeDouble(
+                        pObj["lambda_latency"],
+                        "utility_policy.presets.$key.lambda_latency",
+                    ),
+                    lambdaDevice = requireNonNegativeDouble(
+                        pObj["lambda_device"],
+                        "utility_policy.presets.$key.lambda_device",
+                    ),
+                    gammaCascade = requireNonNegativeDouble(
+                        pObj["gamma_cascade"],
+                        "utility_policy.presets.$key.gamma_cascade",
+                    ),
+                )
+            }
+        }
+
+        return UtilityPolicyConfig(
+            defaultPreset = defaultPreset,
+            qLocalAccepted = qAcc,
+            qLocalRejected = qRej,
+            cascadeTriggerRate = rho,
+            qCloud = qCloud,
+            qCloudDirect = qCloudDirect,
+            earlyAbortAlpha = earlyAbortAlpha,
+            referenceCloudCostUsd = refCost,
+            referenceLatencyMs = refLat,
+            cloudBasePenalty = cloudBasePenalty,
+            directLlmContextOverheadTokens = directCtxTok,
+            directLlmOutputTokens = directOutTok,
+            presets = presets,
+        )
+    }
+
+    private fun parseOptionalStreamingCascade(raw: StrictJsonValue?): StreamingCascadeConfig {
+        val defaults = StreamingCascadeConfig()
+        if (raw == null || raw is StrictJsonNull) return defaults
+        val obj = requireObject(raw, "streaming_cascade")
+
+        val checkpointInterval = obj["checkpoint_chunk_interval"]?.let {
+            requireInt(it, "streaming_cascade.checkpoint_chunk_interval")
+        } ?: defaults.checkpointChunkInterval
+        if (checkpointInterval < 1) {
+            throw ArtifactValidationError(
+                "streaming_cascade.checkpoint_chunk_interval must be >= 1, got $checkpointInterval",
+            )
+        }
+
+        val checkpointCharStride = obj["checkpoint_char_stride"]?.let {
+            requireInt(it, "streaming_cascade.checkpoint_char_stride")
+        } ?: defaults.checkpointCharStride
+        if (checkpointCharStride < 1) {
+            throw ArtifactValidationError(
+                "streaming_cascade.checkpoint_char_stride must be >= 1, got $checkpointCharStride",
+            )
+        }
+
+        val sentenceMinChars = obj["sentence_boundary_min_chars"]?.let {
+            requireInt(it, "streaming_cascade.sentence_boundary_min_chars")
+        } ?: defaults.sentenceBoundaryMinChars
+        if (sentenceMinChars < 0) {
+            throw ArtifactValidationError(
+                "streaming_cascade.sentence_boundary_min_chars must be >= 0, got $sentenceMinChars",
+            )
+        }
+
+        val prefixThresh = obj["prefix_escalate_threshold"]?.let {
+            requireFiniteDouble(it, "streaming_cascade.prefix_escalate_threshold")
+        } ?: defaults.prefixEscalateThreshold
+        if (prefixThresh !in 0.0..1.0) {
+            throw ArtifactValidationError(
+                "streaming_cascade.prefix_escalate_threshold must be in [0.0, 1.0], got $prefixThresh",
+            )
+        }
+
+        val exAnteThresh = obj["ex_ante_p_cloud_threshold"]?.let {
+            requireFiniteDouble(it, "streaming_cascade.ex_ante_p_cloud_threshold")
+        } ?: defaults.exAntePCloudThreshold
+        if (exAnteThresh !in 0.0..1.0) {
+            throw ArtifactValidationError(
+                "streaming_cascade.ex_ante_p_cloud_threshold must be in [0.0, 1.0], got $exAnteThresh",
+            )
+        }
+
+        val minLogprobTokens = obj["min_logprob_tokens"]?.let {
+            requireInt(it, "streaming_cascade.min_logprob_tokens")
+        } ?: defaults.minLogprobTokens
+        if (minLogprobTokens < 1) {
+            throw ArtifactValidationError(
+                "streaming_cascade.min_logprob_tokens must be >= 1, got $minLogprobTokens",
+            )
+        }
+
+        val degenMinChars = obj["degenerate_non_alnum_min_chars"]?.let {
+            requireInt(it, "streaming_cascade.degenerate_non_alnum_min_chars")
+        } ?: defaults.degenerateNonAlnumMinChars
+        if (degenMinChars < 1) {
+            throw ArtifactValidationError(
+                "streaming_cascade.degenerate_non_alnum_min_chars must be >= 1, got $degenMinChars",
+            )
+        }
+
+        val maxPrefill = obj["max_prefill_stall_ms"]?.let {
+            requireFiniteDouble(it, "streaming_cascade.max_prefill_stall_ms")
+        } ?: defaults.maxPrefillStallMs
+        val maxInter = obj["max_inter_token_stall_ms"]?.let {
+            requireFiniteDouble(it, "streaming_cascade.max_inter_token_stall_ms")
+        } ?: defaults.maxInterTokenStallMs
+        if (maxPrefill <= 0.0 || maxInter <= 0.0) {
+            throw ArtifactValidationError("streaming_cascade stall thresholds must be > 0.0.")
+        }
+
+        return StreamingCascadeConfig(
+            enabled = obj["enabled"]?.let { requireBoolean(it, "streaming_cascade.enabled") } ?: defaults.enabled,
+            checkpointChunkInterval = checkpointInterval,
+            checkpointCharStride = checkpointCharStride,
+            sentenceBoundaryMinChars = sentenceMinChars,
+            prefixEscalateThreshold = prefixThresh,
+            weightRefusalStaleness = obj["weight_refusal_staleness"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.weight_refusal_staleness")
+            } ?: defaults.weightRefusalStaleness,
+            weightRepetitionOrLowDiversity = obj["weight_repetition_or_low_diversity"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.weight_repetition_or_low_diversity")
+            } ?: defaults.weightRepetitionOrLowDiversity,
+            weightDegenerateNonAlnum = obj["weight_degenerate_non_alnum"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.weight_degenerate_non_alnum")
+            } ?: defaults.weightDegenerateNonAlnum,
+            weightGenerationStall = obj["weight_generation_stall"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.weight_generation_stall")
+            } ?: defaults.weightGenerationStall,
+            weightLowMeanLogprob = obj["weight_low_mean_logprob"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.weight_low_mean_logprob")
+            } ?: defaults.weightLowMeanLogprob,
+            weightMarginalLogprob = obj["weight_marginal_logprob"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.weight_marginal_logprob")
+            } ?: defaults.weightMarginalLogprob,
+            exAntePCloudThreshold = exAnteThresh,
+            exAnteUncertaintyBoostWeight = obj["ex_ante_uncertainty_boost_weight"]?.let {
+                requireNonNegativeDouble(it, "streaming_cascade.ex_ante_uncertainty_boost_weight")
+            } ?: defaults.exAnteUncertaintyBoostWeight,
+            marginalLogprobThreshold = obj["marginal_logprob_threshold"]?.let {
+                requireFiniteDouble(it, "streaming_cascade.marginal_logprob_threshold")
+            } ?: defaults.marginalLogprobThreshold,
+            minLogprobTokens = minLogprobTokens,
+            degenerateNonAlnumMinChars = degenMinChars,
+            maxPrefillStallMs = maxPrefill,
+            maxInterTokenStallMs = maxInter,
         )
     }
 

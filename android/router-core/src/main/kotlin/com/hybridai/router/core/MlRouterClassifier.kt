@@ -5,7 +5,10 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sqrt
 
-class MlRouterClassifier(val model: RouterModelArtifact) {
+class MlRouterClassifier(val model: RouterModelArtifact) : RouterClassifier {
+
+    override val modelId: String
+        get() = model.modelId
 
     private val cueMatchers = FeatureExtractor.CompiledCueMatchers(model.cueLists)
 
@@ -16,7 +19,7 @@ class MlRouterClassifier(val model: RouterModelArtifact) {
         val weights: DoubleArray,
     )
 
-    fun predict(query: String, topK: Int = 8): MlPrediction {
+    override fun predict(query: String, topK: Int): MlPrediction {
         val normalized = FeatureExtractor.normalizeText(query)
         val words = FeatureExtractor.tokenizeWords(normalized)
 

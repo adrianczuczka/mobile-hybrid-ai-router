@@ -29,6 +29,17 @@ Simple queries (summaries, rewrites, classification, static Q&A, and private PII
 
 Full report & diagnostic plots: [`evals/results/router_eval_summary.md`](evals/results/router_eval_summary.md) | [`evals/results/routing_diagnostics.png`](evals/results/routing_diagnostics.png).
 
+### v2 Deep-Think & Additive Decision-System Optimizations (`F23`–`F28`)
+Informed by Apple Intelligence / PCC, Google AICore / MediaPipe Decision Maker / EmbeddingGemma, OpenAI GPT-5 Auto, Anthropic tiering/prompt-caching, and 2024–2026 cascade-routing research (see **[Hybrid Routing Deep-Think Guide](docs/ROUTING_DEEP_THINK.md)** and **[v2 Optimization & OOD Stress Report](evals/results/v2_optimization_report.md)**), v2 adds five strictly opt-in optimizations while keeping 100% of v1 schemas, wire keys, and 90 golden vectors untouched:
+
+- **3-Tier `CLOUD_DIRECT_LLM` vs. `CLOUD_WEB_RESEARCH` (`F24`, `[MEASURED]` eligibility × `[MODELED FROM PROFILE]` cost/TTFT)**: When local-intent queries offload to cloud due to thermal/RAM/battery/CPU constraints, skipping paid web search (`enable_web_search = false`) cuts offloaded query cost by **`99.4%`** (`$16.29 → $0.09/1k`) and Avg TTFT by **`888 ms`** (all-150 total bill `$16.01 → $6.40/1k`, **`-60.0%`**).
+- **Streaming Early-Abort Prefix Cascade (`F25`, `[MEASURED]` abort chunk × `[MODELED FROM PROFILE]` latency)**: `StreamingCascadeMonitor` inspects local chunks in **`9.96 µs/chunk` P50** and calls `LiteRtLmEngine.cancelActiveGeneration()` mid-stream on refusals, 4-gram loops, or degenerate prefixes — saving **`80.6%–86.9%`** of wasted local decode latency (`1.5–10.8 s`) and **`86.5%–93.8%`** of wasted decode tokens.
+- **Expected-Utility Bayes Router + Split Conformal Bounds (`F23`, `[MEASURED]` routing × `[MODELED FROM PROFILE]` Pareto)**: Smooth continuous ADPF thermal/battery/metered-cellular/GPU-vs-CPU stress replaces brittle L4 step-cliffs (`+36.2 µs` mean Python overhead; `BUDGET_SAVER` beats v1 default on **both** quality and cost: `92.87%` at `$6.23/1k` vs. `92.85%` at `$6.34/1k`; Split Conformal `alpha = 0.05` cuts held-out FNR in half from `6.35% → 3.17%`), verified at **`0.0` float delta** across **51/51 v2 golden vectors**.
+- **Honest Zero-Keyword OOD Stress Suite & 7-Model Ablation (`F27`, `[MEASURED]`)**: On `evals/datasets/ood_paraphrase_stress.jsonl` (`60` strictly disjoint prompts, `max Jaccard = 0.1739` vs. train, `0.1071` vs. benchmark), v1 drops from `97.3% → 63.3%` because unclipped dense features held **`83.6%`** of L1 attribution. Clipping & norm-balancing recovers **`+15.0 pp`** (`78.3%`), while `TF-IDF Only` hits **`85.0%`** — proving why unseen mutable entities need pretrained embeddings.
+- **Zero-Bloat `LiteRtEmbeddingProvider` Seam (`F26`)**: Wraps `com.google.ai.edge.litertlm.EmbeddingEngine` already bundled inside `litertlm-android:0.18.0` behind `SemanticEmbeddingProvider` + `EmbeddingLinearRouterClassifier` (zero new Gradle deps, zero APK bloat).
+
+![v2 Unified Pareto Overlay & Zero-Keyword OOD Ablation](evals/results/v2_pareto_comparison.svg)
+
 ---
 
 ## 2. Architecture Overview
@@ -36,21 +47,26 @@ Full report & diagnostic plots: [`evals/results/router_eval_summary.md`](evals/r
 ```text
 Android Reference Client (android/)
  ├── :app            Minimal Jetpack Compose UI (Routing Badge + Why, Telemetry HUD,
- │                   Citations, Privacy Modes, Deepen in Cloud, Model Manager Sheet)
+ │                   Citations, Privacy Modes, Deepen in Cloud, Model Manager Sheet,
+ │                   F24 3-Tier Cloud Direct toggle & F25 Streaming Early-Abort wiring)
  ├── :telemetry      Battery, ADPF Thermal Headroom (10s cache), ConnectivityManager
  │                   (INTERNET + VALIDATED captive portal), Memory/PSS, JSONL Exporter
  ├── :ondevice-llm   LocalLlmEngine + real LiteRT-LM 0.18.0 (GPU/CPU fallback,
- │                   single-thread native lifecycle) + ModelCatalog / ModelManager
- └── :router-core    Pure Kotlin JVM (KMP-ready, ZERO android.* imports)
+ │                   single-thread native lifecycle) + LiteRtEmbeddingProvider (v2)
+ │                   + ModelCatalog / ModelManager
+ └── :router-core    Pure Kotlin JVM (KMP-ready, ZERO android.* imports; v1 + v2
+                     ExpectedUtilityRouter, StreamingCascadeMonitor, Semantic seams)
 
 Platform-Agnostic Core, Cloud Agent & Evals
  ├── shared/         Single-source-of-truth router_model_v1.json, pii_rules_v1.json,
- │                   policy_defaults_v1.json, pricing_v1.json, JSON schemas, 90 golden vectors
+ │                   policy_defaults_v1.json, pricing_v1.json, JSON schemas,
+ │                   90 v1 + 51 v2 golden conformance vectors
  ├── router_core/    Pure-stdlib Python mirror of Kotlin :router-core (0 runtime deps)
  ├── backend/        FastAPI /v1 REST + SSE cloud research agent (async multi-provider
- │                   search, SSRF + DNS-pinned fetcher, gzip-bomb caps, verified citations)
- └── evals/          Zero-leakage training, 150-prompt benchmark, Pareto plots, Mode 2 live
-                     runner (e2e_live_bench.py), Mode 3 Android importer (android_import.py)
+ │                   search, optional CLOUD_DIRECT_LLM mode, SSRF + DNS-pinned fetcher,
+ │                   gzip-bomb caps, verified citations)
+ └── evals/          Zero-leakage training, 150-prompt benchmark, 60-prompt OOD stress
+                     suite, v1+v2 Pareto plots, Mode 2 live runner, Mode 3 Android importer
 ```
 
 ---
@@ -68,7 +84,10 @@ make test
 # 3. Regenerate the 150-prompt benchmark table, CSV, JSON, and Pareto SVG/PNG plots
 make eval
 
-# 4. Run the full 4-tier offline opaque-box E2E suite (295 tests across F1-F22)
+# 4. Regenerate the v2 Pareto, F24/F25 savings, Conformal & 60-prompt OOD ablation report
+.venv/bin/python -m router_evals.benchmark.v2_optimizations_eval
+
+# 5. Run the full 4-tier offline opaque-box E2E suite (295 tests across F1-F22)
 make e2e
 ```
 
@@ -84,7 +103,7 @@ Without `LLM_API_KEY`, `/v1/research` and `/v1/research/stream` honestly return 
 
 ### 3.3 Build & Test the Android Client (4 Modules + Real `app-debug.apk`)
 ```bash
-# Runs 126 unit/Robolectric/conformance tests across :router-core, :telemetry, :ondevice-llm, :app
+# Runs 144 unit/Robolectric/conformance tests across :router-core, :telemetry, :ondevice-llm, :app
 make android-test
 
 # Assembles android/app/build/outputs/apk/debug/app-debug.apk (zero bundled model weights)
@@ -97,8 +116,10 @@ To profile on a physical Android phone with real `.litertlm` weights and import 
 
 ## 4. Documentation Index
 
-- **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — Guided 6-hop walkthrough, ML & Android systems deep-dives, and applied-AI interview talking points.
-- **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, cross-language parity, LiteRT-LM threading, and SSRF security architecture.
+- **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — Beginner-friendly plain-English glossary with 3-line numerical toy examples, 6-hop code walkthrough, and applied-AI interview talking points.
+- **[Hybrid Routing Deep-Think Guide](docs/ROUTING_DEEP_THINK.md)** — Industry teardown (Apple PCC, Google AICore/MediaPipe/EmbeddingGemma, OpenAI GPT-5 Auto, Anthropic tiering), why local LLMs shouldn't self-route alone, OOD reality check, and our 5-layer v2 design.
+- **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, additive v2 optimizations, cross-language parity, LiteRT-LM threading, and SSRF security architecture.
 - **[Platform-Agnostic `/v1` API Contract](docs/API_CONTRACT.md)** — REST & SSE wire specification for Android, iOS, or CLI clients.
 - **[Physical Android On-Device Verification Guide](docs/ON_DEVICE_VERIFICATION.md)** — `adb` install, `.litertlm` sideloading, session JSONL export, and `android_import.py`.
-- **[150-Prompt Benchmark Report](evals/results/router_eval_summary.md)** — Full comparative tables, per-bucket breakdown, threshold sweep, and guardrail audit.
+- **[150-Prompt v1 Benchmark Report](evals/results/router_eval_summary.md)** — Frozen v1 comparative tables, per-bucket breakdown, threshold sweep, and guardrail audit.
+- **[v2 Optimization & Zero-Keyword OOD Stress Report](evals/results/v2_optimization_report.md)** — Expected-Utility Pareto tables, F24 3-tier cost savings, F25 early-abort latency savings, Split Conformal FNR bounds, and 7-model OOD ablation.

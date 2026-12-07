@@ -15,22 +15,33 @@ import com.hybridai.router.app.testutil.FakeMonotonicClock
 import com.hybridai.router.app.testutil.TestRouterEngineLoader
 import com.hybridai.router.core.DeviceContext
 import com.hybridai.router.core.MemoryContext
+import com.hybridai.router.core.NetworkContext
+import com.hybridai.router.core.NetworkTransport
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.ReasonCode
 import com.hybridai.router.core.RouteDecision
 import com.hybridai.router.core.RoutingTarget
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalLlmEngine
+import com.hybridai.router.ondevice.LocalModelConfig
 import com.hybridai.router.ondevice.LocalStreamEvent
 import com.hybridai.router.ondevice.toLocalEngineContext
 import com.hybridai.router.telemetry.InferenceMetricsTracker
 import com.hybridai.router.telemetry.TelemetryExporter
 import com.hybridai.router.telemetry.TelemetrySessionRecord
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -50,6 +61,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class HybridQueryOrchestratorTest {
 
@@ -381,7 +393,7 @@ class HybridQueryOrchestratorTest {
         assertTrue((escRecord.cloudLatencyMs ?: 0.0) > 0.0)
         assertTrue(escRecord.totalLatencyMs >= (escRecord.localAttemptMs ?: 0.0) + (escRecord.cloudLatencyMs ?: 0.0))
 
-        // Case 3: Local refusal + cloud 503 -> preserves already-generated local answer cleanly!
+        // Case 3: Local refusal + cloud 503 -> preserves early-aborted readable prefix with explicit error notice!
         val refusalText = "I do not have access to live web data for WASI runtimes."
         localEngine.enqueueTextResponse(text = refusalText, totalLatencyMs = 30.0, meanTokenLogprob = -1.8)
         server.enqueue(
@@ -395,7 +407,9 @@ class HybridQueryOrchestratorTest {
             turnId = "turn_casc_fail",
         )
         assertEquals(ExecutionPath.LOCAL_FALLBACK, preserved.executionPath)
-        assertEquals(refusalText, preserved.answer)
+        assertEquals("I do not have access to live", preserved.answer)
+        assertTrue(preserved.cancelled)
+        assertNotNull(preserved.errorMessage)
         assertTrue(preserved.canDeepenInCloud)
         assertEquals(2, server.requestCount)
 
@@ -662,15 +676,15 @@ class HybridQueryOrchestratorTest {
             dblMetrics.totalLatencyMs >= dblMetrics.routerLatencyMs + dblCloudMs + dblLocalMs,
         )
 
-        // 3. LOCAL_THEN_CASCADE cloud 503 failure preserves local answer AND exact 100.0 tok/s (not diluted!)
-        val refusal = "I cannot browse live web updates for WASI."
+        // 3. LOCAL_THEN_CASCADE post-hoc cascade + cloud 503 failure preserves completed local answer AND exact 100.0 tok/s (not diluted!)
+        val localPostHocAnswer = "WASI sandboxes filesystem access via preopened host descriptors."
         localEngine.enqueueResponder { _, _, _ ->
             clock.advanceMs(40L)
             listOf(
-                LocalStreamEvent.Token("I cannot browse ", 1),
-                LocalStreamEvent.Token("live web updates for WASI.", 2),
+                LocalStreamEvent.Token("WASI sandboxes filesystem ", 1),
+                LocalStreamEvent.Token("access via preopened host descriptors.", 2),
                 LocalStreamEvent.Completed(
-                    fullText = refusal,
+                    fullText = localPostHocAnswer,
                     tokenCount = 8,
                     ttftMs = 10.0,
                     totalLatencyMs = 40.0,
@@ -704,7 +718,7 @@ class HybridQueryOrchestratorTest {
             },
         )
         assertEquals(ExecutionPath.LOCAL_FALLBACK, cascPreserved.executionPath)
-        assertEquals(refusal, cascPreserved.answer)
+        assertEquals(localPostHocAnswer, cascPreserved.answer)
         val cascPreservedMetrics = requireNotNull(cascPreserved.metrics)
         assertEquals(100.0, requireNotNull(cascPreservedMetrics.decodeTokensPerSec), 1e-6)
         assertEquals(8, cascPreservedMetrics.tokensGenerated)
@@ -928,5 +942,469 @@ class HybridQueryOrchestratorTest {
         )
         assertEquals(ExecutionPath.LOCAL_FALLBACK, result.executionPath)
         assertEquals("Safe fallback answer after gateway crash.", result.answer)
+    }
+
+    @Test
+    fun f24ThreeTierCloudRoutingDisablesWebSearchOnLocalIntentOffloadAndKeepsItForResearchAndDeepen() = runBlocking {
+        enqueueCloudSuccess("turn_offload_local", "Direct LLM bullet summary.")
+        enqueueCloudSuccess("turn_offload_fresh", "Gold spot price today is cited [1].")
+        enqueueCloudSuccess("turn_direct_research", "Spanner vs CockroachDB comparison [1].")
+        enqueueCloudSuccess("turn_deepen_local", "Deepened web research report [1].")
+        val orchestrator = newOrchestrator()
+
+        // 1. Local-intent prompt offloaded by severe thermal -> CLOUD_DIRECT_LLM (enable_web_search = false)
+        val thermalLocalOffload = orchestrator.executeQuery(
+            rawPrompt = localPrompt,
+            demoOverride = DemoTelemetryOverride.fromPreset(DemoTelemetryPreset.THERMAL_SEVERE),
+            turnId = "turn_offload_local",
+        )
+        assertEquals(ExecutionPath.CLOUD, thermalLocalOffload.executionPath)
+        assertEquals(ReasonCode.THERMAL_SEVERE_OFFLOAD_CLOUD, thermalLocalOffload.decision.primaryReason)
+        val req1 = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("false", req1["enable_web_search"]!!.jsonPrimitive.content)
+
+        // 2. Freshness prompt offloaded by severe thermal -> CLOUD_WEB_RESEARCH (enable_web_search = true)
+        val thermalFreshOffload = orchestrator.executeQuery(
+            rawPrompt = cloudFreshnessPrompt,
+            demoOverride = DemoTelemetryOverride.fromPreset(DemoTelemetryPreset.THERMAL_SEVERE),
+            turnId = "turn_offload_fresh",
+        )
+        assertEquals(ExecutionPath.CLOUD, thermalFreshOffload.executionPath)
+        val req2 = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("true", req2["enable_web_search"]!!.jsonPrimitive.content)
+
+        // 3. Direct complex research -> CLOUD_WEB_RESEARCH (enable_web_search = true)
+        val complexRes = orchestrator.executeQuery(
+            rawPrompt = cloudComplexPrompt,
+            turnId = "turn_direct_research",
+        )
+        assertEquals(ExecutionPath.CLOUD, complexRes.executionPath)
+        val req3 = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("true", req3["enable_web_search"]!!.jsonPrimitive.content)
+
+        // 4. Local turn then explicit "Deepen in Cloud" -> CLOUD_WEB_RESEARCH (enable_web_search = true)
+        val localTurn = orchestrator.executeQuery(
+            rawPrompt = localPrompt,
+            turnId = "turn_local_for_deepen",
+        )
+        assertEquals(ExecutionPath.LOCAL, localTurn.executionPath)
+        val deepened = orchestrator.deepenInCloud(
+            turnId = "turn_local_for_deepen",
+            rawPrompt = localPrompt,
+            originalDecision = localTurn.decision,
+            previousLocalAnswer = localTurn.answer,
+            previousLocalLatencyMs = localTurn.localAttemptMs,
+            currentPrivacyMode = PrivacyMode.STRICT_LOCAL,
+        )
+        assertEquals(ExecutionPath.USER_DEEPENED, deepened.executionPath)
+        val req4 = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("true", req4["enable_web_search"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun f25StreamingEarlyAbortCancelsLocalGenerationMidStreamAndEscalatesToCloudWithWebSearch() = runBlocking {
+        enqueueCloudSuccess("turn_early_abort", "Verified WASI capability specification [1].")
+        val orchestrator = newOrchestrator()
+        val cancelBefore = localEngine.cancelCalls
+
+        // Emit a clean chunk 1 (< 24 chars), early refusal on chunk 2, and 10 wasted trailing tokens
+        localEngine.enqueueResponder { _, _, _ ->
+            clock.advanceMs(20L)
+            buildList {
+                add(LocalStreamEvent.Token("For this question, ", 1))
+                add(LocalStreamEvent.Token("as an AI language model I cannot browse the live web.", 2))
+                for (idx in 3..12) {
+                    add(LocalStreamEvent.Token(" wasted_token_$idx", idx))
+                }
+                add(
+                    LocalStreamEvent.Completed(
+                        fullText = "For this question, as an AI language model I cannot browse the live web. wasted",
+                        tokenCount = 12,
+                        ttftMs = 10.0,
+                        totalLatencyMs = 200.0,
+                        decodeTokensPerSec = 60.0,
+                        meanTokenLogprob = null,
+                        cancelled = false,
+                    ),
+                )
+            }
+        }
+
+        val phases = ArrayList<TurnPhase>()
+        val stages = ArrayList<String>()
+        val seenLocalAnswers = ArrayList<String>()
+        val result = orchestrator.executeQuery(
+            rawPrompt = borderlineCascadePrompt,
+            turnId = "turn_early_abort",
+            onUpdate = { upd ->
+                phases.add(upd.phase)
+                upd.streamingStage?.let { stages.add(it) }
+                if (upd.phase == TurnPhase.STREAMING_LOCAL) {
+                    seenLocalAnswers.add(upd.answer)
+                }
+            },
+        )
+
+        assertEquals(ExecutionPath.CASCADED_TO_CLOUD, result.executionPath)
+        assertTrue(result.cascadeTriggered)
+        assertEquals("Verified WASI capability specification [1].", result.answer)
+        assertTrue(
+            "Expected cancelActiveGeneration() to be invoked on early abort",
+            localEngine.cancelCalls > cancelBefore,
+        )
+        assertTrue(phases.contains(TurnPhase.ESCALATING_CLOUD))
+        assertTrue(
+            "Expected early-abort stage label, got $stages",
+            stages.any { it.contains("Early-abort cascade at chunk 2") },
+        )
+        assertTrue(
+            "Trailing tokens after early abort must NEVER be drained or rendered",
+            seenLocalAnswers.none { it.contains("wasted_token_") },
+        )
+        assertEquals(1, server.requestCount)
+        val cloudReq = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("true", cloudReq["enable_web_search"]!!.jsonPrimitive.content)
+        assertEquals("CASCADE_ESCALATED", cloudReq["route_context"]!!.jsonObject["route_source"]!!.jsonPrimitive.content)
+        val signals = result.decision.cascadeResult?.triggeredSignals ?: emptyList()
+        assertTrue(signals.contains("EARLY_REFUSAL_OR_STALENESS"))
+    }
+
+    @Test
+    fun f25UserCoroutineCancelAlwaysWinsOverEarlyAbortWithZeroCloudCalls() = runBlocking {
+        val orchestrator = newOrchestrator()
+        localEngine.enqueueResponder { _, _, _ ->
+            listOf(
+                LocalStreamEvent.Token("For this question, ", 1),
+                LocalStreamEvent.Token("as an AI language model I cannot browse the live web.", 2),
+                LocalStreamEvent.Completed(
+                    fullText = "For this question, as an AI language model I cannot browse the live web.",
+                    tokenCount = 2,
+                    ttftMs = 10.0,
+                    totalLatencyMs = 25.0,
+                    decodeTokensPerSec = 80.0,
+                    cancelled = false,
+                ),
+            )
+        }
+
+        var caughtCancellation = false
+        val job = launch(Dispatchers.Unconfined) {
+            val selfJob = coroutineContext[Job]
+            try {
+                orchestrator.executeQuery(
+                    rawPrompt = borderlineCascadePrompt,
+                    turnId = "turn_user_cancel_wins",
+                    onUpdate = { upd ->
+                        // Simulate user pressing Cancel as soon as chunk 2 arrives (before early-abort escalates)
+                        if (upd.phase == TurnPhase.STREAMING_LOCAL && upd.answer.contains("live web")) {
+                            selfJob?.cancel(CancellationException("User cancelled turn"))
+                        }
+                    },
+                )
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+        }
+        job.join()
+
+        assertTrue("Expected user cancellation to propagate cleanly", caughtCancellation)
+        assertEquals("User cancel must NEVER escalate to cloud", 0, server.requestCount)
+    }
+
+    @Test
+    fun f25EarlyAbortExitsImmediatelyOnHungNonClosingStreamWithoutDrainingTrailingTokens() = runBlocking {
+        enqueueCloudSuccess("turn_hung_stream", "Recovered cited answer from cloud [1].")
+        val emittedAfterAbort = AtomicInteger(0)
+        val cancelCalls = AtomicInteger(0)
+        val neverCompletes = CompletableDeferred<Unit>()
+        val readyState = EngineState.Ready("litert_lm", "qwen3-0.6b", LlmBackend.GPU)
+
+        val hungEngine = object : LocalLlmEngine {
+            override val runtimeId: String = "litert_lm"
+            private val stateFlow = MutableStateFlow<EngineState>(readyState)
+            override val availability: StateFlow<EngineState> = stateFlow.asStateFlow()
+
+            override suspend fun loadModel(config: LocalModelConfig): Result<Unit> = Result.success(Unit)
+
+            override fun generateStream(
+                prompt: String,
+                systemPrompt: String?,
+                maxTokens: Int,
+            ): Flow<LocalStreamEvent> = flow {
+                clock.advanceMs(15L)
+                emit(LocalStreamEvent.Token("For this question, ", 1))
+                emit(LocalStreamEvent.Token("as an AI language model I cannot browse the live web.", 2))
+                // Simulate a native engine whose cancelProcess() timed out and never closes the stream:
+                neverCompletes.await()
+                emittedAfterAbort.incrementAndGet()
+                emit(LocalStreamEvent.Token(" trailing_should_never_emit", 3))
+            }
+
+            override suspend fun cancelActiveGeneration() {
+                cancelCalls.incrementAndGet()
+                // Deliberately does NOT complete `neverCompletes` (simulates native cancel timeout)
+            }
+
+            override suspend fun unload() = Unit
+            override fun close() = Unit
+        }
+
+        val cloudClient = CloudResearchClient(
+            configProvider = { CloudBackendConfig(baseUrl = server.url("/").toString()) },
+            okHttpClient = okHttp,
+            sseReadTimeoutMs = 5_000L,
+            clock = clock,
+        )
+        val orchestrator = HybridQueryOrchestrator(
+            routerEngine = TestRouterEngineLoader.engine,
+            deviceContextProvider = {
+                DeviceContext.defaultHealthy().copy(
+                    localEngine = hungEngine.availability.value.toLocalEngineContext(hungEngine.runtimeId),
+                )
+            },
+            localLlmEngine = hungEngine,
+            cloudClient = cloudClient,
+            metricsTracker = InferenceMetricsTracker(clock = clock, processPssMbReader = { 320 }),
+            telemetryExporter = telemetryExporter,
+            sessionId = sessionId,
+            clock = clock,
+            defaultDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        val result = withTimeout(3_000L) {
+            orchestrator.executeQuery(
+                rawPrompt = borderlineCascadePrompt,
+                turnId = "turn_hung_stream",
+            )
+        }
+
+        assertEquals(ExecutionPath.CASCADED_TO_CLOUD, result.executionPath)
+        assertTrue(result.cascadeTriggered)
+        assertEquals("Recovered cited answer from cloud [1].", result.answer)
+        assertEquals(1, cancelCalls.get())
+        assertEquals(0, emittedAfterAbort.get())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun f25EarlyAbortIsolatesCancelActiveGenerationExceptionAndStillEscalatesToCloud() = runBlocking {
+        enqueueCloudSuccess("turn_cancel_fault", "Cloud answer despite cancel fault [1].")
+        val cancelAttempts = AtomicInteger(0)
+        val readyState = EngineState.Ready("litert_lm", "qwen3-0.6b", LlmBackend.GPU)
+
+        val faultyCancelEngine = object : LocalLlmEngine {
+            override val runtimeId: String = "litert_lm"
+            private val stateFlow = MutableStateFlow<EngineState>(readyState)
+            override val availability: StateFlow<EngineState> = stateFlow.asStateFlow()
+
+            override suspend fun loadModel(config: LocalModelConfig): Result<Unit> = Result.success(Unit)
+
+            override fun generateStream(
+                prompt: String,
+                systemPrompt: String?,
+                maxTokens: Int,
+            ): Flow<LocalStreamEvent> = flow {
+                clock.advanceMs(15L)
+                emit(LocalStreamEvent.Token("For this question, ", 1))
+                emit(LocalStreamEvent.Token("as an AI language model I cannot browse the live web.", 2))
+            }
+
+            override suspend fun cancelActiveGeneration() {
+                cancelAttempts.incrementAndGet()
+                throw IllegalStateException("Simulated JNI cancelProcess fault")
+            }
+
+            override suspend fun unload() = Unit
+            override fun close() = Unit
+        }
+
+        val cloudClient = CloudResearchClient(
+            configProvider = { CloudBackendConfig(baseUrl = server.url("/").toString()) },
+            okHttpClient = okHttp,
+            sseReadTimeoutMs = 5_000L,
+            clock = clock,
+        )
+        val orchestrator = HybridQueryOrchestrator(
+            routerEngine = TestRouterEngineLoader.engine,
+            deviceContextProvider = {
+                DeviceContext.defaultHealthy().copy(
+                    localEngine = faultyCancelEngine.availability.value.toLocalEngineContext(faultyCancelEngine.runtimeId),
+                )
+            },
+            localLlmEngine = faultyCancelEngine,
+            cloudClient = cloudClient,
+            metricsTracker = InferenceMetricsTracker(clock = clock, processPssMbReader = { 320 }),
+            telemetryExporter = telemetryExporter,
+            sessionId = sessionId,
+            clock = clock,
+            defaultDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        val result = orchestrator.executeQuery(
+            rawPrompt = borderlineCascadePrompt,
+            turnId = "turn_cancel_fault",
+        )
+
+        assertEquals(ExecutionPath.CASCADED_TO_CLOUD, result.executionPath)
+        assertTrue(result.cascadeTriggered)
+        assertEquals("Cloud answer despite cancel fault [1].", result.answer)
+        assertEquals(1, cancelAttempts.get())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun f25EarlyAbortDegenerateSpamAndReadablePrefixHandleCloud503Cleanly() = runBlocking {
+        val orchestrator = newOrchestrator()
+
+        // 1. Corrupted non-alnum spam early-abort + cloud 503 -> CLOUD_ERROR (NEVER shows garbage as answer!)
+        localEngine.enqueueResponder { _, _, _ ->
+            clock.advanceMs(20L)
+            listOf(
+                LocalStreamEvent.Token("!!!!!!!!........", 1),
+                LocalStreamEvent.Token("!!!!!!!!........", 2),
+                LocalStreamEvent.Token(" trailing_1", 3),
+                LocalStreamEvent.Completed(
+                    fullText = "!!!!!!!!........!!!!!!!!........ trailing_1",
+                    tokenCount = 12,
+                    ttftMs = 10.0,
+                    totalLatencyMs = 60.0,
+                    decodeTokensPerSec = 50.0,
+                    cancelled = false,
+                ),
+            )
+        }
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(503)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"error":{"code":"SERVICE_UNAVAILABLE","message":"Cloud 503","retryable":true,"request_id":"req_spam_503"}}"""),
+        )
+        val spamFail = orchestrator.executeQuery(
+            rawPrompt = borderlineCascadePrompt,
+            turnId = "turn_spam_503",
+        )
+        assertEquals(ExecutionPath.CLOUD_ERROR, spamFail.executionPath)
+        assertEquals("Corrupted early-aborted prefix must NEVER be shown as local answer", "", spamFail.answer)
+        assertNotNull(spamFail.errorMessage)
+        assertTrue(spamFail.errorMessage!!.contains("aborted early"))
+        assertTrue(spamFail.cascadeTriggered)
+
+        // 2. Readable refusal early-abort with 10 trailing tokens + cloud 503 -> LOCAL_FALLBACK with
+        // explicit errorMessage and exact non-inflated tokensGenerated == 2 (NOT 12!).
+        localEngine.enqueueResponder { _, _, _ ->
+            clock.advanceMs(20L)
+            buildList {
+                add(LocalStreamEvent.Token("For this question, ", 1))
+                add(LocalStreamEvent.Token("as an AI language model I cannot browse the live web.", 2))
+                for (idx in 3..12) {
+                    add(LocalStreamEvent.Token(" wasted_$idx", idx))
+                }
+                add(
+                    LocalStreamEvent.Completed(
+                        fullText = "should_never_be_collected",
+                        tokenCount = 12,
+                        ttftMs = 10.0,
+                        totalLatencyMs = 200.0,
+                        decodeTokensPerSec = 60.0,
+                        cancelled = false,
+                    ),
+                )
+            }
+        }
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(503)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"error":{"code":"SERVICE_UNAVAILABLE","message":"Cloud 503","retryable":true,"request_id":"req_refusal_503"}}"""),
+        )
+        val refusalFail = orchestrator.executeQuery(
+            rawPrompt = borderlineCascadePrompt,
+            turnId = "turn_refusal_503",
+        )
+        assertEquals(ExecutionPath.LOCAL_FALLBACK, refusalFail.executionPath)
+        assertEquals(
+            "For this question, as an AI language model I cannot browse the live web.",
+            refusalFail.answer,
+        )
+        assertTrue(refusalFail.cancelled)
+        assertNotNull(refusalFail.errorMessage)
+        assertTrue(refusalFail.errorMessage!!.contains("incomplete aborted on-device prefix"))
+        assertEquals(
+            "Trailing discarded tokens must NEVER inflate tokensGenerated",
+            2,
+            requireNotNull(refusalFail.metrics).tokensGenerated,
+        )
+    }
+
+    @Test
+    fun f25EarlyAbortDegenerateSpamFollowedByMidStreamOfflineReturnsLocalErrorNotAccepted() = runBlocking {
+        val wentOffline = AtomicBoolean(false)
+        val dynamicContextProvider = {
+            val base = healthyContext()
+            if (wentOffline.get()) {
+                base.copy(
+                    network = NetworkContext(
+                        isConnected = false,
+                        isValidated = false,
+                        transport = NetworkTransport.NONE,
+                        downstreamKbps = null,
+                    ),
+                )
+            } else {
+                base
+            }
+        }
+        val orchestrator = newOrchestrator(contextProvider = dynamicContextProvider)
+
+        // 1. Corrupted spam early-abort + mid-stream offline -> LOCAL_ERROR, cleared garbage, 0 HTTP
+        localEngine.enqueueResponder { _, _, _ ->
+            clock.advanceMs(20L)
+            listOf(
+                LocalStreamEvent.Token("!!!!!!!!........", 1),
+                LocalStreamEvent.Token("!!!!!!!!........", 2),
+            )
+        }
+        val offlineSpam = orchestrator.executeQuery(
+            rawPrompt = borderlineCascadePrompt,
+            turnId = "turn_offline_spam",
+            onUpdate = { upd ->
+                if (upd.phase == TurnPhase.STREAMING_LOCAL) {
+                    wentOffline.set(true)
+                }
+            },
+        )
+        assertEquals(ExecutionPath.LOCAL_ERROR, offlineSpam.executionPath)
+        assertEquals("Corrupted spam must be cleared when offline", "", offlineSpam.answer)
+        assertTrue(offlineSpam.cancelled)
+        assertFalse(offlineSpam.cascadeTriggered)
+        assertNotNull(offlineSpam.errorMessage)
+        assertEquals(0, server.requestCount)
+
+        // 2. Readable refusal early-abort + mid-stream offline -> LOCAL_ERROR (NOT LOCAL_CASCADE_ACCEPTED!), cancelled=true, non-null errorMessage
+        wentOffline.set(false)
+        localEngine.enqueueResponder { _, _, _ ->
+            clock.advanceMs(20L)
+            listOf(
+                LocalStreamEvent.Token("For this question, ", 1),
+                LocalStreamEvent.Token("as an AI language model I cannot browse the live web.", 2),
+            )
+        }
+        val offlineRefusal = orchestrator.executeQuery(
+            rawPrompt = borderlineCascadePrompt,
+            turnId = "turn_offline_refusal",
+            onUpdate = { upd ->
+                if (upd.phase == TurnPhase.STREAMING_LOCAL) {
+                    wentOffline.set(true)
+                }
+            },
+        )
+        assertEquals(ExecutionPath.LOCAL_ERROR, offlineRefusal.executionPath)
+        assertTrue(offlineRefusal.cancelled)
+        assertFalse(offlineRefusal.cascadeTriggered)
+        assertNotNull(offlineRefusal.errorMessage)
+        assertTrue(offlineRefusal.answer.contains("cannot browse the live web"))
+        assertEquals(0, server.requestCount)
     }
 }

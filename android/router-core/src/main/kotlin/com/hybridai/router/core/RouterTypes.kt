@@ -901,6 +901,8 @@ data class PolicyDefaultsArtifact(
     val thresholds: PolicyThresholds,
     val privacy: PrivacyConfig,
     val cascade: CascadeConfig,
+    val utilityPolicy: UtilityPolicyConfig = UtilityPolicyConfig(),
+    val streamingCascade: StreamingCascadeConfig = StreamingCascadeConfig(),
 )
 
 data class LlmModelPricing(

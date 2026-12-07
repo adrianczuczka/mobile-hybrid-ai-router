@@ -1,6 +1,8 @@
 # Architecture — Mobile Hybrid On-Device & Cloud AI Router
 
 > **Design Goal**: Architect a platform-agnostic hybrid AI routing protocol, calibrated lightweight ML classifier, async cited web-research backend, and zero-leakage evaluation suite — paired with a deep, production-grade Android reference client powered by **Google AI Edge LiteRT-LM (`0.18.0`)**.
+>
+> **New to ML terms or want the Apple/Google/OpenAI routing comparison?** Start with the plain-English **[Android-to-AI Systems Learning Guide](./LEARNING_GUIDE.md)** and the **[Hybrid Routing Deep-Think Guide](./ROUTING_DEEP_THINK.md)**.
 
 ---
 
@@ -14,17 +16,19 @@
 │  │ - Minimal Chat UI   │  │ - BatteryManager     │  │ - LocalLlmEngine  │  │
 │  │ - Routing Badge+Why │  │ - PowerManager ADPF  │  │ - LiteRtLmEngine  │  │
 │  │ - Telemetry HUD     │  │ - ConnectivityMgr    │  │   (0.18.0 GPU/CPU)│  │
-│  │ - Deepen in Cloud   │  │ - ActivityMgr/PSS    │  │ - ModelCatalog    │  │
-│  │ - Citations & Sheet │  │ - Monotonic Nanos    │  │ - ModelManager    │  │
+│  │ - Deepen in Cloud   │  │ - ActivityMgr/PSS    │  │ - LiteRtEmbedding │  │
+│  │ - Citations & Sheet │  │ - Monotonic Nanos    │  │   Provider (v2)   │  │
 │  └──────────┬──────────┘  └──────────┬───────────┘  └─────────┬─────────┘  │
 │             └────────────────────────┼────────────────────────┘            │
 │                                      ▼                                     │
 │             ┌─────────────────────────────────────────────────┐            │
 │             │ :router-core (Pure Kotlin JVM — KMP-Ready,      │            │
 │             │  ZERO android.* imports, <= 1e-6 Py parity)     │            │
-│             │  PiiDetector/Redactor → MlRouterClassifier      │            │
-│             │  → RoutingPolicyEngine → CascadeEvaluator       │            │
-│             │  → CostLatencyEstimator                         │            │
+│             │  PiiDetector/Redactor → RouterClassifier        │            │
+│             │  → RoutingPolicyEngine (v1) /                   │            │
+│             │    ExpectedUtilityRouter + CloudExecMode (v2)   │            │
+│             │  → CascadeEvaluator / StreamingCascadeMonitor   │            │
+│             │  (Post-decision telemetry: CostLatencyEstimator)│            │
 │             └──────────┬─────────────────────────┬────────────┘            │
 └────────────────────────┼─────────────────────────┼─────────────────────────┘
                          │ LOCAL / CASCADED        │ CLOUD (HTTPS JSON / SSE)
@@ -34,7 +38,7 @@
                                        │ POST /v1/research & /research/stream│
                                        │ POST /v1/route/explain             │
                                        │ GET  /v1/health & /v1/models       │
-                                       │  Planner → Composite Async Search  │
+                                       │  Planner → Async Search (optional) │
                                        │  → SSRF/DNS-Pinned Fetcher → SSE   │
                                        │  → Citation Verifier & Accounting  │
                                        └────────────────────────────────────┘
@@ -43,9 +47,9 @@
                          │ Single Source of Truth (shared/) + Evals (evals/)│
                          │ - shared/router_model/router_model_v1.json       │
                          │ - shared/router_model/{pii_rules,policy,pricing} │
-                         │ - shared/conformance/golden_routing_cases.json   │
+                         │ - shared/conformance/golden_{routing,v2}.json    │
                          │ - router_core/ (Python mirror, 0 runtime deps)   │
-                         │ - evals/ (680 train/val, 150 held-out, Pareto)   │
+                         │ - evals/ (680 train/val, 150 held-out, 60 OOD)   │
                          └──────────────────────────────────────────────────┘
 ```
 
@@ -55,8 +59,8 @@
 
 ### 2.1 Single-Source-of-Truth Portable ML Router (`shared/router_model/router_model_v1.json`)
 - **Model choice**: Temperature-calibrated 4-class Multinomial Logistic Regression (`LOCAL_TRANSFORM`, `LOCAL_SIMPLE_QA`, `CLOUD_FRESHNESS`, `CLOUD_COMPLEX_RESEARCH`) over 3,500 explicit word (1–2g) + char (3–4g) TF-IDF features plus 18 standardized structural/linguistic features.
-- **Why not a neural network or LLM router?**: An ablation (`evals/results/training_report.json`) showed a 1-hidden-layer `MLP(32)` used **8.01× more parameters** (`112,740` vs `14,076`) and scored *lower* on validation (`0.8961` vs `0.9412` Macro-F1). A linear model compiles down to sparse `float64` dot products, requires zero ML runtime dependencies for routing, executes in **< 1 ms on Kotlin JVM** and **< 2.5 ms in pure Python**, and exposes exact per-feature additive contributions for the Android "Why?" rationale card.
-- **Cross-language IEEE-754 parity**: Both `router_core/` (Python) and `android/router-core/` (pure Kotlin JVM, KMP-ready) load the identical SHA-256-verified JSON model and accumulate sparse dot products in ascending feature-index order. Verified across **90 golden vectors** (`max |Δp| = 6.78e-21`) and all **150 held-out benchmark prompts** (`max |Δp| = 1.39e-17`).
+- **Why not a neural network or LLM router?**: An ablation (`evals/results/training_report.json`) showed a 1-hidden-layer `MLP(32)` used **8.01× more parameters** (`112,740` vs `14,076`) and scored *lower* on validation (`0.8961` vs `0.9412` Macro-F1). A linear model compiles down to sparse `float64` dot products, requires zero ML runtime dependencies for routing, executes in **< 1 ms on Kotlin JVM** and **< 2.5 ms in pure Python**, and exposes exact per-feature additive contributions for the Android "Why?" rationale card. (For an honest OOD stress ablation diagnosing where TF-IDF + unclipped dense features break and how v2 addresses them, see [`./ROUTING_DEEP_THINK.md`](./ROUTING_DEEP_THINK.md).)
+- **Cross-language IEEE-754 parity**: Both `router_core/` (Python) and `android/router-core/` (pure Kotlin JVM, KMP-ready) load the identical SHA-256-verified JSON model and accumulate sparse dot products in ascending feature-index order. Verified across **90 v1 golden vectors** (`max |Δp| = 6.78e-21`), **150 held-out benchmark prompts** (`max |Δp| = 1.39e-17`), and **51 v2 golden vectors** (`0.0` float delta).
 
 ### 2.2 Strict 7-Level Deterministic Policy Precedence
 In production mobile AI systems, ML predictions operate inside deterministic safety, privacy, and hardware guardrails evaluated top-to-bottom:
@@ -71,7 +75,8 @@ In production mobile AI systems, ML predictions operate inside deterministic saf
 4. **L4 Device Health / Resource Offload**: Offloads to cloud when local engine is unloaded, RAM is low (`< 512 MB` or `lowMemory`), thermal headroom hits `SEVERE` (or `MODERATE` with `p_cloud >= 0.25`), or battery is critically low / power-save active on non-trivial prompts.
 5. **L5 Context Window Guard**: Offloads prompts exceeding `max_local_input_tokens` (`768`).
 6. **L6 Calibrated ML Decision & Tri-Zone Cascade Band**: `p_cloud <= 0.38` → `LOCAL`, `p_cloud >= 0.62` → `CLOUD`, `0.38 < p_cloud < 0.62` → `LOCAL_THEN_CASCADE`.
-7. **L7 Post-Local Cascade Gate (`CascadeEvaluator`)**: Inspects local output for refusal/knowledge-cutoff cues, 4-gram repetition loops, degenerate shortness, or low optional token logprob to auto-escalate once (max 1 hop) when cloud is permitted by L2 & L3.
+7. **L7 Post-Local Cascade Gate (`CascadeEvaluator`)**: Inspects completed local output for refusal/knowledge-cutoff cues, 4-gram repetition loops, or degenerate shortness to auto-escalate once (max 1 hop) when cloud is permitted by L2 & L3. *(Note: in v1, the optional `low_mean_logprob` weight is `0.45 < 0.50` so it contributes only alongside another signal, and `litertlm-android:0.18.0` does not emit token logprobs; v2 `StreamingCascadeMonitor` upgrades this to real-time mid-stream early abort plus a non-inert `+0.55` logprob hook fused with ex-ante `p_cloud`.)*
+- **Post-Decision Cost Telemetry (`CostLatencyEstimator`)**: Runs *after* v1 L1–L6 policy routing purely to attach transparent estimated USD cost telemetry to `RouteDecision`; pre-decision cost/latency/device trade-off optimization lives in v2's opt-in `ExpectedUtilityRouter`.
 
 ### 2.3 Android Runtime & Telemetry Engineering (`android/`)
 - **Google AI Edge LiteRT-LM (`0.18.0`) behind `LocalLlmEngine`**: Replaces deprecated MediaPipe `tasks-genai`. Uses `MessageCallback` on a dedicated single-thread native executor with lock-ordered state transitions (`cancelProcess() → settle → conversation.close() → engine.close()`), automatic `Backend.GPU() → Backend.CPU()` fallback, and external `filesDir/models/` `.litertlm` lifecycle management (zero weights in APK `assets/`).
@@ -90,11 +95,20 @@ In production mobile AI systems, ML predictions operate inside deterministic saf
   - **CommonMark-Safe Citation Verification (`citations.py`)**: Strips hallucinated out-of-range `[n]` citations without corrupting code blocks (`arr[1]`) or Markdown links (`[1](url)`).
   - **Transparent Total Cost Accounting (`accounting.py`)**: Tracks both LLM token USD and web-search API USD (`shared/router_model/pricing_v1.json`) on every request.
 
+### 2.5 Additive v2 Routing Optimizations (`F23`–`F26`, Zero Breaking Changes)
+All v2 capabilities are strictly additive/opt-in — preserving v1 `RouteDecision` (exact 21 wire keys), closed v1 JSON schemas, `router_model_v1.json`, and all 90 v1 golden vectors:
+- **Expected-Utility Bayes Router (`F23`, `utility.py` ↔ `ExpectedUtilityRouter.kt`)**: Replaces rigid L4 step-cliffs and binary `0.50` cutoffs with Law-of-Total-Expectation 3-action utility (`LOCAL`, `LOCAL_THEN_CASCADE`, `CLOUD`) incorporating smooth continuous ADPF thermal headroom, battery/temperature/charging/power-save, metered cellular kbps, and GPU/NPU vs. CPU penalties (`+36.2 µs` mean Python overhead; presets `BUDGET_SAVER`, `BALANCED`, `QUALITY_FIRST`).
+- **3-Tier Cloud Execution Mode (`F24`, `recommend_cloud_execution_mode` + `HybridQueryOrchestrator.kt`)**: Routes local-intent prompts offloaded due to device/context constraints to **`CLOUD_DIRECT_LLM`** (`enable_web_search = false` → backend `SearchStatus.SKIPPED`), saving up to **`99.4%`** on offloaded query cost and **`888 ms`** avg TTFT while retaining **`CLOUD_WEB_RESEARCH`** for freshness, complex research, cascades, and explicit *"Deepen in Cloud"*.
+- **Streaming Early-Abort Prefix Cascade (`F25`, `streaming_cascade.py` ↔ `StreamingCascadeMonitor.kt`)**: Inspects streamed local chunks (`9.96 µs/chunk` P50) and invokes `LiteRtLmEngine.cancelActiveGeneration()` mid-stream on early refusals, 4-gram loops, degenerate prefixes, stalls, or optional logprob + ex-ante `p_cloud` fusion — saving **`80.6%–86.9%`** wasted local latency with strict user-cancel precedence.
+- **Pluggable Semantic Encoder Seam (`F26`, `semantic_interfaces.py` ↔ `SemanticRouterInterfaces.kt` + `LiteRtEmbeddingProvider.kt`)**: Defines `RouterClassifier`, `SemanticEmbeddingProvider`, and `EmbeddingLinearRouterClassifier` (MediaPipe-style `.head` + canary cosine `>= 0.95` check) alongside a zero-bloat Android `LiteRtEmbeddingProvider` wrapping `com.google.ai.edge.litertlm.EmbeddingEngine` already bundled in `litertlm-android:0.18.0`.
+
 ---
 
 ## 3. Related Documentation
 
 - [Android-to-AI Systems Learning Guide](./LEARNING_GUIDE.md)
+- [Hybrid Routing Deep-Think Guide (Apple, Google, OpenAI, Anthropic & v2)](./ROUTING_DEEP_THINK.md)
 - [Platform-Agnostic `/v1` REST & SSE API Contract](./API_CONTRACT.md)
 - [Physical Android On-Device Verification Guide](./ON_DEVICE_VERIFICATION.md)
-- [150-Prompt Comparative Benchmark Summary](../evals/results/router_eval_summary.md)
+- [150-Prompt v1 Comparative Benchmark Summary](../evals/results/router_eval_summary.md)
+- [v2 Optimization & Zero-Keyword OOD Stress Evaluation Report](../evals/results/v2_optimization_report.md)
