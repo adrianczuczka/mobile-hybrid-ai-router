@@ -1,22 +1,49 @@
 # Android-to-AI Systems Learning Guide (`mobile-hybrid-ai-router`)
 
-> **Who this guide is for**: An Android engineer transitioning into **applied AI / mobile AI systems engineering** (targeting teams such as Google DeepMind, Meta Reality Labs / GenAI, Apple, or edge-AI startups). This learning guide walks through every machine-learning, systems, backend, and evaluation concept implemented in this repository—translating AI jargon into Android mental models, mapping every concept to concrete code files, and giving you interview-ready explanations grounded in real measured numbers.
+> **Who this guide is for**: An Android engineer transitioning into **applied AI / mobile AI systems engineering** (targeting teams like Google DeepMind, Meta Reality Labs / GenAI, Apple, or edge-AI startups) who **doesn't have an ML background yet**. Every single ML and AI term—like *TF-IDF*, *logistic regression*, *ablation*, *logits*, *temperature scaling*, *ECE*, *Jaccard*, *Pareto frontier*, *quantization*, *TTFT*, *SSE*, and *SSRF*—is explained from scratch in plain English using Android analogies, concrete mini-examples, real files in this repo, and interview-ready explanations.
 
 ---
 
-## 1. The Big-Picture Mental Model (Android Dev → Applied AI)
+## 1. Plain-English Glossary (Start Here If ML Terms Feel Foreign)
+
+Before looking at code, here is a cheat sheet of the AI/ML words used throughout this repo—no math degree required:
+
+| Term | Plain-English Meaning | Android / Everyday Analogy |
+|---|---|---|
+| **Feature** | A number you extract from text so math can work on it (e.g., word count = `14`, has a `?` = `1`). | Fields in a Kotlin `data class` extracted from a raw `String`. |
+| **TF-IDF** *(Term Frequency – Inverse Document Frequency)* | A classic way to turn text into numbers that scores **how informative each word is**. Common filler words (`"the"`, `"is"`) get a tiny score; distinctive words (`"benchmark"`, `"summarize"`, `"today"`) get a high score. | Like search ranking: `"the"` appears everywhere so it tells you nothing; `"RecyclerView"` is rare so it strongly signals an Android question. |
+| **n-gram** *(word 1–2g, char 3–4g)* | Chunks of `n` words or characters in a row. Word 2-grams of `"stock price today"` are `["stock price", "price today"]`. Char 3-grams of `"price"` include `"pri"`, `"ric"`, `"ice"` (helps with typos/plurals). | Sliding window `.windowed(2)` over a list of words or characters. |
+| **Multinomial Logistic Regression** | A fast, simple ML classifier: for each of our 4 categories, it multiplies each feature by a learned **weight**, adds them up into a score, and picks the highest probability. | A weighted scoring function (`score = sum(feature * weight) + bias`) whose weights were tuned automatically on labeled examples instead of guessed by hand. |
+| **Logit** | The raw, unnormalized score a model outputs for each class before turning them into percentages (e.g. `[-1.2, 0.3, 2.8, 0.1]`). | Raw points before converting to percentages out of 100%. |
+| **Softmax** | The formula that converts raw scores (**logits**) into clean probabilities that are all between `0` and `1` and sum to `100%`. | Normalizing a list of positive scores so they add up to `1.0`. |
+| **Calibration & Temperature Scaling** | Making sure a model's confidence matches reality (if it says "80% sure," it should actually be right ~80% of the time). **Temperature scaling** divides all logits by one tuned number `T` to calm down overconfident scores. | Fixing a weather app that says "99% chance of rain" on days it only rains 70% of the time. |
+| **ECE & Brier Score** | Two error scores measuring how honest a model's probabilities are. **Lower is better** (`0.0` = perfectly calibrated). | Like measuring how far off a thermometer is from the real temperature. |
+| **Macro-F1** | An accuracy-like score (`0.0` to `1.0`, higher is better) that grades all 4 classes equally so a model can't cheat by only getting easy classes right. | Averaging your test grade across all 4 subjects equally instead of letting one easy class hide a failing one. |
+| **Ablation** | A controlled experiment where you **change or swap ONE piece** of your system (e.g., swapping our simple linear model for a neural network) while keeping everything else identical, to prove whether that piece actually helps. | Running an A/B benchmark in Android (e.g., swapping RecyclerView vs Compose on the exact same dataset) to prove which one is faster with data instead of opinions. |
+| **Train / Validation / Held-Out Eval Split** | Splitting your labeled prompts into 3 strictly separate buckets: **Train** (the model studies these), **Validation** (you tune knobs like `T` here), and **Held-Out Eval** (locked in a vault until the very end to grade honestly). | Practice problems (Train), mock exam (Validation), and the real final exam you never peeked at (Held-Out Eval). |
+| **Data Leakage & Jaccard Similarity** | **Data leakage** = accidentally having test questions (or near-copies) in your training set, which fakes high scores. **Jaccard** measures word-chunk overlap (`0.0` = totally different, `1.0` = identical). | Memorizing leaked exam questions instead of actually learning the subject. |
+| **Pareto Frontier** | The curve of best possible trade-offs when two goals fight each other (here: **higher accuracy** vs **lower cloud cost & latency**). Every point on the curve means you can't improve one metric without paying in the other. | Phone battery vs screen brightness slider—there's no free lunch, only the best curve of trade-offs. |
+| **Quantization (`INT4` / `INT8`)** | Shrinking an LLM's weights from 16-bit/32-bit floats down to 4-bit or 8-bit integers so a model fits inside phone RAM and runs much faster, with only a small quality drop. | Compressing a 4K PNG into WebP so it loads fast on mobile without looking blurry. |
+| **Prefill, Decode & TTFT** | Running an LLM has two phases: **Prefill** reads your whole prompt at once → produces token #1 (**TTFT** = Time-To-First-Token, how snappy it feels). **Decode** generates the answer one token at a time (**tok/s**). | Waiting for the first video frame to appear (TTFT) vs smooth playback frame rate (decode tok/s). |
+| **Cascading Router** | When the router isn't sure (`p_cloud` in the middle zone), it **tries the free local model first**, inspects the answer for signs of struggle (refusal, looping, gibberish), and only calls the cloud if needed. | Trying your local Room cache first, and only calling Retrofit if the local result is stale or incomplete. |
+| **SSE (Server-Sent Events)** | A simple one-way HTTP streaming format (`text/event-stream`) where the server pushes chunks as they're ready instead of waiting for the full response. | Like a Kotlin `Flow<String>` coming straight over an OkHttp HTTP response body. |
+| **SSRF (Server-Side Request Forgery)** | A security attack where someone tricks your backend server into fetching an internal/private URL (like `127.0.0.1` or cloud metadata `169.254.169.254`) to steal secrets. | Like an app blindly opening a `file://` or internal `intent://` link from untrusted user input. |
+
+---
+
+## 2. The Big-Picture Mental Model (Android Dev → Applied AI)
 
 If you have built an offline-first Android app with **Room** (local cache) + **Retrofit/OkHttp** (remote API), you already understand 70% of hybrid AI architecture:
 
 - **On-device LLM (`LiteRtLmEngine`)** ≈ Local cache: `$0.00` API cost, works offline, keeps private user data on-device, fast Time-to-First-Token (**TTFT**), limited world knowledge and context window.
-- **Cloud Research Agent (`backend/`)** ≈ Remote network call: high reasoning depth + live web search + verified citations, but adds network RTT, search/LLM API cost, and privacy surface area.
-- **The Hybrid Router (`:router-core` / `router_core/`)** ≈ Smart traffic controller: replaces a naive TTL cache check with a **calibrated lightweight ML classifier** wrapped inside **deterministic privacy, connectivity, thermal, battery, and memory guardrails**.
+- **Cloud Research Agent (`backend/`)** ≈ Remote network call: deep multi-step reasoning + live web search + verified citations, but adds network RTT, search/LLM API cost, and privacy surface area.
+- **The Hybrid Router (`:router-core` / `router_core/`)** ≈ Smart traffic controller: replaces a naive cache TTL check with a **calibrated lightweight ML classifier** wrapped inside **deterministic privacy, connectivity, thermal, battery, and memory guardrails**.
 
 ---
 
-## 2. Complete 6-Hop End-to-End Request Walkthrough
+## 3. Complete 6-Hop End-to-End Request Walkthrough
 
-Trace what happens from the moment a user taps **Send** on an Android phone to how the system is scientifically benchmarked:
+Follow one user prompt from tapping **Send** on an Android phone all the way to how we benchmark the whole system:
 
 ```text
 [Hop 1] Jetpack Compose UI (:app)
@@ -64,110 +91,129 @@ Trace what happens from the moment a user taps **Send** on an Android phone to h
 
 ---
 
-## 3. Applied ML & Evaluation Concepts (Zero Jargon Left Unexplained)
+## 4. Applied ML & Evaluation Concepts — Step-by-Step With Mini-Examples
 
-### 3.1 Why TF-IDF + 18 Dense Structural Features Beat a Neural Network Here
-A common beginner instinct is to call a cloud LLM—or bundle a 100 MB neural encoder—just to decide where to route a query. That destroys latency and battery savings before generation even starts.
+### 4.1 How the ML Router Actually Turns a Prompt Into a Decision (TF-IDF + 18 Dense Features)
+Computers can't multiply strings, so before our classifier can decide **Local vs. Cloud**, `router_core/src/router_core/features.py` converts your prompt into a big array of numbers in two parts:
 
-Instead, `evals/src/router_evals/training/train_router.py` trains a **4-class Multinomial Logistic Regression** (`LOCAL_TRANSFORM`, `LOCAL_SIMPLE_QA`, `CLOUD_FRESHNESS`, `CLOUD_COMPLEX_RESEARCH`) over:
-1. **Explicit TF-IDF n-grams** (`3,500` terms: `2,000` word 1–2 grams + `1,500` character 3–4 grams) with sublinear term frequency `1 + ln(count)` and L2 normalization—capturing phrasing nuances and morphological clues quickly.
-2. **18 standardized dense structural features** (`router_core/src/router_core/features.py`): log char/word lengths, sentence/list/newline counts, code-markup ratio, embedded text-block indicators (which tell the router *"Summarize this 2026 article..."* is a local transform rather than a live web lookup!), URL counts, recent years (`2024–2029`), recency cues, comparative research cues, citation cues, local-transform prefixes, and estimated token ratio.
+1. **Part A — TF-IDF (Word & Character Scores, 3,500 slots):**
+   - Suppose a user types: `"Compare 2026 GPU benchmarks with citations"`.
+   - First, we break it into **word 1–2 grams** (`"compare"`, `"2026"`, `"gpu"`, `"compare 2026"`, `"with citations"`, ...) and **character 3–4 grams** (`"comp"`, `"mpar"`, `"2026"`, `"cita"`, ...).
+   - **TF (Term Frequency)** asks: *How often does this chunk appear in THIS prompt?* (using `1 + ln(count)` so repeating one word 20 times doesn't hijack the score).
+   - **IDF (Inverse Document Frequency)** asks: *How rare is this chunk across all training prompts?* Words like `"the"` or `"this"` appear everywhere → low IDF. Words like `"citations"` or `"summarize"` appear mainly in one type of prompt → high IDF.
+   - Multiplying `TF * IDF` and normalizing the vector to length `1.0` (L2 norm) gives a clean fingerprint of the prompt's wording.
 
-**The empirical ablation proof** (`evals/results/training_report.json`):
-- We trained a 1-hidden-layer neural `MLP(32)` on the exact same features. It needed **8.01× more parameters** (`112,740` vs `14,076`) and scored *lower* on validation Macro-F1 (**`0.8961`** vs **`0.9412`**).
-- On the 150 held-out prompts (`evals/results/router_eval_summary.md`), our calibrated linear router hits **`97.33%`** routing accuracy vs **`86.67%`** for a strong keyword/length heuristic (**`84.0%`** vs **`52.0%`** on the hardest `edge_cases` bucket), runs in **`0.62 ms` P95 on Kotlin JVM** (`2.26 ms` P95 in pure Python), needs zero ML runtime dependencies just to route, and gives exact additive feature weights for the Android "Why?" rationale card.
+2. **Part B — 18 Hand-Crafted Structural ("Dense") Features:**
+   - Words alone can get fooled! For example: *"Summarize this 2026 article comparing two GPUs: [pasted paragraph]"* contains `"2026"` and `"comparing"`, which tricks naive keyword rules into calling the cloud.
+   - So we also compute **18 simple numeric clues**: prompt length, word count, sentence count, question-mark count, code ratio, whether there's a pasted block of text (`embedded_block_indicator`), URL count, recent year count (`2024–2029`), recency cue count, comparative cue count, citation cue count, whether it starts with a local command like `"summarize"`/`"rewrite"` (`local_transform_prefix`), and estimated token ratio.
 
-### 3.2 Probability Calibration & Temperature Scaling (`ECE` & `Brier Score`)
-Raw classifier outputs are often miscalibrated—predicting `p_cloud = 0.95` when the true error rate is 25%. If your probabilities lie, any routing threshold `tau` or cascading confidence band becomes guesswork.
+3. **Part C — Weighted Sum + Softmax (Multinomial Logistic Regression):**
+   - Our classifier predicts 4 intent buckets: `LOCAL_TRANSFORM`, `LOCAL_SIMPLE_QA`, `CLOUD_FRESHNESS`, and `CLOUD_COMPLEX_RESEARCH`.
+   - For each of the 4 buckets, `router_core/src/router_core/classifier.py` multiplies every active feature by a learned weight from `shared/router_model/router_model_v1.json`, sums them up + a bias = 4 raw scores (**logits**), divides by temperature `T`, and runs **softmax** to turn them into 4 probabilities that add to `100%`.
+   - Finally, `p_cloud = p(CLOUD_FRESHNESS) + p(CLOUD_COMPLEX_RESEARCH)`.
+   - **Bonus superpower:** Because it's just a weighted sum, we can sort the features with the largest positive/negative `feature * weight` and show the user *exact* reasons in the Android "Why?" card!
 
-- **Temperature scaling** divides every raw class logit `z_k` by a single learned scalar `T > 0` before applying softmax: `softmax(z / T)`. We fit `T = 1.0543` strictly on the held-out validation split (`136` prompts) by minimizing Negative Log-Likelihood (NLL) so class rankings never change while probabilities align with reality.
-- **Expected Calibration Error (ECE)** bins predictions by confidence and measures the average gap between predicted probability and observed frequency (`ECE = 0.0366` on the 150 held-out prompts—meaning probabilities are accurate within ~3.7 percentage points).
-- **Brier score** measures mean squared probability error (`0.0272` binary on held-out prompts; lower is better).
-- Because `p_cloud` is well-calibrated, our **tri-zone cascading policy** (`tau_low = 0.38`, `tau_high = 0.62` in `shared/router_model/policy_defaults_v1.json`) works cleanly: confident local (`<= 0.38`) stays local, confident cloud (`>= 0.62`) escalates immediately, and uncertain prompts (`0.38 < p_cloud < 0.62`) attempt local first and pass the generated text through `CascadeEvaluator` (`router_core/src/router_core/cascade.py`) to catch refusals, 4-gram repetition loops, degenerate shortness, or low token logprobs before escalating once to cloud.
+### 4.2 Why Our Simple Model Beat a Neural Network (What an "Ablation" Proves)
+In ML engineering, an **ablation study** means changing *one* design choice while holding the dataset and test setup fixed, so you can prove your choice with numbers instead of hand-waving.
 
-### 3.3 Zero-Leakage Train / Validation / Eval Splits
-If you tune vocabulary, regexes, or thresholds on your benchmark set, your accuracy is inflated and fails in production.
+In `evals/src/router_evals/training/train_router.py` (results in `evals/results/training_report.json`), we ran an ablation comparing:
+- **Our Linear Model (Multinomial Logistic Regression):** `14,076` weights → validation Macro-F1 = **`0.9412`**
+- **A Neural Network (`MLP(32)` — 1 hidden layer of 32 neurons):** `112,740` weights (**8.01× larger**) → validation Macro-F1 = **`0.8961`** (*worse!*)
 
-- We enforce strict separation between `evals/datasets/router_train_val.jsonl` (`680` prompts, stratified 80/20 split, `seed = 42`) and `evals/datasets/benchmark_prompts.jsonl` (`150` held-out prompts = 25 × 6 strata).
-- `evals/tests/test_no_data_leakage.py` checks all `102,000` `(train_val, benchmark)` pairs for **0 exact normalized overlaps**, **0 identical token sequences**, and **max word-trigram Jaccard `< 0.50`** (measured **`0.2273`**).
-- `shared/router_model/router_model_v1.json` records `train_dataset_sha256` proving cryptographically which file trained the model.
+**Why did the simpler model win?** With ~680 labeled training prompts, a big neural network has too many knobs and starts memorizing quirks of the training set (**overfitting**). The simpler linear model generalizes better, runs in **`0.62 ms` P95 on Kotlin JVM** (`2.26 ms` in pure Python), needs zero ML libraries on Android just to route, and beats a strong keyword/length heuristic by **+10.67 percentage points** (`97.33%` vs `86.67%` overall; **`84.0%` vs `52.0%`** on tricky `edge_cases`).
 
-### 3.4 Pareto Frontiers & Provenance Honesty
-In applied AI systems, there is rarely one "best" setting—there is a **Pareto frontier** trading off **accuracy** against **cost per 1,000 queries (USD)** and **P95 latency (ms)**.
+### 4.3 Probability Calibration, Temperature Scaling & Cascading
+Imagine a classifier outputs `p_cloud = 0.92`, yet when you check 100 prompts where it said `0.92`, only 70 actually needed the cloud. That model is **overconfident** (poorly calibrated).
 
-- By sweeping the routing threshold `tau` from `0.05` to `0.95` (`evals/src/router_evals/benchmark/run_benchmarks.py`), we trace the entire trade-off curve in `evals/results/pareto_frontier.svg` and `evals/results/pareto_frontier.png`: lower `tau` reduces missed cloud escalations (FNR) at higher cost; higher `tau` saves money and keeps more traffic on-device at the cost of higher FNR.
-- **Honest Benchmark Provenance (Zero Fabrication)**: Every artifact separates three provenance tiers clearly:
-  1. **`[MEASURED]`**: Direct execution of `router_core` / Kotlin `:router-core` (150-prompt routing accuracy, FPR, FNR, Macro-F1, ECE, Brier score, router latency, zero-leakage checks).
-  2. **`[MODELED FROM PROFILE]`**: Combines `[MEASURED]` routing decisions with transparent mobile/cloud timing assumptions in `evals/datasets/hardware_profiles.json` and `shared/router_model/pricing_v1.json` (explicitly counting **both** LLM token cost and web-search API cost, since Tavily/Brave search dominates `$11.36` of the `$11.61/1k` Always-Cloud spend!).
-  3. **`[LIVE_MEASURED]`**: Real runtime numbers collected from a live backend (`evals/src/router_evals/benchmark/e2e_live_bench.py`) or physical Android phone traces (`evals/src/router_evals/benchmark/android_import.py`; see [ON_DEVICE_VERIFICATION.md](./ON_DEVICE_VERIFICATION.md)).
+- **Temperature scaling** fixes this with a single number `T > 0` fitted on the validation set (`136` prompts) by minimizing log-loss (NLL): we compute `softmax(logits / T)`.
+  - If `T > 1` (ours is `T = 1.0543`), it gently softens overly sharp scores.
+  - Because dividing all logits by the same positive number never changes which class is #1, **accuracy stays identical while probabilities become honest** (`ECE = 0.0366`, `Brier = 0.0272` on the 150 held-out prompts).
+- Honest probabilities unlock our **3-zone cascading router** (`shared/router_model/policy_defaults_v1.json`):
+  - `p_cloud <= 0.38` → confidently **LOCAL**
+  - `p_cloud >= 0.62` → confidently **CLOUD**
+  - `0.38 < p_cloud < 0.62` → **uncertain ("try local first, then cascade")**: run the free on-device model, then let `CascadeEvaluator` (`router_core/src/router_core/cascade.py`) check the answer for refusals (*"As an AI I don't have live info..."*), 4-gram repetition loops, degenerate shortness, or low token confidence — escalating to the cloud at most once if the local model struggled.
 
----
+### 4.4 Zero-Leakage Train / Validation / Eval Splits
+Think of this like exam integrity:
+- **Train + Validation (`evals/datasets/router_train_val.jsonl`, 680 prompts):** Used to learn vocabulary, feature weights, regularization (`C = 2.0`), and temperature `T` (stratified 80/20 split, `seed = 42`).
+- **Held-Out Eval (`evals/datasets/benchmark_prompts.jsonl`, 150 prompts = 25 × 6 strata):** Completely untouched during training.
+- **Automated Leakage Guard (`evals/tests/test_no_data_leakage.py`):** Checks every single one of the `680 × 150 = 102,000` prompt pairs to verify **0 exact overlaps** and **max word-trigram Jaccard `< 0.50`** (ours is `0.2273`). Even `shared/router_model/router_model_v1.json` stores `train_dataset_sha256` so anyone can verify which file trained the model.
 
-## 4. Mobile & Android Systems Engineering Meets AI
+### 4.5 Pareto Frontiers & Honest Provenance
+In real AI systems, you never optimize just one number—you balance **Accuracy** vs **Cost per 1,000 queries (USD)** vs **P95 Latency (ms)**.
 
-### 4.1 LiteRT-LM (`0.18.0`), Quantization & Memory Constraints
-- **Why LiteRT-LM instead of MediaPipe `tasks-genai`**: MediaPipe `tasks-genai` is deprecated in favor of **Google AI Edge LiteRT-LM (`com.google.ai.edge.litertlm:litertlm-android:0.18.0`)**, which runs INT4/INT8 quantized `.litertlm` weights directly on mobile GPU (OpenCL) or CPU.
-- **Why weights live in `filesDir/models/`, never APK `assets/`**: Even a quantized 0.6B–1B INT4 model is `400–800 MB`. Packing weights inside APK `assets/` exceeds Play Store limits and bloats install size for every user. `android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/ModelManager.kt` manages resumable HTTP `206` downloads, atomic temp-to-final renames, SHA-256 verification, and free RAM/disk preflight checks.
-- **Native C++ Lifecycle & Concurrency (`LiteRtLmEngine.kt`)**: Unlike stateless REST calls, an on-device LLM holds native C++ KV-cache and GPU buffers on a single session. `android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/LiteRtLmEngine.kt` binds the native `Engine` + `Conversation` to a single-thread executor with automatic `Backend.GPU() → Backend.CPU()` fallback and enforces `cancelProcess() → settle → conversation.close() → engine.close()` so rapid coroutine cancellations in `RouterViewModel.kt` never cause JNI double-close crashes.
-
-### 4.2 TTFT vs. Total Latency & Decode Throughput (`tok/s`)
-LLM latency has two distinct phases users *feel* differently:
-- **Prefill → Time-to-First-Token (TTFT)**: Processing all input prompt tokens in parallel before emitting token #1. On-device models shine here (~235 ms P50 modeled vs ~873 ms for a multi-step cloud web-research agent that must plan, search, and fetch pages before streaming).
-- **Decode → Total Latency & `decode_tps` (tokens/sec)**: Autoregressive token-by-token generation, memory-bandwidth bound on mobile RAM/GPU. Measured strictly with monotonic `SystemClock.elapsedRealtimeNanos()` (never wall-clock `System.currentTimeMillis()`, which jumps on NTP sync).
-
-### 4.3 Android Telemetry Gotchas (`ADPF`, Captive Portals, Memory)
-- **ADPF Thermal Headroom (`PowerManager.getThermalHeadroom(10)`)**: `ThermalTelemetryProvider.kt` polls thermal headroom on a `>= 10s` monotonic cache (calling more often returns `NaN`), guards `NaN`/`0f`, and avoids the IEEE-754 `Float`-to-`Double` trap (`0.95f` widens to `0.949999988...`, which would silently miss `>= 0.95` without decimal normalization!). When thermal status hits `SEVERE` (or `MODERATE` on cloud-leaning prompts), L4 offloads heavy inference off the hot phone to the cloud.
-- **Captive Portals (`ConnectivityManager`)**: Hotel and airport Wi-Fi report `NET_CAPABILITY_INTERNET` *without* `NET_CAPABILITY_VALIDATED`. `NetworkTelemetryProvider.kt` requires **both** capabilities; otherwise L3 immediately routes locally instead of hanging for a 15-second HTTP timeout.
-- **Android 14+ Memory Pressure**: `TRIM_MEMORY_RUNNING_*` callbacks stopped firing reliably on Android 14+, so we read `ActivityManager.MemoryInfo` + `Debug.MemoryInfo.totalPss` directly and offload when available RAM drops below `512 MB`.
-
-### 4.4 Pure Kotlin KMP-Ready `:router-core` & Cross-Language Parity
-- `android/router-core/` is a pure `kotlin("jvm")` module with **zero `android.*` imports**, ready for Kotlin Multiplatform (iOS/Desktop) reuse.
-- Both Python `router_core/` and Kotlin `:router-core` pass all **90 golden conformance vectors** (`shared/conformance/golden_routing_cases.json`) and all **150 held-out prompts** with **`max |Δp| <= 1e-16`** (10 orders of magnitude tighter than the `1e-6` contract!).
-- Two cross-language traps we explicitly solved: (1) Python counts **Unicode code points** while JVM `String.length` counts **UTF-16 code units** (emojis shift PII spans without `codePointCount`), and (2) Kotlin's `RegexOption.IGNORE_CASE` enables `UNICODE_CASE`, diverging from Python `re.ASCII` unless compiled with `Pattern.CASE_INSENSITIVE`.
+- In `evals/src/router_evals/benchmark/run_benchmarks.py`, we sweep the cloud threshold `tau` from `0.05` (send almost everything to cloud) up to `0.95` (keep almost everything local) and plot the resulting **Pareto frontier** (`evals/results/pareto_frontier.svg` and `evals/results/pareto_frontier.png`).
+- **Zero Fabrication (3 Explicit Provenance Labels):** We never mix real measurements with estimates silently:
+  1. **`[MEASURED]`**: Computed directly by executing `router_core` / Kotlin `:router-core` on all 150 held-out prompts (routing accuracy, FPR, FNR, Macro-F1, ECE, Brier score, router latency, zero-leakage checks).
+  2. **`[MODELED FROM PROFILE]`**: Combines `[MEASURED]` routing decisions with transparent mobile/cloud timing assumptions in `evals/datasets/hardware_profiles.json` and `shared/router_model/pricing_v1.json` (counting **both** LLM token cost and web-search API cost—revealing that Tavily web search accounts for `$11.36` of the `$11.61/1k` Always-Cloud bill!).
+  3. **`[LIVE_MEASURED]`**: Real measurements from a live backend (`evals/src/router_evals/benchmark/e2e_live_bench.py`) or physical Android phone traces (`evals/src/router_evals/benchmark/android_import.py`; see [ON_DEVICE_VERIFICATION.md](./ON_DEVICE_VERIFICATION.md)).
 
 ---
 
-## 5. Cloud Research Agent, Security & Privacy-by-Design
+## 5. Mobile & Android Systems Engineering Meets AI
 
-### 5.1 FastAPI SSE Streaming Over `POST` (`/v1/research/stream`)
-- Because LLM output flows unidirectionally server→client after submitting a JSON prompt, **Server-Sent Events (`text/event-stream`) over `POST`** beats WebSockets and polling: it traverses mobile carrier HTTP/2 proxies cleanly, emits structured stage events (`status → sources → delta* → done | error`), lets Android OkHttp measure exact client TTFT on the first `delta`, and keeps pre-stream failures (`503 LLM_PROVIDER_UNCONFIGURED` when keys are unset—zero fake answers!) as standard HTTP JSON envelopes (see [API_CONTRACT.md](./API_CONTRACT.md)).
+### 5.1 LiteRT-LM (`0.18.0`), Quantization & Memory Budgets
+- **Why LiteRT-LM instead of MediaPipe `tasks-genai`**: MediaPipe `tasks-genai` is deprecated; **Google AI Edge LiteRT-LM (`com.google.ai.edge.litertlm:litertlm-android:0.18.0`)** is Google's modern Android on-device LLM runtime supporting INT4/INT8 quantized `.litertlm` models on GPU (OpenCL) and CPU.
+- **Why weights live in `filesDir/models/`, never APK `assets/`**: Even a small 0.6B–1B INT4 quantized model is `400–800 MB`. Bundling it inside APK `assets/` breaks Play Store size caps and wastes every user's storage. `android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/ModelManager.kt` handles HTTP `206` resumable downloads, atomic renames, SHA-256 verification, and RAM/disk preflight checks.
+- **Native C++ Lifecycle Safety (`LiteRtLmEngine.kt`)**: Unlike stateless Retrofit calls, an on-device LLM holds native C++ KV-cache and GPU buffers on a single active session. `android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/LiteRtLmEngine.kt` serializes native calls on a single-thread executor with automatic `Backend.GPU() → Backend.CPU()` fallback and enforces `cancelProcess() → settle → conversation.close() → engine.close()` so rapid cancellations in `RouterViewModel.kt` never cause JNI double-close crashes.
 
-### 5.2 SSRF-Safe Fetching, Compression Bombs & Citation Verification
-- **SSRF & DNS Rebinding (`backend/src/research_backend/fetcher.py`)**: A web-research agent fetches *untrusted URLs* from search results or prompt-injected text. Our fetcher resolves DNS up front, blocks private RFC 1918 networks, loopback (`127.0.0.0/8`, `::1`), and cloud metadata endpoints (`169.254.169.254`, `fe80::/10`), re-validates every HTTP redirect hop, and pins the resolved IP at the socket layer so DNS cannot flip mid-request.
-- **Bounded Incremental Decompression (`backend/src/research_backend/http_bounds.py`)**: Caps raw and decompressed bytes incrementally across the page fetcher, all 6 search adapters, and the LLM client to block `gzip, gzip` decompression bombs.
-- **Citation Verification (`backend/src/research_backend/citations.py`)**: Uses a linear-time CommonMark-aware scanner to strip hallucinated out-of-range `[n]` markers while preserving code blocks (`arr[1]`) and Markdown links (`[1](url)`).
+### 5.2 TTFT vs. Total Latency & Decode Throughput (`tok/s`)
+- **Prefill → Time-to-First-Token (TTFT):** Processing all prompt tokens before printing the first word. On-device models shine here (~235 ms P50 modeled vs ~873 ms for a cloud research agent that must plan, search, and fetch web pages before streaming).
+- **Decode → Total Latency & `decode_tps`:** Generating words one token at a time (limited by phone memory bandwidth). Timed strictly with monotonic `SystemClock.elapsedRealtimeNanos()` (never wall-clock `System.currentTimeMillis()`, which can jump on clock sync).
 
-### 5.3 On-Device PII Protection & The 3 Privacy Routing Modes
-`router_core/src/router_core/pii.py` and Kotlin `:router-core` run portable, checksum-validated detectors (Luhn credit cards, ISO 7064 Mod-97-10 IBAN across 79 countries, Mod-10 ABA routing, SSA-rule SSN, emails, phones, API keys/JWT/PEM) strictly on-device using `O(K log K)` overlap resolution and `-Xss256k` stack-safe regexes.
+### 5.3 Real Android Sensor Gotchas (`ADPF`, Captive Portals, Memory)
+- **ADPF Thermal Headroom (`PowerManager.getThermalHeadroom(10)`):** `ThermalTelemetryProvider.kt` caches calls at `>= 10s` monotonic intervals (calling faster returns `NaN`), ignores `NaN`/`0f`, and handles IEEE-754 `Float` widening (`0.95f` widens to `0.949999988...` as a `Double`!). When the phone gets hot (`SEVERE`, or `MODERATE` on cloud-leaning prompts), L4 offloads work to the cloud to protect battery and prevent OS throttling.
+- **Captive Portals (`ConnectivityManager`):** Hotel/airport Wi-Fi sets `NET_CAPABILITY_INTERNET` *without* `NET_CAPABILITY_VALIDATED`. `NetworkTelemetryProvider.kt` checks **both** so L3 immediately falls back to local instead of hanging for 15 seconds.
+- **Android 14+ Memory:** `TRIM_MEMORY_RUNNING_*` callbacks stopped firing reliably on Android 14+, so we check `ActivityManager.MemoryInfo` + `Debug.MemoryInfo.totalPss` directly and offload if free RAM drops below `512 MB`.
+
+### 5.4 Pure Kotlin KMP-Ready `:router-core` & Cross-Language Parity
+- `android/router-core/` is pure `kotlin("jvm")` with **zero `android.*` imports** (ready for Kotlin Multiplatform / iOS later).
+- Python `router_core/` and Kotlin `:router-core` agree to **`max |Δp| <= 1e-16`** across all **90 golden vectors** (`shared/conformance/golden_routing_cases.json`) and all **150 held-out prompts** (far tighter than the `1e-6` contract).
+- Two subtle traps we fixed: (1) Python counts **Unicode code points** (`🚀` = 1) while JVM `String.length` counts **UTF-16 code units** (`🚀` = 2), so Kotlin uses `codePointCount` for PII spans; (2) Kotlin's `RegexOption.IGNORE_CASE` enables `UNICODE_CASE`, so we use `Pattern.compile(pat, Pattern.CASE_INSENSITIVE)` to match Python `re.ASCII`.
+
+---
+
+## 6. Cloud Research Agent, Security & Privacy-by-Design
+
+### 6.1 FastAPI SSE Streaming Over `POST` (`/v1/research/stream`)
+Because LLM tokens flow one-way (server → phone) after sending a JSON prompt, **SSE (`text/event-stream`) over `POST`** works cleanly through mobile carrier HTTP/2 proxies, emits typed progress stages (`status → sources → delta* → done | error`), lets Android OkHttp measure exact client TTFT on the first `delta`, and keeps pre-stream failures (`503 LLM_PROVIDER_UNCONFIGURED` when keys are unset—zero fake demo answers) as standard HTTP JSON errors (see [API_CONTRACT.md](./API_CONTRACT.md)).
+
+### 6.2 SSRF-Safe Fetching, Compression Bombs & Citation Verification
+- **SSRF & DNS Rebinding (`backend/src/research_backend/fetcher.py`):** Because a research agent fetches *untrusted URLs* from web search, our fetcher resolves DNS first, blocks private RFC 1918 networks, loopback (`127.0.0.1`, `::1`), and cloud metadata (`169.254.169.254`, `fe80::/10`), re-validates every HTTP redirect hop, and pins the resolved public IP at the socket layer so DNS cannot flip mid-request.
+- **Bounded Incremental Decompression (`backend/src/research_backend/http_bounds.py`):** Caps compressed and decompressed bytes incrementally across the fetcher, all 6 search adapters, and the LLM client to stop `gzip, gzip` memory bombs.
+- **Citation Verification (`backend/src/research_backend/citations.py`):** Linear-time CommonMark-aware scanner strips hallucinated out-of-range `[99]` citations without breaking code blocks (`arr[1]`) or Markdown links (`[1](url)`).
+
+### 6.3 On-Device PII Detection & The 3 Privacy Routing Modes
+`router_core/src/router_core/pii.py` and Kotlin `:router-core` run checksum-validated detectors (Luhn credit cards, 79-country ISO 7064 Mod-97-10 IBAN, Mod-10 ABA routing, SSA SSN, emails, phones, API keys/JWT/PEM) on-device using `O(K log K)` overlap resolution and `-Xss256k` stack-safe regexes.
 
 L2 Privacy Policy enforces three explicit modes (`shared/router_model/policy_defaults_v1.json`):
-1. **`strict_local` (default)**: High-risk PII is hard-pinned to `LOCAL`, or returns `BLOCKED_PRIVACY_NO_LOCAL` if no local model is loaded—guaranteeing zero raw PII ever touches the network.
-2. **`redact_then_cloud`**: Deterministically replaces sensitive spans with `[REDACTED_<TYPE>_<N>]` (keeping the raw redaction map strictly in-memory on device, never persisted to telemetry JSONL) and strips placeholders from web-search sub-queries in the backend planner.
-3. **`allow_cloud`**: Explicit user opt-in with an unmistakable UI warning badge.
+1. **`strict_local` (default):** High-risk PII is forced `LOCAL`, or returns `BLOCKED_PRIVACY_NO_LOCAL` if no local model is loaded—zero cloud leaks.
+2. **`redact_then_cloud`:** Replaces sensitive spans on-device with `[REDACTED_<TYPE>_<N>]` (raw redaction map stays in device RAM only, never written to telemetry JSONL) and strips placeholders from web-search sub-queries in the backend planner.
+3. **`allow_cloud`:** Explicit user opt-in with a clear UI warning badge.
 
 ---
 
-## 6. Applied AI Interview Talking Points & Q&A (Android Dev → AI Systems)
+## 7. Applied AI Interview Talking Points & Q&A (Android Dev → AI Systems)
 
-Use these concrete talking points when explaining this project to recruiters, hiring managers, or systems interviewers at Meta, DeepMind, or edge-AI teams:
+Use these concrete, jargon-free talking points when talking to recruiters, hiring managers, or systems interviewers at Meta, DeepMind, Apple, or edge-AI teams:
 
-1. **Q: Why didn't you use an LLM (or a neural transformer) to route queries?**
-   - *Answer*: Routing sits on the critical path of every query—calling a cloud LLM or heavy neural encoder burns latency and battery before token #1. Our ablation (`evals/results/training_report.json`) proved calibrated 4-class Multinomial Logistic Regression over word+char TF-IDF and 18 engineered signals outperformed an `MLP(32)` (`0.9412` vs `0.8961` Macro-F1) with **8× fewer parameters**, **`0.62 ms` P95 on Kotlin JVM**, additive UI explainability, and zero runtime ML dependencies.
-2. **Q: How did you prevent your benchmark from gaming itself?**
-   - *Answer*: Strict zero-leakage separation between `router_train_val.jsonl` (`680` prompts) and `benchmark_prompts.jsonl` (`150` prompts across 6 buckets), enforced by automated exact + trigram Jaccard tests (`max Jaccard = 0.2273 < 0.50`), SHA-256 dataset binding in `router_model_v1.json`, an honest non-strawman heuristic baseline (`86.67%` vs our `97.33%`), and explicit `[MEASURED]` vs `[MODELED FROM PROFILE]` vs `[LIVE_MEASURED]` provenance labels.
+1. **Q: Why didn't you use an LLM or neural network to route queries?**
+   - *Answer*: Routing runs before token #1 on every request. In our controlled **ablation** (`evals/results/training_report.json`), a simple calibrated 4-class linear model over TF-IDF + 18 structural clues actually *beat* a neural `MLP(32)` (`0.9412` vs `0.8961` Macro-F1) using **8× fewer weights**, ran in **`0.62 ms` P95 on Kotlin JVM**, required zero extra ML runtimes, and exposed exact per-feature explanations in the Android UI.
+2. **Q: How did you make sure your benchmark wasn't cheating?**
+   - *Answer*: Strict zero-leakage separation between training (`680` prompts) and held-out evaluation (`150` prompts across 6 buckets), enforced by automated exact + trigram Jaccard tests (`max Jaccard = 0.2273 < 0.50`), SHA-256 dataset binding in `router_model_v1.json`, a fair non-strawman keyword/length baseline (`86.67%` vs our `97.33%`), and explicit `[MEASURED]` vs `[MODELED FROM PROFILE]` vs `[LIVE_MEASURED]` provenance tags.
 3. **Q: What surprised you most about hybrid mobile AI cost and latency?**
-   - *Answer*: Web-search API calls (`$0.008`/query × 2 queries = `$11.36/1k` out of `$11.61/1k` Always-Cloud total) dwarf fast cloud LLM token cost (`$0.25/1k`)! Routing 61.3% of queries locally cuts total spend by **45.4%** (`$6.34/1k`) while improving median TTFT by **3.2×** (`273 ms` vs `873 ms` modeled).
+   - *Answer*: Web-search API calls (`$11.36/1k`) dwarfed fast cloud LLM token cost (`$0.25/1k`) by ~45×! Routing ~61% of prompts locally cuts total cost by **45.4%** (`$6.34/1k`) while cutting median TTFT by **3.2×** (`273 ms` vs `873 ms` modeled).
 4. **Q: What Android-specific systems challenges come up when shipping real on-device LLMs?**
-   - *Answer*: Four concrete ones we engineered around: (a) native C++ LiteRT-LM session lifecycle & coroutine-cancellation race safety (`LiteRtLmEngine.kt` + `RouterViewModel.kt`), (b) keeping `.litertlm` weights out of APK `assets/` via resumable SHA-256-verified downloads into `filesDir/models/`, (c) real sensor gotchas (`PowerManager.getThermalHeadroom` 10s throttle & `0.95f` Float widening, `NET_CAPABILITY_VALIDATED` captive portals, Android 14+ PSS memory), and (d) JVM `-Xss256k` stack-safe regexes + UTF-16 vs Unicode code-point parity with Python.
-5. **Q: How does privacy work when a query contains PII and still needs live web research?**
-   - *Answer*: L2 privacy runs strictly before the ML classifier: `strict_local` (default) never lets PII leave the device (blocking rather than leaking if no local model is loaded), while `redact_then_cloud` replaces checksum-validated PII on-device with `[REDACTED_<TYPE>_<N>]` and strips those tokens before web search—while keeping the raw mapping solely in device RAM and excluded from `TelemetryExporter` JSONL files.
-6. **Q: Why is your web-research backend hardened against SSRF and decompression bombs?**
-   - *Answer*: Any LLM agent that fetches web pages from search results is an untrusted-URL fetcher—an attacker can serve redirects to `169.254.169.254` (cloud metadata), exploit DNS rebinding, or return a 300-byte double-gzip bomb expanding to 200 MB. Pinning resolved public IPs at the socket layer and bounding incremental decompression turns a portfolio demo into production-grade agent infrastructure.
+   - *Answer*: Four concrete ones we engineered around: (a) native C++ LiteRT-LM session lifecycle & coroutine-cancellation race safety (`LiteRtLmEngine.kt` + `RouterViewModel.kt`), (b) keeping `.litertlm` weights out of APK `assets/` via resumable SHA-256 downloads into `filesDir/models/`, (c) real sensor gotchas (`PowerManager.getThermalHeadroom` 10s throttle & `0.95f` Float widening, `NET_CAPABILITY_VALIDATED` captive portals, Android 14+ PSS memory), and (d) JVM `-Xss256k` stack-safe regexes + UTF-16 vs Unicode code-point parity with Python.
+5. **Q: How does privacy work when a prompt contains PII and still needs live web search?**
+   - *Answer*: L2 privacy runs strictly before the ML classifier: `strict_local` (default) pins PII locally (or blocks if no local model is loaded), while `redact_then_cloud` replaces checksum-validated PII on-device with `[REDACTED_<TYPE>_<N>]`, keeps the raw mapping solely in device RAM (excluded from `TelemetryExporter` JSONL), and strips placeholders before hitting external search engines.
+6. **Q: Why does a web-research backend need SSRF and compression-bomb protection?**
+   - *Answer*: Any AI agent that fetches URLs from search results is an untrusted-URL fetcher—an attacker can redirect it to cloud metadata (`169.254.169.254`), use DNS rebinding, or send a 300-byte double-gzip bomb expanding to 200 MB. Socket-level IP pinning and bounded incremental decompression make the agent safe for real production traffic.
 
 ---
 
-## 7. Suggested Self-Study Path (Hands-On Exercises)
+## 8. Hands-On Self-Study Path (Try These Yourself!)
 
-1. **Trace one prompt in Python**: Run `make eval` (via [`Makefile`](../Makefile)) and inspect a few rows of `evals/results/per_prompt_results.csv`—especially the `edge_cases` bucket where the heuristic fails (`52%`) and the ML router succeeds (`84%`).
-2. **Inspect the architecture trade-offs**: Read [ARCHITECTURE.md](./ARCHITECTURE.md) and [API_CONTRACT.md](./API_CONTRACT.md) alongside `router_core/src/router_core/policy.py` and `android/router-core/src/main/kotlin/com/hybridai/router/core/RoutingPolicyEngine.kt` side-by-side to see how identical Python and Kotlin implementations stay within `1e-17` probability parity.
-3. **Profile on your own Android phone**: Follow [ON_DEVICE_VERIFICATION.md](./ON_DEVICE_VERIFICATION.md) to install `app-debug.apk`, load a `.litertlm` model, toggle GPU vs CPU, export session JSONL, and import `[LIVE_MEASURED]` traces with `android_import.py`.
+1. **See TF-IDF & routing decisions live**: Run `make eval` (via [`Makefile`](../Makefile)) and open `evals/results/per_prompt_results.csv`—filter for `bucket == edge_cases` to see the exact tricky prompts where keyword rules fail (`52%`) and our calibrated ML model succeeds (`84%`).
+2. **Read Python & Kotlin side-by-side**: Compare `router_core/src/router_core/classifier.py` with `android/router-core/src/main/kotlin/com/hybridai/router/core/MlRouterClassifier.kt` (alongside [ARCHITECTURE.md](./ARCHITECTURE.md) and [API_CONTRACT.md](./API_CONTRACT.md)) to see how both run the exact same JSON weights in under 2 ms.
+3. **Test on your own Android phone**: Follow [ON_DEVICE_VERIFICATION.md](./ON_DEVICE_VERIFICATION.md) to install `app-debug.apk`, load a `.litertlm` model, toggle GPU vs CPU, export session JSONL, and import `[LIVE_MEASURED]` traces with `android_import.py`.
