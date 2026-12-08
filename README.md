@@ -40,6 +40,12 @@ Informed by Apple Intelligence / PCC, Google AICore / MediaPipe Decision Maker /
 
 ![v2 Unified Pareto Overlay & Zero-Keyword OOD Ablation](evals/results/v2_pareto_comparison.svg)
 
+### v3 Additive Extensions — Payload-Aware OOD Brain & Multi-Turn KV-Cache Session Router
+Building directly on v2's OOD diagnosis and Anthropic/Apple multi-turn systems findings (strictly opt-in; 100% of frozen v1/v2 contracts untouched):
+
+- **Payload-Aware Norm-Balanced Router Brain (`PayloadSplitter` + `PayloadAwareRouterClassifier` → `shared/router_model/router_model_v2_balanced.json`)**: Linear-time separation of user instructions from pasted code blocks, long quotes, and pasted multi-line text plus clipped, norm-balanced (`1/sqrt(15)`) dense clues — trained strictly on `router_train_val.jsonl` (`seed=42`, zero leakage). Lifts zero-keyword OOD (60 prompts) accuracy from **`63.3% → 86.7%`** (**+23.4 pp**; Macro-F1 `0.568 → 0.836`, FPR `20.0% → 0.0%`, `code_block_research` `0% → 100%`, `quoted_cue_local_transform` `50% → 100%`, `homonym_trap_static_qa` `20% → 100%`) AND lifts held-out 150-prompt accuracy from **`97.3% → 98.0%`** (FNR `6.3% → 3.2%`) while running **~35% faster** (`0.749 ms` vs. `1.150 ms` Python P50 `[MEASURED]`). Includes a real SHA-256-verified **`train_embedding_head.py`** CLI ready for external `EmbeddingGemma` / `Model2Vec` JSONL exports and **42 cross-language golden parity vectors** (`shared/conformance/golden_v3_ood_brain.json`). See [`evals/results/v3_ood_brain_report.md`](evals/results/v3_ood_brain_report.md).
+- **Multi-Turn KV-Cache-Aware & Speculative Session Router (`SessionCacheRouter`)**: Models 300s ephemeral cloud prompt-cache TTLs (`0.05×–0.10×` cache reads vs. `1.25×` re-writes), cloud mode/model cache invalidation, contextual follow-up continuity, and Apple-style speculative prewarm hints (`PREWARM_LOCAL_ENGINE`, `PREWARM_CLOUD_TLS`, `KEEP_CLOUD_CACHE_WARM`) — while strictly preserving `strict_local` PII and offline overrides (`0` leaks). Across `15` disjoint multi-turn conversations (`75` turns, `evals/datasets/multiturn_sessions.jsonl`), boosts follow-up continuity from **`6.25%–12.50% → 100.00%`** (`0` bad `Cloud → Local` bounces vs. `28–30` stateless), retains `100%` standalone local turns (`21/21`), achieves **`91.43%`** eligible KV-cache hit rate, and cuts cloud LLM input spend by **`54.62%–55.67%`** (up to **`70.96%`** on deep-research threads `[MODELED FROM PROFILE]`) at `+0.086 ms` P50 overhead `[MEASURED]`, verified on **54 cross-language golden vectors** (`shared/conformance/golden_v3_session_routing.json`). See [`evals/results/v3_session_cache_report.md`](evals/results/v3_session_cache_report.md).
+
 ---
 
 ## 2. Architecture Overview
@@ -55,18 +61,20 @@ Android Reference Client (android/)
  │                   single-thread native lifecycle) + LiteRtEmbeddingProvider (v2)
  │                   + ModelCatalog / ModelManager
  └── :router-core    Pure Kotlin JVM (KMP-ready, ZERO android.* imports; v1 + v2
-                     ExpectedUtilityRouter, StreamingCascadeMonitor, Semantic seams)
+                     ExpectedUtilityRouter, StreamingCascadeMonitor, Semantic seams +
+                     v3 PayloadSplitter, PayloadAwareRouterClassifier, SessionCacheRouter)
 
 Platform-Agnostic Core, Cloud Agent & Evals
- ├── shared/         Single-source-of-truth router_model_v1.json, pii_rules_v1.json,
- │                   policy_defaults_v1.json, pricing_v1.json, JSON schemas,
- │                   90 v1 + 51 v2 golden conformance vectors
+ ├── shared/         Single-source-of-truth router_model_v1.json, router_model_v2_balanced.json,
+ │                   pii_rules_v1.json, policy_defaults_v1.json, pricing_v1.json, JSON schemas,
+ │                   90 v1 + 51 v2 + 42 v3-OOD + 54 v3-session golden conformance vectors
  ├── router_core/    Pure-stdlib Python mirror of Kotlin :router-core (0 runtime deps)
  ├── backend/        FastAPI /v1 REST + SSE cloud research agent (async multi-provider
  │                   search, optional CLOUD_DIRECT_LLM mode, SSRF + DNS-pinned fetcher,
  │                   gzip-bomb caps, verified citations)
- └── evals/          Zero-leakage training, 150-prompt benchmark, 60-prompt OOD stress
-                     suite, v1+v2 Pareto plots, Mode 2 live runner, Mode 3 Android importer
+ └── evals/          Zero-leakage training (v1, v3 balanced, embedding .head CLI), 150-prompt
+                     benchmark, 60-prompt OOD stress, 15-session multi-turn benchmark, Pareto
+                     plots, Mode 2 live runner, Mode 3 Android importer
 ```
 
 ---
@@ -87,7 +95,11 @@ make eval
 # 4. Regenerate the v2 Pareto, F24/F25 savings, Conformal & 60-prompt OOD ablation report
 .venv/bin/python -m router_evals.benchmark.v2_optimizations_eval
 
-# 5. Run the full 4-tier offline opaque-box E2E suite (295 tests across F1-F22)
+# 5. Regenerate the v3 OOD Router Brain & Multi-Turn KV-Cache Session reports
+.venv/bin/python -m router_evals.benchmark.v3_ood_brain_eval
+.venv/bin/python -m router_evals.benchmark.v3_session_cache_eval
+
+# 6. Run the full 4-tier offline opaque-box E2E suite (295 tests across F1-F22)
 make e2e
 ```
 
@@ -103,7 +115,7 @@ Without `LLM_API_KEY`, `/v1/research` and `/v1/research/stream` honestly return 
 
 ### 3.3 Build & Test the Android Client (4 Modules + Real `app-debug.apk`)
 ```bash
-# Runs 144 unit/Robolectric/conformance tests across :router-core, :telemetry, :ondevice-llm, :app
+# Runs unit/Robolectric/cross-language parity tests across :router-core, :telemetry, :ondevice-llm, :app
 make android-test
 
 # Assembles android/app/build/outputs/apk/debug/app-debug.apk (zero bundled model weights)
@@ -117,9 +129,11 @@ To profile on a physical Android phone with real `.litertlm` weights and import 
 ## 4. Documentation Index
 
 - **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — Beginner-friendly plain-English glossary with 3-line numerical toy examples, 6-hop code walkthrough, and applied-AI interview talking points.
-- **[Hybrid Routing Deep-Think Guide](docs/ROUTING_DEEP_THINK.md)** — Industry teardown (Apple PCC, Google AICore/MediaPipe/EmbeddingGemma, OpenAI GPT-5 Auto, Anthropic tiering), why local LLMs shouldn't self-route alone, OOD reality check, and our 5-layer v2 design.
-- **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, additive v2 optimizations, cross-language parity, LiteRT-LM threading, and SSRF security architecture.
+- **[Hybrid Routing Deep-Think Guide](docs/ROUTING_DEEP_THINK.md)** — Industry teardown (Apple PCC, Google AICore/MediaPipe/EmbeddingGemma, OpenAI GPT-5 Auto, Anthropic tiering), why local LLMs shouldn't self-route alone, OOD reality check, and our 5-layer v2/v3 design.
+- **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, additive v2/v3 optimizations, cross-language parity, LiteRT-LM threading, and SSRF security architecture.
 - **[Platform-Agnostic `/v1` API Contract](docs/API_CONTRACT.md)** — REST & SSE wire specification for Android, iOS, or CLI clients.
 - **[Physical Android On-Device Verification Guide](docs/ON_DEVICE_VERIFICATION.md)** — `adb` install, `.litertlm` sideloading, session JSONL export, and `android_import.py`.
 - **[150-Prompt v1 Benchmark Report](evals/results/router_eval_summary.md)** — Frozen v1 comparative tables, per-bucket breakdown, threshold sweep, and guardrail audit.
 - **[v2 Optimization & Zero-Keyword OOD Stress Report](evals/results/v2_optimization_report.md)** — Expected-Utility Pareto tables, F24 3-tier cost savings, F25 early-abort latency savings, Split Conformal FNR bounds, and 7-model OOD ablation.
+- **[v3 OOD Router Brain Report](evals/results/v3_ood_brain_report.md)** — Instruction/Payload separation + norm-balanced classifier (`63.3% → 86.7%` OOD, `35%` faster) & `train_embedding_head.py`.
+- **[v3 Multi-Turn KV-Cache Session Router Report](evals/results/v3_session_cache_report.md)** — 15-session / 75-turn prompt-cache continuity, TTL bounce elimination, speculative prewarming, and `54.6%–71.0%` cached input savings.

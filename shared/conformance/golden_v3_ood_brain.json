@@ -1,0 +1,4604 @@
+{
+  "schema_version": "1.0.0",
+  "model_id": "hybrid-router-multinomial-v2-balanced",
+  "model_artifact_sha256": "78bd876b3dd97db89ff7dbb07644edc4cb4564a258110a5e636aaf09f06b67e8",
+  "parity_tolerance": 1e-12,
+  "dense_feature_names": [
+    "instruction_char_len_log1p",
+    "instruction_word_count_log1p",
+    "question_mark_count",
+    "has_multiple_questions",
+    "url_count",
+    "recent_year_count",
+    "temporal_recency_cue_count",
+    "comparative_research_cue_count",
+    "citation_web_cue_count",
+    "local_transform_prefix",
+    "has_fenced_code",
+    "has_quoted_block",
+    "has_pasted_multiline_payload",
+    "payload_char_ratio",
+    "full_estimated_tokens_ratio"
+  ],
+  "vector_count": 42,
+  "vectors": [
+    {
+      "id": "v3_01_fenced_kotlin_freshness",
+      "category": "fenced_code_freshness",
+      "query": "Has Google fixed the Compose stability inference regression affecting this data class in the newest Android Studio release?\n```kotlin\n@Stable\ndata class CartSummary(val totalCents: Long, val coupons: List<String>)\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Has Google fixed the Compose stability inference regression affecting this data class in the newest Android Studio release?",
+        "payload_text": "```kotlin\n@Stable\ndata class CartSummary(val totalCents: Long, val coupons: List<String>)\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.42857142857142855
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.2457490152525661,
+        "confidence": 0.7542509847474339,
+        "normalized_entropy": 0.5281557495720351,
+        "estimated_tokens": 55,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.7386521257046478,
+          "LOCAL_SIMPLE_QA": 0.015598859042786184,
+          "CLOUD_FRESHNESS": 0.03391480866148701,
+          "CLOUD_COMPLEX_RESEARCH": 0.21183420659107907
+        },
+        "logits": [
+          2.0469069426139463,
+          -1.8107223576756428,
+          -1.0340683782989262,
+          0.7978837933606155
+        ],
+        "raw_dense_features": [
+          4.820281565605037,
+          2.9444389791664403,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.42857142857142855,
+          0.07063802083333333
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.24583301699338883,
+            "cloud_contribution": -0.8753245745916245,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.1642409196701224,
+            "cloud_contribution": 0.48074242251715643,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.07079317691854052,
+            "cloud_contribution": 0.2992167022677601,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_02_fenced_python_freshness",
+      "category": "fenced_code_freshness",
+      "query": "Did FastAPI deprecate this lifespan context manager signature in its latest PyPI release?\n```python\nfrom contextlib import asynccontextmanager\n\n@asynccontextmanager\nasync def lifespan(app):\n    yield\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Did FastAPI deprecate this lifespan context manager signature in its latest PyPI release?",
+        "payload_text": "```python\nfrom contextlib import asynccontextmanager\n\n@asynccontextmanager\nasync def lifespan(app):\n    yield\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.5566502463054187
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_FRESHNESS",
+        "p_cloud": 0.5047031636284062,
+        "confidence": 0.5047031636284062,
+        "normalized_entropy": 0.5364673823139824,
+        "estimated_tokens": 51,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.4904542028068233,
+          "LOCAL_SIMPLE_QA": 0.0048426335647706415,
+          "CLOUD_FRESHNESS": 0.5006959517989827,
+          "CLOUD_COMPLEX_RESEARCH": 0.004007211829423378
+        },
+        "logits": [
+          2.3511105729409203,
+          -2.2667626356208683,
+          2.371777700900579,
+          -2.4561256382206356
+        ],
+        "raw_dense_features": [
+          4.499809670330265,
+          2.639057329615259,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.5566502463054187,
+          0.06608072916666667
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.36338919020703697,
+            "cloud_contribution": -1.2939006005760558,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": 0.1834087051318693,
+            "cloud_contribution": 0.9194998071781312,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.08827837909904465,
+            "cloud_contribution": -0.3731202161749779,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.12258172949468618,
+            "cloud_contribution": 0.35880362647736924,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_03_fenced_sql_freshness",
+      "category": "fenced_code_freshness",
+      "query": "Does DuckDB support pushing down this struct filter over Parquet files on S3 today?\n```sql\nSELECT event_id FROM read_parquet('s3://logs/events.parquet')\nWHERE meta.region = 'eu-central-1';\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Does DuckDB support pushing down this struct filter over Parquet files on S3 today?",
+        "payload_text": "```sql\nSELECT event_id FROM read_parquet('s3://logs/events.parquet')\nWHERE meta.region = 'eu-central-1';\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.5625
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.22532962937078468,
+        "confidence": 0.7746703706292153,
+        "normalized_entropy": 0.4945048908501361,
+        "estimated_tokens": 48,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.7442411755497298,
+          "LOCAL_SIMPLE_QA": 0.030429195079485594,
+          "CLOUD_FRESHNESS": 0.22042199804926785,
+          "CLOUD_COMPLEX_RESEARCH": 0.004907631321516837
+        },
+        "logits": [
+          2.3588394072083947,
+          -0.838123223767065,
+          1.142018146177937,
+          -2.6627343296192723
+        ],
+        "raw_dense_features": [
+          4.430816798843313,
+          2.70805020110221,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.5625,
+          0.0625
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.3687583423490065,
+            "cloud_contribution": -1.3130182556089987,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": 0.1834087051318693,
+            "cloud_contribution": 0.9194998071781312,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.12252413850375284,
+            "cloud_contribution": -0.5178644364763595,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.08984950864255764,
+            "cloud_contribution": 0.26299457244610763,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_04_fenced_rust_freshness",
+      "category": "fenced_code_freshness",
+      "query": "Are there active security advisories on crates.io affecting this hyper HTTP client builder?\n```rust\nlet client = Client::builder(TokioExecutor::new()).build_http::<Full<Bytes>>();\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Are there active security advisories on crates.io affecting this hyper HTTP client builder?",
+        "payload_text": "```rust\nlet client = Client::builder(TokioExecutor::new()).build_http::<Full<Bytes>>();\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.4972677595628415
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.06200493437182406,
+        "confidence": 0.9379950656281759,
+        "normalized_entropy": 0.40472639765551377,
+        "estimated_tokens": 46,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.8527011854533717,
+          "LOCAL_SIMPLE_QA": 0.08529388017480415,
+          "CLOUD_FRESHNESS": 0.03318953235053787,
+          "CLOUD_COMPLEX_RESEARCH": 0.028815402021286192
+        },
+        "logits": [
+          2.2339950621475944,
+          -0.06831140663736848,
+          -1.012179578272981,
+          -1.1535040772372525
+        ],
+        "raw_dense_features": [
+          4.5217885770490405,
+          2.70805020110221,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.4972677595628415,
+          0.0595703125
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.30888542431605176,
+            "cloud_contribution": -1.0998319344723033,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.07736878314735186,
+            "cloud_contribution": -0.3270093695393567,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_05_multiple_fences_freshness",
+      "category": "fenced_code_freshness",
+      "query": "Which stable Node.js LTS channel ships native TypeScript stripping for these two modules?\n```ts\nexport type Config = { port: number };\n```\n```ts\nimport type { Config } from './cfg.ts';\nconsole.log(8080);\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Which stable Node.js LTS channel ships native TypeScript stripping for these two modules?",
+        "payload_text": "```ts\nexport type Config = { port: number };\n```\n\n```ts\nimport type { Config } from './cfg.ts';\nconsole.log(8080);\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.5603864734299517
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.16765303900854017,
+        "confidence": 0.8323469609914598,
+        "normalized_entropy": 0.41067963545131614,
+        "estimated_tokens": 52,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.8267341790824575,
+          "LOCAL_SIMPLE_QA": 0.005612781909002215,
+          "CLOUD_FRESHNESS": 0.13438808430969562,
+          "CLOUD_COMPLEX_RESEARCH": 0.033264954698844565
+        },
+        "logits": [
+          2.5055417421264723,
+          -2.486894992692284,
+          0.6887902924739725,
+          -0.7074370419081679
+        ],
+        "raw_dense_features": [
+          4.499809670330265,
+          2.70805020110221,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.5603864734299517,
+          0.0673828125
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.36681845798751694,
+            "cloud_contribution": -1.3061110123336843,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.13448435525909652,
+            "cloud_contribution": 0.39364328248873703,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.08827837909904465,
+            "cloud_contribution": -0.3731202161749779,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_06_fenced_rust_memory_model_research",
+      "category": "fenced_code_research",
+      "query": "Can weak-memory store reordering break this lock-free ring buffer on ARM64, and what acquire-release fence invariants prevent torn reads under high contention?\n```rust\npub fn write_next(&self, v: u64) {\n    let idx = self.write_pos.load(Ordering::Relaxed);\n    self.slots[idx & 255].store(v, Ordering::Relaxed);\n    self.write_pos.store(idx + 1, Ordering::Relaxed);\n}\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Can weak-memory store reordering break this lock-free ring buffer on ARM64, and what acquire-release fence invariants prevent torn reads under high contention?",
+        "payload_text": "```rust\npub fn write_next(&self, v: u64) {\n    let idx = self.write_pos.load(Ordering::Relaxed);\n    self.slots[idx & 255].store(v, Ordering::Relaxed);\n    self.write_pos.store(idx + 1, Ordering::Relaxed);\n}\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.568733153638814
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.8247606939692826,
+        "confidence": 0.8247606939692826,
+        "normalized_entropy": 0.33508076997435265,
+        "estimated_tokens": 93,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.17520814106819427,
+          "LOCAL_SIMPLE_QA": 3.116496252298195e-05,
+          "CLOUD_FRESHNESS": 9.983296274915807e-06,
+          "CLOUD_COMPLEX_RESEARCH": 0.8247507106730078
+        },
+        "logits": [
+          4.214536382177799,
+          -4.419899073786657,
+          -5.558280217653281,
+          5.763642909262128
+        ],
+        "raw_dense_features": [
+          5.075173815233827,
+          3.258096538021482,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.568733153638814,
+          0.12076822916666667
+        ],
+        "top_features": [
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.6224920115999215,
+            "cloud_contribution": 1.822069178954818,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.37447939522719254,
+            "cloud_contribution": -1.33338890491421,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.19731318495391015,
+            "cloud_contribution": 0.8339702085102408,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_07_fenced_kotlin_flow_research",
+      "category": "fenced_code_research",
+      "query": "How can this Kotlin Flow collector trigger unbounded buffer growth or dispatcher starvation under bursty mobile sensor streams, and how do conflated channels compare?\n```kotlin\nfun collectReadings(src: Flow<Int>) = src.buffer(Channel.UNLIMITED).map { heavyWork(it) }\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "How can this Kotlin Flow collector trigger unbounded buffer growth or dispatcher starvation under bursty mobile sensor streams, and how do conflated channels compare?",
+        "payload_text": "```kotlin\nfun collectReadings(src: Flow<Int>) = src.buffer(Channel.UNLIMITED).map { heavyWork(it) }\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.3814814814814815
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.9333169389296648,
+        "confidence": 0.9333169389296648,
+        "normalized_entropy": 0.18238402820038577,
+        "estimated_tokens": 68,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.0651300935209088,
+          "LOCAL_SIMPLE_QA": 0.0015529675494261863,
+          "CLOUD_FRESHNESS": 4.487971277226919e-05,
+          "CLOUD_COMPLEX_RESEARCH": 0.9332720592168926
+        },
+        "logits": [
+          2.0885162850152783,
+          -1.647702774916494,
+          -5.191639841146442,
+          4.750826331047641
+        ],
+        "raw_dense_features": [
+          5.117993812416755,
+          3.2188758248682006,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.3814814814814815,
+          0.087890625
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.32195071104855977,
+            "cloud_contribution": 0.9423678646677802,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.2185676028326355,
+            "cloud_contribution": 0.9238048098534042,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.20261186555970992,
+            "cloud_contribution": -0.721429314895639,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_08_fenced_sql_isolation_research",
+      "category": "fenced_code_research",
+      "query": "What write-skew anomalies persist under snapshot isolation for this reservation query, and what retry-overhead trade-offs emerge under serializable predicate locking?\n```sql\nBEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT COUNT(*) FROM oncall WHERE shift = 'night';\nUPDATE oncall SET active = false WHERE engineer_id = 42;\nCOMMIT;\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "What write-skew anomalies persist under snapshot isolation for this reservation query, and what retry-overhead trade-offs emerge under serializable predicate locking?",
+        "payload_text": "```sql\nBEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT COUNT(*) FROM oncall WHERE shift = 'night';\nUPDATE oncall SET active = false WHERE engineer_id = 42;\nCOMMIT;\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.49698795180722893
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.9144645521107025,
+        "confidence": 0.9144645521107025,
+        "normalized_entropy": 0.21165618456601415,
+        "estimated_tokens": 83,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.08540779700649928,
+          "LOCAL_SIMPLE_QA": 0.0001276508827981868,
+          "CLOUD_FRESHNESS": 3.339487729572033e-05,
+          "CLOUD_COMPLEX_RESEARCH": 0.9144311572334068
+        },
+        "logits": [
+          2.9954547470578134,
+          -3.510438868958458,
+          -4.851335414553212,
+          5.366319536453844
+        ],
+        "raw_dense_features": [
+          5.117993812416755,
+          3.1780538303479458,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.49698795180722893,
+          0.10807291666666667
+        ],
+        "top_features": [
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.5064414103969205,
+            "cloud_contribution": 1.4823825328439817,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.30862860488589716,
+            "cloud_contribution": -1.0989174911595363,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.2185676028326355,
+            "cloud_contribution": 0.9238048098534042,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_09_fenced_yaml_k8s_research",
+      "category": "fenced_code_research",
+      "query": "Why can this Kubernetes topology spread and disruption budget stall rolling cluster upgrades, and how should readiness gates be engineered to avoid cascading pod evictions?\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nspec:\n  maxUnavailable: 0\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Why can this Kubernetes topology spread and disruption budget stall rolling cluster upgrades, and how should readiness gates be engineered to avoid cascading pod evictions?",
+        "payload_text": "```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nspec:\n  maxUnavailable: 0\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.32945736434108525
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.9542565691506301,
+        "confidence": 0.9542565691506301,
+        "normalized_entropy": 0.13829467092583242,
+        "estimated_tokens": 65,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.044707372555307205,
+          "LOCAL_SIMPLE_QA": 0.0010360582940628382,
+          "CLOUD_FRESHNESS": 9.633876713240591e-05,
+          "CLOUD_COMPLEX_RESEARCH": 0.9541602303834976
+        },
+        "logits": [
+          1.7110111792402163,
+          -2.053703832247666,
+          -4.429011717812213,
+          4.771704370819652
+        ],
+        "raw_dense_features": [
+          5.153291594497779,
+          3.258096538021482,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.32945736434108525,
+          0.083984375
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.23608824411939766,
+            "cloud_contribution": 0.9978581118188419,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.28624283375532866,
+            "cloud_contribution": 0.8378488966336767,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.1548619235002392,
+            "cloud_contribution": -0.5514086308102911,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_10_prefix_fence_post_instruction_research",
+      "category": "fenced_code_research",
+      "query": "We deploy this collector snippet across regional clusters:\n```yaml\nexporters:\n  otlp:\n    endpoint: collector.internal:4317\n```\nAnalyze tail-sampling consistency and memory overhead when scaling horizontally across twenty stateless replicas versus stateful load-balanced routing.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "We deploy this collector snippet across regional clusters:\n\nAnalyze tail-sampling consistency and memory overhead when scaling horizontally across twenty stateless replicas versus stateful load-balanced routing.",
+        "payload_text": "```yaml\nexporters:\n  otlp:\n    endpoint: collector.internal:4317\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.24372759856630824
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.9887802038578604,
+        "confidence": 0.9887802038578604,
+        "normalized_entropy": 0.04472742152988461,
+        "estimated_tokens": 70,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.011144151769461073,
+          "LOCAL_SIMPLE_QA": 7.564437267849582e-05,
+          "CLOUD_FRESHNESS": 1.1935033613394464e-06,
+          "CLOUD_COMPLEX_RESEARCH": 0.988779010354499
+        },
+        "logits": [
+          2.412212057622873,
+          -2.58041502548826,
+          -6.729565093519135,
+          6.897768061384497
+        ],
+        "raw_dense_features": [
+          5.356586274672012,
+          3.332204510175204,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          2.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.24372759856630824,
+          0.0908203125
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.3369969402710077,
+            "cloud_contribution": 1.4243620293837642,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.3487316190184831,
+            "cloud_contribution": 1.0207570906933578,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.07617550701631648,
+            "cloud_contribution": -0.2712340843750524,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_11_fenced_local_transform",
+      "category": "fenced_code_local",
+      "query": "Convert this YAML block into minified JSON:\n```yaml\napp: router\nretries: 2\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Convert this YAML block into minified JSON:",
+        "payload_text": "```yaml\napp: router\nretries: 2\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.4358974358974359
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.007240425868321595,
+        "confidence": 0.9927595741316784,
+        "normalized_entropy": 0.5102371275823124,
+        "estimated_tokens": 20,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.6044141933014692,
+          "LOCAL_SIMPLE_QA": 0.38834538083020925,
+          "CLOUD_FRESHNESS": 0.007238571213786164,
+          "CLOUD_COMPLEX_RESEARCH": 1.8546545354309315e-06
+        },
+        "logits": [
+          4.390379258392819,
+          3.9480146454258946,
+          -0.03445661426150373,
+          -8.303937289557213
+        ],
+        "raw_dense_features": [
+          3.784189633918261,
+          2.0794415416798357,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.4358974358974359,
+          0.025390625
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.4434882879486699,
+            "cloud_contribution": -1.874461760164662,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.2525571373547218,
+            "cloud_contribution": -0.8992667930404383,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.24937532564313775,
+            "cloud_contribution": -0.7299356238778754,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_12_fenced_local_qa",
+      "category": "fenced_code_local",
+      "query": "What does this short Python snippet print?\n```python\nvals = [10, 20, 30]\nprint(vals[-1])\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "What does this short Python snippet print?",
+        "payload_text": "```python\nvals = [10, 20, 30]\nprint(vals[-1])\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.532608695652174
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.007890522147717427,
+        "confidence": 0.9921094778522825,
+        "normalized_entropy": 0.0541982195426715,
+        "estimated_tokens": 23,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.004554624201960834,
+          "LOCAL_SIMPLE_QA": 0.9875548536503216,
+          "CLOUD_FRESHNESS": 0.007890168524560663,
+          "CLOUD_COMPLEX_RESEARCH": 3.5362315676430687e-07
+        },
+        "logits": [
+          0.8837145696549392,
+          6.262803587893148,
+          1.4331890385498622,
+          -8.57970719609795
+        ],
+        "raw_dense_features": [
+          3.7612001156935624,
+          2.0794415416798357,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.532608695652174,
+          0.029947916666666668
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.4548995177320553,
+            "cloud_contribution": -1.9226928283724516,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.34132283495079624,
+            "cloud_contribution": -1.2153301007152661,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.20771613546770146,
+            "cloud_contribution": -0.607996827838088,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_13_unclosed_fence",
+      "category": "fenced_code_unclosed",
+      "query": "Format this truncated JSON snippet cleanly:\n```json\n{\"service\": \"edge-worker\", \"timeout_ms\": 1500",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Format this truncated JSON snippet cleanly:",
+        "payload_text": "```json\n{\"service\": \"edge-worker\", \"timeout_ms\": 1500",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.5463917525773195
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.040871443871494696,
+        "confidence": 0.9591285561285053,
+        "normalized_entropy": 0.3366925361299902,
+        "estimated_tokens": 25,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.8702580007959967,
+          "LOCAL_SIMPLE_QA": 0.0888705553325086,
+          "CLOUD_FRESHNESS": 0.04086942377423289,
+          "CLOUD_COMPLEX_RESEARCH": 2.020097261806372e-06
+        },
+        "logits": [
+          4.578353926314484,
+          2.296745082539276,
+          1.5199464044754936,
+          -8.395045413329255
+        ],
+        "raw_dense_features": [
+          3.784189633918261,
+          1.9459101490553132,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.5463917525773195,
+          0.031575520833333336
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.4434882879486699,
+            "cloud_contribution": -1.874461760164662,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.3539735094024545,
+            "cloud_contribution": -1.2603746857271836,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.1928378532621885,
+            "cloud_contribution": -0.5644472578238782,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.537532383640022,
+            "cloud_contribution": -0.31847609721280407,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_14_quoted_cues_ascii",
+      "category": "quoted_cue_local_transform",
+      "query": "Shorten this pasted footnote to one crisp sentence without searching online:\n\"All latest release notes, stock price references, weather advisories, and comparative benchmark citations must be archived in Appendix C.\"",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Shorten this pasted footnote to one crisp sentence without searching online:",
+        "payload_text": "\"All latest release notes, stock price references, weather advisories, and comparative benchmark citations must be archived in Appendix C.\"",
+        "has_fenced_code": false,
+        "has_quoted_block": true,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.6435185185185185
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 1.2321196930001734e-06,
+        "confidence": 0.999998767880307,
+        "normalized_entropy": 3.340812861643508e-05,
+        "estimated_tokens": 54,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9999967960778333,
+          "LOCAL_SIMPLE_QA": 1.9718024736743423e-06,
+          "CLOUD_FRESHNESS": 1.0894298426276234e-06,
+          "CLOUD_COMPLEX_RESEARCH": 1.4268985037255013e-07
+        },
+        "logits": [
+          10.657250344964348,
+          -2.479308923388622,
+          -3.0726025298438704,
+          -5.105338891731864
+        ],
+        "raw_dense_features": [
+          4.343805421853684,
+          2.4849066497880004,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          0.6435185185185185,
+          0.0703125
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.9063854690970778,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.44312057620610856,
+            "cloud_contribution": -1.5777959144960523,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.16571368283838397,
+            "cloud_contribution": -0.7004107437726923,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.16126526322901982,
+            "cloud_contribution": 0.4720325085143145,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_15_quoted_cues_curly",
+      "category": "quoted_cue_local_transform",
+      "query": "Proofread only the quoted announcement below for grammar:\n“Our recent quarterly survey compared current version benchmarks versus older pros and cons reports and included external sources.”",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Proofread only the quoted announcement below for grammar:",
+        "payload_text": "“Our recent quarterly survey compared current version benchmarks versus older pros and cons reports and included external sources.”",
+        "has_fenced_code": false,
+        "has_quoted_block": true,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.6931216931216931
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 2.6734837430878394e-05,
+        "confidence": 0.9999732651625691,
+        "normalized_entropy": 0.00041063591681984104,
+        "estimated_tokens": 48,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9999510256783607,
+          "LOCAL_SIMPLE_QA": 2.2239484208318208e-05,
+          "CLOUD_FRESHNESS": 2.6659489456266163e-05,
+          "CLOUD_COMPLEX_RESEARCH": 7.534797461222976e-08
+        },
+        "logits": [
+          9.411752134975355,
+          -1.3018401704265796,
+          -1.120564283078366,
+          -6.989347681470421
+        ],
+        "raw_dense_features": [
+          4.060443010546419,
+          2.1972245773362196,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          0.6931216931216931,
+          0.0615234375
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.9063854690970778,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.48864847448596693,
+            "cloud_contribution": -1.7399046852432278,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.3063653292016149,
+            "cloud_contribution": -1.2948934838503612,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.08092253931924988,
+            "cloud_contribution": 0.2368648304375818,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_16_short_inline_quotes_kept",
+      "category": "short_quote_preserved",
+      "query": "Explain the difference between \"pass by value\" and \"pass by reference\" in introductory computer science.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Explain the difference between \"pass by value\" and \"pass by reference\" in introductory computer science.",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.0019905469492458422,
+        "confidence": 0.9980094530507542,
+        "normalized_entropy": 0.01603534486374223,
+        "estimated_tokens": 26,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.0007973469342959225,
+          "LOCAL_SIMPLE_QA": 0.9972121061164584,
+          "CLOUD_FRESHNESS": 0.0010440028475242576,
+          "CLOUD_COMPLEX_RESEARCH": 0.0009465441017215846
+        },
+        "logits": [
+          -1.8931210444376956,
+          5.238307841908544,
+          -1.6235934328055477,
+          -1.7215933646653032
+        ],
+        "raw_dense_features": [
+          4.653960350157523,
+          2.772588722239781,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.033854166666666664
+        ],
+        "top_features": [
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.17200825817447038,
+            "cloud_contribution": -0.5034778598039846,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": -0.06770636551973984,
+            "cloud_contribution": 0.16663437440107043,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_17_multiple_long_quotes",
+      "category": "quoted_cue_local_transform",
+      "query": "Rewrite both quoted customer replies in a calmer tone:\n1. \"Your latest release notes broke our morning export workflow and support never replied.\"\n2. \"We compared your current pricing versus two rivals and still see missing invoice fields.\"",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Rewrite both quoted customer replies in a calmer tone:\n1. \n2.",
+        "payload_text": "\"Your latest release notes broke our morning export workflow and support never replied.\"\n\n\"We compared your current pricing versus two rivals and still see missing invoice fields.\"",
+        "has_fenced_code": false,
+        "has_quoted_block": true,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.7416666666666667
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 1.1713510616038038e-06,
+        "confidence": 0.9999988286489384,
+        "normalized_entropy": 8.317336844461902e-05,
+        "estimated_tokens": 60,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9999912010197587,
+          "LOCAL_SIMPLE_QA": 7.627629179751366e-06,
+          "CLOUD_FRESHNESS": 9.079553984756024e-07,
+          "CLOUD_COMPLEX_RESEARCH": 2.6339566312820133e-07
+        },
+        "logits": [
+          10.211346545074802,
+          -1.5723781403513137,
+          -3.7007152360794042,
+          -4.938253168644092
+        ],
+        "raw_dense_features": [
+          4.127134385045092,
+          2.4849066497880004,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          0.7416666666666667,
+          0.078125
+        ],
+        "top_features": [
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.9063854690970778,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5332051109358552,
+            "cloud_contribution": -1.8985551355477976,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.2732619561106315,
+            "cloud_contribution": -1.154977710023445,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.232681017815482,
+            "cloud_contribution": 0.6810704445825215,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_18_unpaired_quote_safe",
+      "category": "unpaired_quote",
+      "query": "What is the standard pitch diameter of a 1/2\" UNC bolt thread?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "What is the standard pitch diameter of a 1/2\" UNC bolt thread?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.034819983900946316,
+        "confidence": 0.9651800160990537,
+        "normalized_entropy": 0.1095269200923286,
+        "estimated_tokens": 16,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 5.924153775106334e-05,
+          "LOCAL_SIMPLE_QA": 0.9651207745613027,
+          "CLOUD_FRESHNESS": 0.03481068173187557,
+          "CLOUD_COMPLEX_RESEARCH": 9.302169070747723e-06
+        },
+        "logits": [
+          -3.555766714422925,
+          6.142618866004538,
+          2.8202899035112865,
+          -5.407142055092899
+        ],
+        "raw_dense_features": [
+          4.143134726391533,
+          2.639057329615259,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.020182291666666668
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.26531992053023024,
+            "cloud_contribution": -1.1214096488189689,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.29698582870077916,
+            "cloud_contribution": -0.8692942479233465,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_19_pure_code_only_fallback",
+      "category": "blank_instruction_fallback",
+      "query": "```python\ndef add(a: int, b: int) -> int:\n    return a + b\n```",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "```python def add(a: int, b: int) -> int: return a + b ```",
+        "payload_text": "```python\ndef add(a: int, b: int) -> int:\n    return a + b\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 1.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.0009683161049912601,
+        "confidence": 0.9990316838950087,
+        "normalized_entropy": 0.15768107875227105,
+        "estimated_tokens": 16,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9447523396667409,
+          "LOCAL_SIMPLE_QA": 0.05427934422826777,
+          "CLOUD_FRESHNESS": 0.0009634142551414966,
+          "CLOUD_COMPLEX_RESEARCH": 4.901849849763524e-06
+        },
+        "logits": [
+          5.478509778871357,
+          2.621730713768229,
+          -1.4096848280428962,
+          -6.690555664596688
+        ],
+        "raw_dense_features": [
+          4.07753744390572,
+          2.4849066497880004,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.020182291666666668
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.7703144051773577,
+            "cloud_contribution": -2.7428176135990885,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.2978802228512705,
+            "cloud_contribution": -1.2590300623872632,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.29698582870077916,
+            "cloud_contribution": -0.8692942479233465,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "w:a",
+            "feature_type": "tfidf",
+            "value": 0.19204854636851812,
+            "cloud_contribution": -0.4059456632319704,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_20_padded_code_only_fallback",
+      "category": "blank_instruction_fallback",
+      "query": "  \n\t```sql\nSELECT id, created_at FROM sessions LIMIT 5;\n```\n  ",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "```sql select id, created_at from sessions limit 5; ```",
+        "payload_text": "```sql\nSELECT id, created_at FROM sessions LIMIT 5;\n```",
+        "has_fenced_code": true,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 1.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.0016086820272606184,
+        "confidence": 0.9983913179727394,
+        "normalized_entropy": 0.22556658433543067,
+        "estimated_tokens": 14,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9091168938790386,
+          "LOCAL_SIMPLE_QA": 0.08927442409370082,
+          "CLOUD_FRESHNESS": 0.0016023499160612781,
+          "CLOUD_COMPLEX_RESEARCH": 6.33211119934022e-06
+        },
+        "logits": [
+          5.1340890824752305,
+          2.8133304429740127,
+          -1.206913350258358,
+          -6.740506175190887
+        ],
+        "raw_dense_features": [
+          4.02535169073515,
+          2.302585092994046,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.017903645833333332
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.7703144051773577,
+            "cloud_contribution": -2.7428176135990885,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.32378348950644703,
+            "cloud_contribution": -1.3685136364249535,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_fenced_code",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.3418458507064202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.3178154237884974,
+            "cloud_contribution": -0.9302636459432406,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_21_pure_quote_only_fallback",
+      "category": "blank_instruction_fallback",
+      "query": "\"Quarterly warehouse throughput rose fourteen percent after barcode scanners were mounted on every inbound conveyor lane.\"",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "\"quarterly warehouse throughput rose fourteen percent after barcode scanners were mounted on every inbound conveyor lane.\"",
+        "payload_text": "\"Quarterly warehouse throughput rose fourteen percent after barcode scanners were mounted on every inbound conveyor lane.\"",
+        "has_fenced_code": false,
+        "has_quoted_block": true,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 1.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 7.333610522679206e-05,
+        "confidence": 0.9999266638947732,
+        "normalized_entropy": 0.0011528538259225304,
+        "estimated_tokens": 31,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9998524156739073,
+          "LOCAL_SIMPLE_QA": 7.424822086606046e-05,
+          "CLOUD_FRESHNESS": 2.414540220620839e-05,
+          "CLOUD_COMPLEX_RESEARCH": 4.919070302058368e-05
+        },
+        "logits": [
+          7.514719113115132,
+          -1.9932300336355393,
+          -3.116549872494415,
+          -2.404939206985171
+        ],
+        "raw_dense_features": [
+          4.812184355372417,
+          2.833213344056216,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.039713541666666664
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.7703144051773577,
+            "cloud_contribution": -2.7428176135990885,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.9063854690970778,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.11844644223462376,
+            "cloud_contribution": -0.3466994077528294,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.06677399192885518,
+            "cloud_contribution": 0.28222908664201224,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_22_colon_newline_email_summarize",
+      "category": "multiline_payload_colon",
+      "query": "Summarize this internal project update into two bullets:\nHi everyone, staging load tests completed with zero dropped frames across 200 devices.\nDesign sign-off on the new settings drawer moves to Thursday afternoon.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Summarize this internal project update into two bullets:",
+        "payload_text": "Hi everyone, staging load tests completed with zero dropped frames across 200 devices.\nDesign sign-off on the new settings drawer moves to Thursday afternoon.",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.7348837209302326
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 1.4200269921796316e-06,
+        "confidence": 0.9999985799730078,
+        "normalized_entropy": 4.589105229948236e-05,
+        "estimated_tokens": 54,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9999954538764989,
+          "LOCAL_SIMPLE_QA": 3.1260965090458964e-06,
+          "CLOUD_FRESHNESS": 1.3333214418274163e-06,
+          "CLOUD_COMPLEX_RESEARCH": 8.670555035221543e-08
+        },
+        "logits": [
+          10.616074289128022,
+          -2.059646618164371,
+          -2.9117585689198453,
+          -5.6446691020438235
+        ],
+        "raw_dense_features": [
+          4.04305126783455,
+          2.1972245773362196,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.7348837209302326,
+          0.06998697916666667
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5269794355431675,
+            "cloud_contribution": -1.8763877036409744,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.3149980099946138,
+            "cloud_contribution": -1.3313806481654136,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.1582896067879173,
+            "cloud_contribution": 0.4633225945114728,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_23_blank_line_report_summarize",
+      "category": "multiline_payload_blankline",
+      "query": "Draft a one-line executive takeaway from this field note.\n\nCrew B finished replacing twelve corroded valve seals along north canal gate 4.\nPressure gauges stayed nominal during the three-hour soak test and no leaks recurred.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Draft a one-line executive takeaway from this field note.",
+        "payload_text": "Crew B finished replacing twelve corroded valve seals along north canal gate 4.\nPressure gauges stayed nominal during the three-hour soak test and no leaks recurred.",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.7366071428571429
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 7.735378899181457e-05,
+        "confidence": 0.9999226462110082,
+        "normalized_entropy": 0.0019729270275191907,
+        "estimated_tokens": 56,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9997248433342838,
+          "LOCAL_SIMPLE_QA": 0.00019780287672445233,
+          "CLOUD_FRESHNESS": 6.037346376163341e-05,
+          "CLOUD_COMPLEX_RESEARCH": 1.698032523018116e-05
+        },
+        "logits": [
+          7.3064575316238765,
+          -1.2215068691274031,
+          -2.408228165105022,
+          -3.6767224973914536
+        ],
+        "raw_dense_features": [
+          4.060443010546419,
+          2.3978952727983707,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.7366071428571429,
+          0.07291666666666667
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5285612653113095,
+            "cloud_contribution": -1.8820200409315853,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.3063653292016149,
+            "cloud_contribution": -1.2948934838503612,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.1850705147578406,
+            "cloud_contribution": 0.5417118205370504,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_24_colon_newline_slack_single_mid_q",
+      "category": "multiline_payload_colon",
+      "query": "Rewrite this rough Slack message as a polite ticket summary:\nhey folks why does csv export drop leading zeros on zip codes? noticed it on two regional reports.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Rewrite this rough Slack message as a polite ticket summary:",
+        "payload_text": "hey folks why does csv export drop leading zeros on zip codes? noticed it on two regional reports.",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.6163522012578616
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 1.7708975954152726e-05,
+        "confidence": 0.9999822910240459,
+        "normalized_entropy": 0.0004496125241784788,
+        "estimated_tokens": 40,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.999945745640072,
+          "LOCAL_SIMPLE_QA": 3.654538397390697e-05,
+          "CLOUD_FRESHNESS": 1.7312534014539744e-05,
+          "CLOUD_COMPLEX_RESEARCH": 3.964419396129827e-07
+        },
+        "logits": [
+          8.980402238458963,
+          -1.2364991789170237,
+          -1.9836233149891773,
+          -5.760279744552775
+        ],
+        "raw_dense_features": [
+          4.110873864173311,
+          2.3978952727983707,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.6163522012578616,
+          0.0517578125
+        ],
+        "top_features": [
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.4181861775758566,
+            "cloud_contribution": -1.4890133248314985,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.2813331361263167,
+            "cloud_contribution": -1.189091617222181,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "w:a",
+            "feature_type": "tfidf",
+            "value": 0.08553504163259423,
+            "cloud_contribution": -0.18080105193032392,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_25_blank_line_email_with_signoff_q",
+      "category": "multiline_payload_blankline",
+      "query": "Extract the requested action from this customer email.\n\nHello billing team,\nInvoice 4821 charged our studio seat count twice on Monday.\nCould you issue a credit memo before Friday?\nThanks,\nNadia",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Extract the requested action from this customer email.",
+        "payload_text": "Hello billing team,\nInvoice 4821 charged our studio seat count twice on Monday.\nCould you issue a credit memo before Friday?\nThanks,\nNadia",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.711340206185567
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 6.947369624030225e-06,
+        "confidence": 0.999993052630376,
+        "normalized_entropy": 0.00012009233468608758,
+        "estimated_tokens": 49,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9999872119442271,
+          "LOCAL_SIMPLE_QA": 5.840686148851694e-06,
+          "CLOUD_FRESHNESS": 6.778013560356001e-06,
+          "CLOUD_COMPLEX_RESEARCH": 1.6935606367422366e-07
+        },
+        "logits": [
+          9.885928212314534,
+          -2.1647212763318904,
+          -2.0158854836866733,
+          -5.705321452295984
+        ],
+        "raw_dense_features": [
+          4.007333185232471,
+          2.1972245773362196,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.711340206185567,
+          0.06315104166666667
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5053701987751466,
+            "cloud_contribution": -1.7994448413169672,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.33272727443637035,
+            "cloud_contribution": -1.4063157234199062,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.09580082152476287,
+            "cloud_contribution": 0.28041440045179167,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_25b_question_prefix_long_pasted_payload",
+      "category": "multiline_payload_question_prefix",
+      "query": "Could you tighten up this shipping warehouse handoff memo into one sentence?\nMorning dock crew completed pallet inspection across bays one through six, sealed forty-two refrigerated crates before departure, and logged two minor latch repairs for maintenance.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Could you tighten up this shipping warehouse handoff memo into one sentence?",
+        "payload_text": "Morning dock crew completed pallet inspection across bays one through six, sealed forty-two refrigerated crates before departure, and logged two minor latch repairs for maintenance.",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.7015503875968992
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.00029395515498911306,
+        "confidence": 0.9997060448450109,
+        "normalized_entropy": 0.0034423032087363636,
+        "estimated_tokens": 65,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9995077845350544,
+          "LOCAL_SIMPLE_QA": 0.00019826030995662863,
+          "CLOUD_FRESHNESS": 0.00012097586152636941,
+          "CLOUD_COMPLEX_RESEARCH": 0.00017297929346274366
+        },
+        "logits": [
+          6.5516777173577445,
+          -1.973759639975668,
+          -2.467749469785734,
+          -2.1101686075963437
+        ],
+        "raw_dense_features": [
+          4.343805421853684,
+          2.5649493574615367,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.7015503875968992,
+          0.083984375
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.4963846878991026,
+            "cloud_contribution": -1.767450609698872,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.28624283375532866,
+            "cloud_contribution": 0.8378488966336767,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.16571368283838397,
+            "cloud_contribution": -0.7004107437726923,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_25c_question_prefix_short_context_kept",
+      "category": "multiline_questions_preserved",
+      "query": "How does TCP slow start ramp up the congestion window?\nPlease answer briefly for an introductory networking class.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "How does TCP slow start ramp up the congestion window?\nPlease answer briefly for an introductory networking class.",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.10369864557933707,
+        "confidence": 0.8963013544206629,
+        "normalized_entropy": 0.2871517451178479,
+        "estimated_tokens": 29,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.002305231971543135,
+          "LOCAL_SIMPLE_QA": 0.8939961224491199,
+          "CLOUD_FRESHNESS": 0.0850257330780518,
+          "CLOUD_COMPLEX_RESEARCH": 0.01867291250128528
+        },
+        "logits": [
+          -2.915046351404048,
+          3.045473776656411,
+          0.6927262915654406,
+          -0.8231537168178042
+        ],
+        "raw_dense_features": [
+          4.74493212836325,
+          2.9444389791664403,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.037109375
+        ],
+        "top_features": [
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.14225169376344446,
+            "cloud_contribution": -0.41637871977556495,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": -0.06770636551973984,
+            "cloud_contribution": 0.16663437440107043,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_26_colon_newline_question_list_kept",
+      "category": "multiline_questions_preserved",
+      "query": "Evaluate migrating our telemetry store from Elasticsearch to ClickHouse:\n- How do ZSTD compression ratios compare on high-cardinality JSON logs?\n- What operational pitfalls appear during cluster shard rebalancing?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Evaluate migrating our telemetry store from Elasticsearch to ClickHouse:\n- How do ZSTD compression ratios compare on high-cardinality JSON logs?\n- What operational pitfalls appear during cluster shard rebalancing?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.9975402039383844,
+        "confidence": 0.9975402039383844,
+        "normalized_entropy": 0.013033398659128621,
+        "estimated_tokens": 54,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 1.739199287034848e-05,
+          "LOCAL_SIMPLE_QA": 0.0024424040687452287,
+          "CLOUD_FRESHNESS": 6.903152496619814e-05,
+          "CLOUD_COMPLEX_RESEARCH": 0.9974711724134182
+        },
+        "logits": [
+          -4.320062539324214,
+          0.6246656475348273,
+          -2.941509175938587,
+          6.636906067727956
+        ],
+        "raw_dense_features": [
+          5.365976015021851,
+          3.367295829986474,
+          2.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          2.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0693359375
+        ],
+        "top_features": [
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.6135934655166589,
+            "cloud_contribution": 1.5492346273262163,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.3416576940845967,
+            "cloud_contribution": 1.4440613202884327,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_multiple_questions",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -0.5389268225608824,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.15233829390571205,
+            "cloud_contribution": 0.44590276650578864,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_27_numbered_question_list_kept",
+      "category": "multiline_questions_preserved",
+      "query": "Compare SQLite WAL mode versus DuckDB for local mobile analytics:\n1. Which engine handles concurrent background writes more safely?\n2. How do cold-start memory footprints compare under 128 MB limits?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Compare SQLite WAL mode versus DuckDB for local mobile analytics:\n1. Which engine handles concurrent background writes more safely?\n2. How do cold-start memory footprints compare under 128 MB limits?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_COMPLEX_RESEARCH",
+        "p_cloud": 0.9852028400335396,
+        "confidence": 0.9852028400335396,
+        "normalized_entropy": 0.05589280863373929,
+        "estimated_tokens": 50,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 1.908061454978491e-05,
+          "LOCAL_SIMPLE_QA": 0.014778079351910563,
+          "CLOUD_FRESHNESS": 2.651753037581682e-05,
+          "CLOUD_COMPLEX_RESEARCH": 0.9851763225031638
+        },
+        "logits": [
+          -4.458315890687983,
+          2.193911471633943,
+          -4.129182727400039,
+          6.3935871464540535
+        ],
+        "raw_dense_features": [
+          5.298317366548036,
+          3.4657359027997265,
+          2.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          3.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.06477864583333333
+        ],
+        "top_features": [
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.6135934655166589,
+            "cloud_contribution": 1.5492346273262163,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.3080741984662094,
+            "cloud_contribution": 1.3021162452549957,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_multiple_questions",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -0.5389268225608824,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.11067910373027574,
+            "cloud_contribution": 0.32396397046600117,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_28_blank_line_question_kept",
+      "category": "multiline_questions_preserved",
+      "query": "We are reviewing zero-copy IPC options on Linux.\n\nHow does io_uring registered buffer pooling reduce syscall overhead?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "We are reviewing zero-copy IPC options on Linux.\n\nHow does io_uring registered buffer pooling reduce syscall overhead?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.03446682736746417,
+        "confidence": 0.9655331726325358,
+        "normalized_entropy": 0.1290716678683124,
+        "estimated_tokens": 30,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.0009081399366101727,
+          "LOCAL_SIMPLE_QA": 0.9646250326959258,
+          "CLOUD_FRESHNESS": 0.011227488132534246,
+          "CLOUD_COMPLEX_RESEARCH": 0.02323933923492992
+        },
+        "logits": [
+          -3.1812553545343625,
+          3.7868409011842954,
+          -0.6665334885090787,
+          0.060947941859144636
+        ],
+        "raw_dense_features": [
+          4.77912349311153,
+          2.995732273553991,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.038411458333333336
+        ],
+        "top_features": [
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.1303490679990341,
+            "cloud_contribution": -0.38153906376419716,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.05036368300421974,
+            "cloud_contribution": 0.21286875089560742,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_29_two_line_question_no_sep_kept",
+      "category": "multiline_questions_preserved",
+      "query": "How does garbage collection mark-and-sweep reclaim cyclic object graphs?\nWhy can pure reference counting leak cycles without weak pointers?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "How does garbage collection mark-and-sweep reclaim cyclic object graphs?\nWhy can pure reference counting leak cycles without weak pointers?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.14391528031854306,
+        "confidence": 0.8560847196814569,
+        "normalized_entropy": 0.32566957262119667,
+        "estimated_tokens": 35,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.0005652358676305232,
+          "LOCAL_SIMPLE_QA": 0.8555194838138263,
+          "CLOUD_FRESHNESS": 0.009410471904295292,
+          "CLOUD_COMPLEX_RESEARCH": 0.13450480841424778
+        },
+        "logits": [
+          -3.9016671071152236,
+          3.4205539308425634,
+          -1.0893318354238988,
+          1.5704450116965598
+        ],
+        "raw_dense_features": [
+          4.941642422609304,
+          3.091042453358316,
+          2.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.045247395833333336
+        ],
+        "top_features": [
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.6135934655166589,
+            "cloud_contribution": 1.5492346273262163,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": 0.13103265703502387,
+            "cloud_contribution": 0.5538268126110049,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_multiple_questions",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -0.5389268225608824,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_30_astral_emoji_quote_codepoints",
+      "category": "unicode_emoji",
+      "query": "Shorten this social caption:\n\"🔥🚀 Launching our autumn bakery menu with warm cardamom buns, rye loaves, and espresso flights!\"",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Shorten this social caption:",
+        "payload_text": "\"🔥🚀 Launching our autumn bakery menu with warm cardamom buns, rye loaves, and espresso flights!\"",
+        "has_fenced_code": false,
+        "has_quoted_block": true,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.768
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.00021354939702647227,
+        "confidence": 0.9997864506029736,
+        "normalized_entropy": 0.0029800981281742217,
+        "estimated_tokens": 32,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.999561674089367,
+          "LOCAL_SIMPLE_QA": 0.00022477651360635514,
+          "CLOUD_FRESHNESS": 0.00021354891436330283,
+          "CLOUD_COMPLEX_RESEARCH": 4.826631694470191e-10
+        },
+        "logits": [
+          9.575608844494734,
+          1.17564334425537,
+          1.1244026220497032,
+          -11.87565481079981
+        ],
+        "raw_dense_features": [
+          3.367295829986474,
+          1.6094379124341003,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          0.768,
+          0.040690104166666664
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.6504204622307866,
+            "cloud_contribution": -2.749087896141565,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5573749615746664,
+            "cloud_contribution": -1.9846154397620581,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_quoted_block",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": -1.9063854690970778,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.7314148869913492,
+            "cloud_contribution": -0.433347209846141,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_31_nfkc_fullwidth_portable_ws",
+      "category": "unicode_nfkc_ws",
+      "query": "　Ｓｕｍｍａｒｉｚｅ this note:\nAll shipments cleared customs early and arrived at the regional hub intact.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Ｓｕｍｍａｒｉｚｅ this note:",
+        "payload_text": "All shipments cleared customs early and arrived at the regional hub intact.",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.78125
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.0003190574981195203,
+        "confidence": 0.9996809425018804,
+        "normalized_entropy": 0.0037006987210886338,
+        "estimated_tokens": 24,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9994406391272379,
+          "LOCAL_SIMPLE_QA": 0.00024030337464258183,
+          "CLOUD_FRESHNESS": 0.0003190573796796443,
+          "CLOUD_COMPLEX_RESEARCH": 1.1843987603825458e-10
+        },
+        "logits": [
+          9.809671269202731,
+          1.476622414712126,
+          1.7600911888253035,
+          -13.04638487274017
+        ],
+        "raw_dense_features": [
+          3.044522437723423,
+          1.3862943611198906,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.78125,
+          0.03125
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.7745966692414833,
+            "cloud_contribution": -3.273935018126402,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5695363737631821,
+            "cloud_contribution": -2.0279179346040435,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.19581350970329112,
+            "cloud_contribution": -0.5731571718267202,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.7745966692414833,
+            "cloud_contribution": -0.45893146467482426,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_32_crlf_line_endings",
+      "category": "unicode_crlf",
+      "query": "Polish this release blurb:\r\nOffline drafts now save automatically every five seconds and sync cleanly once signal returns.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Polish this release blurb:",
+        "payload_text": "Offline drafts now save automatically every five seconds and sync cleanly once signal returns.",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.7768595041322314
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.0004897357935702695,
+        "confidence": 0.9995102642064297,
+        "normalized_entropy": 0.0032257799368957804,
+        "estimated_tokens": 31,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9994890331859069,
+          "LOCAL_SIMPLE_QA": 2.1231020522669973e-05,
+          "CLOUD_FRESHNESS": 0.0004897354378970214,
+          "CLOUD_COMPLEX_RESEARCH": 3.556732481159843e-10
+        },
+        "logits": [
+          10.034291951402915,
+          -0.7252441647609544,
+          2.413157813475569,
+          -11.72220560011754
+        ],
+        "raw_dense_features": [
+          3.295836866004329,
+          1.6094379124341003,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.7768595041322314,
+          0.039713541666666664
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.6858903076669934,
+            "cloud_contribution": -2.8990058775535474,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.5655065903699812,
+            "cloud_contribution": -2.013569298780057,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.7314148869913492,
+            "cloud_contribution": -0.433347209846141,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.11844644223462376,
+            "cloud_contribution": -0.3466994077528294,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_33_multilingual_accents_cjk",
+      "category": "unicode_multilingual",
+      "query": "Translate this greeting into polite Japanese and Spanish: Bonjour, ravi de vous rencontrer aujourd'hui.",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Translate this greeting into polite Japanese and Spanish: Bonjour, ravi de vous rencontrer aujourd'hui.",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 0.027938521613386468,
+        "confidence": 0.9720614783866135,
+        "normalized_entropy": 0.3096564022477602,
+        "estimated_tokens": 26,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.8853420141735096,
+          "LOCAL_SIMPLE_QA": 0.08671946421310422,
+          "CLOUD_FRESHNESS": 0.024968157171476064,
+          "CLOUD_COMPLEX_RESEARCH": 0.0029703644419104024
+        },
+        "logits": [
+          2.8972394422386007,
+          0.5739437745104191,
+          -0.6711332849422043,
+          -2.8000499318068326
+        ],
+        "raw_dense_features": [
+          4.6443908991413725,
+          2.70805020110221,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.033528645833333336
+        ],
+        "top_features": [
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.17498391461557294,
+            "cloud_contribution": -0.5121877738068263,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "c:our",
+            "feature_type": "tfidf",
+            "value": 0.19608133369259512,
+            "cloud_contribution": 0.22174798123929,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_34_empty_string",
+      "category": "empty_blank",
+      "query": "",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.1916884684330869,
+        "confidence": 0.8083115315669132,
+        "normalized_entropy": 0.35270346882940956,
+        "estimated_tokens": 0,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 2.5403923159751287e-05,
+          "LOCAL_SIMPLE_QA": 0.8082861276437535,
+          "CLOUD_FRESHNESS": 0.19168846722701624,
+          "CLOUD_COMPLEX_RESEARCH": 1.206070657984604e-09
+        },
+        "logits": [
+          -2.3352999286464207,
+          8.032467847336834,
+          6.59342322084497,
+          -12.290591139535378
+        ],
+        "raw_dense_features": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.7745966692414833,
+            "cloud_contribution": -3.273935018126402,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.4814765280491399,
+            "cloud_contribution": -1.409308916099548,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.7745966692414833,
+            "cloud_contribution": -0.45893146467482426,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_35_portable_whitespace_only",
+      "category": "empty_blank",
+      "query": "   \t 　\r\n  ",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.1916884684330869,
+        "confidence": 0.8083115315669132,
+        "normalized_entropy": 0.35270346882940956,
+        "estimated_tokens": 0,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 2.5403923159751287e-05,
+          "LOCAL_SIMPLE_QA": 0.8082861276437535,
+          "CLOUD_FRESHNESS": 0.19168846722701624,
+          "CLOUD_COMPLEX_RESEARCH": 1.206070657984604e-09
+        },
+        "logits": [
+          -2.3352999286464207,
+          8.032467847336834,
+          6.59342322084497,
+          -12.290591139535378
+        ],
+        "raw_dense_features": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.7745966692414833,
+            "cloud_contribution": -3.273935018126402,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.4814765280491399,
+            "cloud_contribution": -1.409308916099548,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.7745966692414833,
+            "cloud_contribution": -0.45893146467482426,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_36_pure_oov_tokens",
+      "category": "oov_prompt",
+      "query": "qxzwv plmnbv kjhfg zxcvbq",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "qxzwv plmnbv kjhfg zxcvbq",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.1923665869913334,
+        "confidence": 0.8076334130086666,
+        "normalized_entropy": 0.35375080404540005,
+        "estimated_tokens": 7,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 7.445135760480887e-05,
+          "LOCAL_SIMPLE_QA": 0.8075589616510618,
+          "CLOUD_FRESHNESS": 0.19236658070326101,
+          "CLOUD_COMPLEX_RESEARCH": 6.288072391880786e-09
+        },
+        "logits": [
+          -1.9423476901554702,
+          7.349277664696926,
+          5.914664420917272,
+          -11.321594395458723
+        ],
+        "raw_dense_features": [
+          3.258096538021482,
+          1.6094379124341003,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.008138020833333334
+        ],
+        "top_features": [
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.7046233472419556,
+            "cloud_contribution": -2.9781835408405253,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.407085117021575,
+            "cloud_contribution": -1.1915610660284988,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_word_count_log1p",
+            "feature_type": "dense",
+            "value": -0.7314148869913492,
+            "cloud_contribution": -0.433347209846141,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_37_extreme_length_clipping",
+      "category": "extreme_length",
+      "query": "Summarize the following verbose warehouse inventory ledger:\nitem0 item1 item2 item3 item4 item5 item6 item7 item8 item9 item10 item11 item12 item13 item14 item15 item16 item17 item18 item19 item20 item21 item22 item23 item24 item25 item26 item27 item28 item29 item30 item31 item32 item33 item34 item35 item36 item37 item38 item39 item40 item41 item42 item43 item44 item45 item46 item47 item48 item49 item50 item51 item52 item53 item54 item55 item56 item57 item58 item59 item60 item61 item62 item63 item64 item65 item66 item67 item68 item69 item70 item71 item72 item73 item74 item75 item76 item77 item78 item79 item80 item81 item82 item83 item84 item85 item86 item87 item88 item89 item90 item91 item92 item93 item94 item95 item96 item97 item98 item99 item100 item101 item102 item103 item104 item105 item106 item107 item108 item109 item110 item111 item112 item113 item114 item115 item116 item117 item118 item119 item120 item121 item122 item123 item124 item125 item126 item127 item128 item129 item130 item131 item132 item133 item134 item135 item136 item137 item138 item139 item140 item141 item142 item143 item144 item145 item146 item147 item148 item149 item150 item151 item152 item153 item154 item155 item156 item157 item158 item159 item160 item161 item162 item163 item164 item165 item166 item167 item168 item169 item170 item171 item172 item173 item174 item175 item176 item177 item178 item179 item180 item181 item182 item183 item184 item185 item186 item187 item188 item189 item190 item191 item192 item193 item194 item195 item196 item197 item198 item199 item200 item201 item202 item203 item204 item205 item206 item207 item208 item209 item210 item211 item212 item213 item214 item215 item216 item217 item218 item219 item220 item221 item222 item223 item224 item225 item226 item227 item228 item229 item230 item231 item232 item233 item234 item235 item236 item237 item238 item239 item240 item241 item242 item243 item244 item245 item246 item247 item248 item249 item250 item251 item252 item253 item254 item255 item256 item257 item258 item259 item260 item261 item262 item263 item264 item265 item266 item267 item268 item269 item270 item271 item272 item273 item274 item275 item276 item277 item278 item279 item280 item281 item282 item283 item284 item285 item286 item287 item288 item289 item290 item291 item292 item293 item294 item295 item296 item297 item298 item299 item300 item301 item302 item303 item304 item305 item306 item307 item308 item309 item310 item311 item312 item313 item314 item315 item316 item317 item318 item319 item320 item321 item322 item323 item324 item325 item326 item327 item328 item329 item330 item331 item332 item333 item334 item335 item336 item337 item338 item339 item340 item341 item342 item343 item344 item345 item346 item347 item348 item349 item350 item351 item352 item353 item354 item355 item356 item357 item358 item359 item360 item361 item362 item363 item364 item365 item366 item367 item368 item369 item370 item371 item372 item373 item374 item375 item376 item377 item378 item379 item380 item381 item382 item383 item384 item385 item386 item387 item388 item389 item390 item391 item392 item393 item394 item395 item396 item397 item398 item399 item400 item401 item402 item403 item404 item405 item406 item407 item408 item409 item410 item411 item412 item413 item414 item415 item416 item417 item418 item419 item420 item421 item422 item423 item424 item425 item426 item427 item428 item429 item430 item431 item432 item433 item434 item435 item436 item437 item438 item439 item440 item441 item442 item443 item444 item445 item446 item447 item448 item449 item450 item451 item452 item453 item454 item455 item456 item457 item458 item459 item460 item461 item462 item463 item464 item465 item466 item467 item468 item469 item470 item471 item472 item473 item474 item475 item476 item477 item478 item479 item480 item481 item482 item483 item484 item485 item486 item487 item488 item489 item490 item491 item492 item493 item494 item495 item496 item497 item498 item499 item500 item501 item502 item503 item504 item505 item506 item507 item508 item509 item510 item511 item512 item513 item514 item515 item516 item517 item518 item519 item520 item521 item522 item523 item524 item525 item526 item527 item528 item529 item530 item531 item532 item533 item534 item535 item536 item537 item538 item539 item540 item541 item542 item543 item544 item545 item546 item547 item548 item549 item550 item551 item552 item553 item554 item555 item556 item557 item558 item559 item560 item561 item562 item563 item564 item565 item566 item567 item568 item569 item570 item571 item572 item573 item574 item575 item576 item577 item578 item579 item580 item581 item582 item583 item584 item585 item586 item587 item588 item589 item590 item591 item592 item593 item594 item595 item596 item597 item598 item599 item600 item601 item602 item603 item604 item605 item606 item607 item608 item609 item610 item611 item612 item613 item614 item615 item616 item617 item618 item619 item620 item621 item622 item623 item624 item625 item626 item627 item628 item629 item630 item631 item632 item633 item634 item635 item636 item637 item638 item639 item640 item641 item642 item643 item644 item645 item646 item647 item648 item649 item650 item651 item652 item653 item654 item655 item656 item657 item658 item659 item660 item661 item662 item663 item664 item665 item666 item667 item668 item669 item670 item671 item672 item673 item674 item675 item676 item677 item678 item679 item680 item681 item682 item683 item684 item685 item686 item687 item688 item689 item690 item691 item692 item693 item694 item695 item696 item697 item698 item699 item700 item701 item702 item703 item704 item705 item706 item707 item708 item709 item710 item711 item712 item713 item714 item715 item716 item717 item718 item719 item720 item721 item722 item723 item724 item725 item726 item727 item728 item729 item730 item731 item732 item733 item734 item735 item736 item737 item738 item739 item740 item741 item742 item743 item744 item745 item746 item747 item748 item749 item750 item751 item752 item753 item754 item755 item756 item757 item758 item759 item760 item761 item762 item763 item764 item765 item766 item767 item768 item769 item770 item771 item772 item773 item774 item775 item776 item777 item778 item779 item780 item781 item782 item783 item784 item785 item786 item787 item788 item789 item790 item791 item792 item793 item794 item795 item796 item797 item798 item799 item800 item801 item802 item803 item804 item805 item806 item807 item808 item809 item810 item811 item812 item813 item814 item815 item816 item817 item818 item819 item820 item821 item822 item823 item824 item825 item826 item827 item828 item829 item830 item831 item832 item833 item834 item835 item836 item837 item838 item839 item840 item841 item842 item843 item844 item845 item846 item847 item848 item849 item850 item851 item852 item853 item854 item855 item856 item857 item858 item859 item860 item861 item862 item863 item864 item865 item866 item867 item868 item869 item870 item871 item872 item873 item874 item875 item876 item877 item878 item879 item880 item881 item882 item883 item884 item885 item886 item887 item888 item889 item890 item891 item892 item893 item894 item895 item896 item897 item898 item899 item900 item901 item902 item903 item904 item905 item906 item907 item908 item909 item910 item911 item912 item913 item914 item915 item916 item917 item918 item919 item920 item921 item922 item923 item924 item925 item926 item927 item928 item929 item930 item931 item932 item933 item934 item935 item936 item937 item938 item939 item940 item941 item942 item943 item944 item945 item946 item947 item948 item949 item950 item951 item952 item953 item954 item955 item956 item957 item958 item959 item960 item961 item962 item963 item964 item965 item966 item967 item968 item969 item970 item971 item972 item973 item974 item975 item976 item977 item978 item979 item980 item981 item982 item983 item984 item985 item986 item987 item988 item989 item990 item991 item992 item993 item994 item995 item996 item997 item998 item999 item1000 item1001 item1002 item1003 item1004 item1005 item1006 item1007 item1008 item1009 item1010 item1011 item1012 item1013 item1014 item1015 item1016 item1017 item1018 item1019 item1020 item1021 item1022 item1023 item1024 item1025 item1026 item1027 item1028 item1029 item1030 item1031 item1032 item1033 item1034 item1035 item1036 item1037 item1038 item1039 item1040 item1041 item1042 item1043 item1044 item1045 item1046 item1047 item1048 item1049 item1050 item1051 item1052 item1053 item1054 item1055 item1056 item1057 item1058 item1059 item1060 item1061 item1062 item1063 item1064 item1065 item1066 item1067 item1068 item1069 item1070 item1071 item1072 item1073 item1074 item1075 item1076 item1077 item1078 item1079 item1080 item1081 item1082 item1083 item1084 item1085 item1086 item1087 item1088 item1089 item1090 item1091 item1092 item1093 item1094 item1095 item1096 item1097 item1098 item1099 item1100 item1101 item1102 item1103 item1104 item1105 item1106 item1107 item1108 item1109 item1110 item1111 item1112 item1113 item1114 item1115 item1116 item1117 item1118 item1119 item1120 item1121 item1122 item1123 item1124 item1125 item1126 item1127 item1128 item1129 item1130 item1131 item1132 item1133 item1134 item1135 item1136 item1137 item1138 item1139 item1140 item1141 item1142 item1143 item1144 item1145 item1146 item1147 item1148 item1149 item1150 item1151 item1152 item1153 item1154 item1155 item1156 item1157 item1158 item1159 item1160 item1161 item1162 item1163 item1164 item1165 item1166 item1167 item1168 item1169 item1170 item1171 item1172 item1173 item1174 item1175 item1176 item1177 item1178 item1179 item1180 item1181 item1182 item1183 item1184 item1185 item1186 item1187 item1188 item1189 item1190 item1191 item1192 item1193 item1194 item1195 item1196 item1197 item1198 item1199",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "Summarize the following verbose warehouse inventory ledger:",
+        "payload_text": "item0 item1 item2 item3 item4 item5 item6 item7 item8 item9 item10 item11 item12 item13 item14 item15 item16 item17 item18 item19 item20 item21 item22 item23 item24 item25 item26 item27 item28 item29 item30 item31 item32 item33 item34 item35 item36 item37 item38 item39 item40 item41 item42 item43 item44 item45 item46 item47 item48 item49 item50 item51 item52 item53 item54 item55 item56 item57 item58 item59 item60 item61 item62 item63 item64 item65 item66 item67 item68 item69 item70 item71 item72 item73 item74 item75 item76 item77 item78 item79 item80 item81 item82 item83 item84 item85 item86 item87 item88 item89 item90 item91 item92 item93 item94 item95 item96 item97 item98 item99 item100 item101 item102 item103 item104 item105 item106 item107 item108 item109 item110 item111 item112 item113 item114 item115 item116 item117 item118 item119 item120 item121 item122 item123 item124 item125 item126 item127 item128 item129 item130 item131 item132 item133 item134 item135 item136 item137 item138 item139 item140 item141 item142 item143 item144 item145 item146 item147 item148 item149 item150 item151 item152 item153 item154 item155 item156 item157 item158 item159 item160 item161 item162 item163 item164 item165 item166 item167 item168 item169 item170 item171 item172 item173 item174 item175 item176 item177 item178 item179 item180 item181 item182 item183 item184 item185 item186 item187 item188 item189 item190 item191 item192 item193 item194 item195 item196 item197 item198 item199 item200 item201 item202 item203 item204 item205 item206 item207 item208 item209 item210 item211 item212 item213 item214 item215 item216 item217 item218 item219 item220 item221 item222 item223 item224 item225 item226 item227 item228 item229 item230 item231 item232 item233 item234 item235 item236 item237 item238 item239 item240 item241 item242 item243 item244 item245 item246 item247 item248 item249 item250 item251 item252 item253 item254 item255 item256 item257 item258 item259 item260 item261 item262 item263 item264 item265 item266 item267 item268 item269 item270 item271 item272 item273 item274 item275 item276 item277 item278 item279 item280 item281 item282 item283 item284 item285 item286 item287 item288 item289 item290 item291 item292 item293 item294 item295 item296 item297 item298 item299 item300 item301 item302 item303 item304 item305 item306 item307 item308 item309 item310 item311 item312 item313 item314 item315 item316 item317 item318 item319 item320 item321 item322 item323 item324 item325 item326 item327 item328 item329 item330 item331 item332 item333 item334 item335 item336 item337 item338 item339 item340 item341 item342 item343 item344 item345 item346 item347 item348 item349 item350 item351 item352 item353 item354 item355 item356 item357 item358 item359 item360 item361 item362 item363 item364 item365 item366 item367 item368 item369 item370 item371 item372 item373 item374 item375 item376 item377 item378 item379 item380 item381 item382 item383 item384 item385 item386 item387 item388 item389 item390 item391 item392 item393 item394 item395 item396 item397 item398 item399 item400 item401 item402 item403 item404 item405 item406 item407 item408 item409 item410 item411 item412 item413 item414 item415 item416 item417 item418 item419 item420 item421 item422 item423 item424 item425 item426 item427 item428 item429 item430 item431 item432 item433 item434 item435 item436 item437 item438 item439 item440 item441 item442 item443 item444 item445 item446 item447 item448 item449 item450 item451 item452 item453 item454 item455 item456 item457 item458 item459 item460 item461 item462 item463 item464 item465 item466 item467 item468 item469 item470 item471 item472 item473 item474 item475 item476 item477 item478 item479 item480 item481 item482 item483 item484 item485 item486 item487 item488 item489 item490 item491 item492 item493 item494 item495 item496 item497 item498 item499 item500 item501 item502 item503 item504 item505 item506 item507 item508 item509 item510 item511 item512 item513 item514 item515 item516 item517 item518 item519 item520 item521 item522 item523 item524 item525 item526 item527 item528 item529 item530 item531 item532 item533 item534 item535 item536 item537 item538 item539 item540 item541 item542 item543 item544 item545 item546 item547 item548 item549 item550 item551 item552 item553 item554 item555 item556 item557 item558 item559 item560 item561 item562 item563 item564 item565 item566 item567 item568 item569 item570 item571 item572 item573 item574 item575 item576 item577 item578 item579 item580 item581 item582 item583 item584 item585 item586 item587 item588 item589 item590 item591 item592 item593 item594 item595 item596 item597 item598 item599 item600 item601 item602 item603 item604 item605 item606 item607 item608 item609 item610 item611 item612 item613 item614 item615 item616 item617 item618 item619 item620 item621 item622 item623 item624 item625 item626 item627 item628 item629 item630 item631 item632 item633 item634 item635 item636 item637 item638 item639 item640 item641 item642 item643 item644 item645 item646 item647 item648 item649 item650 item651 item652 item653 item654 item655 item656 item657 item658 item659 item660 item661 item662 item663 item664 item665 item666 item667 item668 item669 item670 item671 item672 item673 item674 item675 item676 item677 item678 item679 item680 item681 item682 item683 item684 item685 item686 item687 item688 item689 item690 item691 item692 item693 item694 item695 item696 item697 item698 item699 item700 item701 item702 item703 item704 item705 item706 item707 item708 item709 item710 item711 item712 item713 item714 item715 item716 item717 item718 item719 item720 item721 item722 item723 item724 item725 item726 item727 item728 item729 item730 item731 item732 item733 item734 item735 item736 item737 item738 item739 item740 item741 item742 item743 item744 item745 item746 item747 item748 item749 item750 item751 item752 item753 item754 item755 item756 item757 item758 item759 item760 item761 item762 item763 item764 item765 item766 item767 item768 item769 item770 item771 item772 item773 item774 item775 item776 item777 item778 item779 item780 item781 item782 item783 item784 item785 item786 item787 item788 item789 item790 item791 item792 item793 item794 item795 item796 item797 item798 item799 item800 item801 item802 item803 item804 item805 item806 item807 item808 item809 item810 item811 item812 item813 item814 item815 item816 item817 item818 item819 item820 item821 item822 item823 item824 item825 item826 item827 item828 item829 item830 item831 item832 item833 item834 item835 item836 item837 item838 item839 item840 item841 item842 item843 item844 item845 item846 item847 item848 item849 item850 item851 item852 item853 item854 item855 item856 item857 item858 item859 item860 item861 item862 item863 item864 item865 item866 item867 item868 item869 item870 item871 item872 item873 item874 item875 item876 item877 item878 item879 item880 item881 item882 item883 item884 item885 item886 item887 item888 item889 item890 item891 item892 item893 item894 item895 item896 item897 item898 item899 item900 item901 item902 item903 item904 item905 item906 item907 item908 item909 item910 item911 item912 item913 item914 item915 item916 item917 item918 item919 item920 item921 item922 item923 item924 item925 item926 item927 item928 item929 item930 item931 item932 item933 item934 item935 item936 item937 item938 item939 item940 item941 item942 item943 item944 item945 item946 item947 item948 item949 item950 item951 item952 item953 item954 item955 item956 item957 item958 item959 item960 item961 item962 item963 item964 item965 item966 item967 item968 item969 item970 item971 item972 item973 item974 item975 item976 item977 item978 item979 item980 item981 item982 item983 item984 item985 item986 item987 item988 item989 item990 item991 item992 item993 item994 item995 item996 item997 item998 item999 item1000 item1001 item1002 item1003 item1004 item1005 item1006 item1007 item1008 item1009 item1010 item1011 item1012 item1013 item1014 item1015 item1016 item1017 item1018 item1019 item1020 item1021 item1022 item1023 item1024 item1025 item1026 item1027 item1028 item1029 item1030 item1031 item1032 item1033 item1034 item1035 item1036 item1037 item1038 item1039 item1040 item1041 item1042 item1043 item1044 item1045 item1046 item1047 item1048 item1049 item1050 item1051 item1052 item1053 item1054 item1055 item1056 item1057 item1058 item1059 item1060 item1061 item1062 item1063 item1064 item1065 item1066 item1067 item1068 item1069 item1070 item1071 item1072 item1073 item1074 item1075 item1076 item1077 item1078 item1079 item1080 item1081 item1082 item1083 item1084 item1085 item1086 item1087 item1088 item1089 item1090 item1091 item1092 item1093 item1094 item1095 item1096 item1097 item1098 item1099 item1100 item1101 item1102 item1103 item1104 item1105 item1106 item1107 item1108 item1109 item1110 item1111 item1112 item1113 item1114 item1115 item1116 item1117 item1118 item1119 item1120 item1121 item1122 item1123 item1124 item1125 item1126 item1127 item1128 item1129 item1130 item1131 item1132 item1133 item1134 item1135 item1136 item1137 item1138 item1139 item1140 item1141 item1142 item1143 item1144 item1145 item1146 item1147 item1148 item1149 item1150 item1151 item1152 item1153 item1154 item1155 item1156 item1157 item1158 item1159 item1160 item1161 item1162 item1163 item1164 item1165 item1166 item1167 item1168 item1169 item1170 item1171 item1172 item1173 item1174 item1175 item1176 item1177 item1178 item1179 item1180 item1181 item1182 item1183 item1184 item1185 item1186 item1187 item1188 item1189 item1190 item1191 item1192 item1193 item1194 item1195 item1196 item1197 item1198 item1199",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": true,
+        "payload_char_ratio": 0.9938455226177044
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_TRANSFORM",
+        "p_cloud": 5.848768407660822e-07,
+        "confidence": 0.9999994151231593,
+        "normalized_entropy": 6.57760810575227e-06,
+        "estimated_tokens": 2438,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.9999994123681906,
+          "LOCAL_SIMPLE_QA": 2.754968672066555e-09,
+          "CLOUD_FRESHNESS": 1.8616933044344113e-08,
+          "CLOUD_COMPLEX_RESEARCH": 5.662599077217381e-07
+        },
+        "logits": [
+          12.973316239418823,
+          -6.736542938656089,
+          -4.825877464591656,
+          -1.4108958361711017
+        ],
+        "raw_dense_features": [
+          4.0943445622221,
+          2.0794415416798357,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.9938455226177044,
+          3.1735026041666665
+        ],
+        "top_features": [
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": 0.7646655647055843,
+            "cloud_contribution": -2.722704087176297,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": 0.7745966692414833,
+            "cloud_contribution": 2.2672880789561995,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": 0.635868700542026,
+            "cloud_contribution": -1.731052482914452,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.2895377301017392,
+            "cloud_contribution": -1.2237694161235735,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": 0.5685925527470665,
+            "cloud_contribution": -1.1415275366596607,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": -0.13535914020914314,
+            "cloud_contribution": -0.6786084838918475,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": -0.1985594426124468,
+            "cloud_contribution": -0.5013338331736904,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_38_homonym_musical_score",
+      "category": "homonym_trap",
+      "query": "How are orchestral staves arranged from top to bottom on a printed symphony score?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "How are orchestral staves arranged from top to bottom on a printed symphony score?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "CLOUD_FRESHNESS",
+        "p_cloud": 0.7296590482399742,
+        "confidence": 0.7296590482399742,
+        "normalized_entropy": 0.42489431742867534,
+        "estimated_tokens": 21,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.0003081318805386428,
+          "LOCAL_SIMPLE_QA": 0.2700328198794871,
+          "CLOUD_FRESHNESS": 0.7293077343496769,
+          "CLOUD_COMPLEX_RESEARCH": 0.0003513138902973193
+        },
+        "logits": [
+          -3.669061578322774,
+          3.106709332483553,
+          4.100261600866041,
+          -3.537909355026819
+        ],
+        "raw_dense_features": [
+          4.418840607796598,
+          2.70805020110221,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.026692708333333332
+        ],
+        "top_features": [
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": 0.1834087051318693,
+            "cloud_contribution": 0.9194998071781312,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.2374726998787274,
+            "cloud_contribution": -0.6950959678665076,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.12846872014430963,
+            "cloud_contribution": -0.542989995072149,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_39_homonym_electrical_current",
+      "category": "homonym_trap",
+      "query": "How does Ohm's law relate voltage, electrical current, and resistance in a DC resistor circuit?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "How does Ohm's law relate voltage, electrical current, and resistance in a DC resistor circuit?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.10210890885298886,
+        "confidence": 0.8978910911470112,
+        "normalized_entropy": 0.24094354820597963,
+        "estimated_tokens": 24,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.00014206392648332495,
+          "LOCAL_SIMPLE_QA": 0.8977490272205277,
+          "CLOUD_FRESHNESS": 0.10164945618703701,
+          "CLOUD_COMPLEX_RESEARCH": 0.00045945266595184337
+        },
+        "logits": [
+          -4.124533948428298,
+          4.626834737284418,
+          2.4484743779568863,
+          -2.9507751668130076
+        ],
+        "raw_dense_features": [
+          4.564348191467836,
+          2.772588722239781,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.030924479166666668
+        ],
+        "top_features": [
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": 0.1834087051318693,
+            "cloud_contribution": 0.9194998071781312,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.1987891661443937,
+            "cloud_contribution": -0.5818670858295623,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.056243610584866564,
+            "cloud_contribution": -0.23772104057712357,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:has_pasted_multiline_payload",
+            "feature_type": "dense",
+            "value": -0.11724857517844166,
+            "cloud_contribution": 0.2353925962513269,
+            "direction": "CLOUD"
+          }
+        ]
+      }
+    },
+    {
+      "id": "v3_40_homonym_git_version_dag",
+      "category": "homonym_trap",
+      "query": "How does a three-way merge in a distributed version control commit graph find the merge base?",
+      "top_k": 8,
+      "expected_split": {
+        "instruction_text": "How does a three-way merge in a distributed version control commit graph find the merge base?",
+        "payload_text": "",
+        "has_fenced_code": false,
+        "has_quoted_block": false,
+        "has_pasted_multiline_payload": false,
+        "payload_char_ratio": 0.0
+      },
+      "expected_prediction": {
+        "model_id": "hybrid-router-multinomial-v2-balanced",
+        "predicted_class": "LOCAL_SIMPLE_QA",
+        "p_cloud": 0.140899585138523,
+        "confidence": 0.859100414861477,
+        "normalized_entropy": 0.3010050868424964,
+        "estimated_tokens": 24,
+        "class_probabilities": {
+          "LOCAL_TRANSFORM": 0.0004645858566349359,
+          "LOCAL_SIMPLE_QA": 0.8586358290048419,
+          "CLOUD_FRESHNESS": 0.13973824260914258,
+          "CLOUD_COMPLEX_RESEARCH": 0.0011613425293804042
+        },
+        "logits": [
+          -3.5361298134007253,
+          3.985823972219201,
+          2.17025006463169,
+          -2.619944223450165
+        ],
+        "raw_dense_features": [
+          4.543294782270004,
+          2.8903717578961645,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0302734375
+        ],
+        "top_features": [
+          {
+            "name": "dense:temporal_recency_cue_count",
+            "feature_type": "dense",
+            "value": 0.1834087051318693,
+            "cloud_contribution": 0.9194998071781312,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:full_estimated_tokens_ratio",
+            "feature_type": "dense",
+            "value": -0.20474047902659886,
+            "cloud_contribution": -0.599286913835246,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:payload_char_ratio",
+            "feature_type": "dense",
+            "value": -0.14752802414458777,
+            "cloud_contribution": 0.5252952046639732,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:question_mark_count",
+            "feature_type": "dense",
+            "value": 0.20751701145210605,
+            "cloud_contribution": 0.5239503970762629,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:citation_web_cue_count",
+            "feature_type": "dense",
+            "value": -0.12202828096542132,
+            "cloud_contribution": -0.33105426789340336,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "dense:local_transform_prefix",
+            "feature_type": "dense",
+            "value": -0.10484344741271093,
+            "cloud_contribution": 0.2854197884034535,
+            "direction": "CLOUD"
+          },
+          {
+            "name": "dense:instruction_char_len_log1p",
+            "feature_type": "dense",
+            "value": -0.06669382044711578,
+            "cloud_contribution": -0.28189023129710256,
+            "direction": "LOCAL"
+          },
+          {
+            "name": "w:a",
+            "feature_type": "tfidf",
+            "value": 0.11152968702806935,
+            "cloud_contribution": -0.23574764624245798,
+            "direction": "LOCAL"
+          }
+        ]
+      }
+    }
+  ]
+}

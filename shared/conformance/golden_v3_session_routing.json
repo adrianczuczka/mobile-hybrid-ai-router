@@ -1,0 +1,4455 @@
+{
+  "schema_version": "3.0.0",
+  "generator": "router_core_v3_session_cache",
+  "parity_tolerance": 1e-12,
+  "vector_counts": {
+    "single_turn": 30,
+    "followup_detector": 10,
+    "multiturn_sequence_turns": 14,
+    "multiturn_sequences": 3,
+    "total": 54
+  },
+  "single_turn_cases": [
+    {
+      "id": "s01_cold_turn0_cloud_research",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "s01",
+        "turn_index": 0,
+        "last_route_target": null,
+        "last_cloud_mode": "NONE",
+        "last_cloud_model_id": null,
+        "cached_cloud_prefix_tokens": 0,
+        "seconds_since_last_cloud_turn": null,
+        "consecutive_cloud_turns": 0,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": false
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": null,
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "NO_PRIOR_CLOUD_CACHE",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00013785,
+        "effective_cloud_input_cost_usd": 0.00013785,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.11582772044716286,
+        "adjusted_cascade_utility": 0.4294358840953001,
+        "adjusted_cloud_utility": 0.5822929211707032,
+        "session_reasons": [
+          "CACHE_MISS_NO_PRIOR_CLOUD_CACHE"
+        ],
+        "prewarm_hint": "PREWARM_CLOUD_TLS",
+        "updated_session_state": {
+          "session_id": "s01",
+          "turn_index": 1,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 1239,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 1,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s02_cold_turn0_local_transform_prewarm_local",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "session_state": {
+        "session_id": "s02",
+        "turn_index": 0,
+        "last_route_target": null,
+        "last_cloud_mode": "NONE",
+        "last_cloud_model_id": null,
+        "cached_cloud_prefix_tokens": 0,
+        "seconds_since_last_cloud_turn": null,
+        "consecutive_cloud_turns": 0,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": false
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": null,
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "NO_PRIOR_CLOUD_CACHE",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.9452313754480951,
+        "adjusted_cascade_utility": 0.8508378292010584,
+        "adjusted_cloud_utility": 0.8744075745000895,
+        "session_reasons": [
+          "CACHE_MISS_NO_PRIOR_CLOUD_CACHE"
+        ],
+        "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+        "updated_session_state": {
+          "session_id": "s02",
+          "turn_index": 1,
+          "last_route_target": "LOCAL",
+          "last_cloud_mode": "NONE",
+          "last_cloud_model_id": null,
+          "cached_cloud_prefix_tokens": 0,
+          "seconds_since_last_cloud_turn": null,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": false
+        }
+      }
+    },
+    {
+      "id": "s03_cold_turn0_local_already_warm_prewarm_none",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "session_state": {
+        "session_id": "s03",
+        "turn_index": 0,
+        "last_route_target": null,
+        "last_cloud_mode": "NONE",
+        "last_cloud_model_id": null,
+        "cached_cloud_prefix_tokens": 0,
+        "seconds_since_last_cloud_turn": null,
+        "consecutive_cloud_turns": 0,
+        "consecutive_local_turns": 0,
+        "local_model_warm": true,
+        "cloud_connection_warm": false
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": null,
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "NO_PRIOR_CLOUD_CACHE",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.9452313754480951,
+        "adjusted_cascade_utility": 0.8508378292010584,
+        "adjusted_cloud_utility": 0.8744075745000895,
+        "session_reasons": [
+          "CACHE_MISS_NO_PRIOR_CLOUD_CACHE"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "s03",
+          "turn_index": 1,
+          "last_route_target": "LOCAL",
+          "last_cloud_mode": "NONE",
+          "last_cloud_model_id": null,
+          "cached_cloud_prefix_tokens": 0,
+          "seconds_since_last_cloud_turn": null,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": false
+        }
+      }
+    },
+    {
+      "id": "s04_warm_cache_hit_cloud_research_gemini",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00044505,
+        "effective_cloud_input_cost_usd": 0.00016857,
+        "cache_cost_savings_usd": 0.00027648,
+        "adjusted_local_utility": 0.06557355160660905,
+        "adjusted_cascade_utility": 0.4147137126227927,
+        "adjusted_cloud_utility": 0.5885556867892417,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 3287,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s05_warm_cache_hit_anthropic_005x_near_ttl",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.015045,
+        "effective_cloud_input_cost_usd": 0.0033713999999999997,
+        "cache_cost_savings_usd": 0.0116736,
+        "adjusted_local_utility": 0.024139619375201316,
+        "adjusted_cascade_utility": 0.31067828590020413,
+        "adjusted_cloud_utility": 0.5606313655532869,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_STICKINESS_CAPPED",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 5335,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 3,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s06_ttl_exact_boundary_300s_still_warm",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "s06",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 300.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00044505,
+        "effective_cloud_input_cost_usd": 0.00016857,
+        "cache_cost_savings_usd": 0.00027648,
+        "adjusted_local_utility": 0.06277769436051725,
+        "adjusted_cascade_utility": 0.4138946544085337,
+        "adjusted_cloud_utility": 0.5885556867892417,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+        "updated_session_state": {
+          "session_id": "s06",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 3287,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s07_ttl_expired_301s_invalidated",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "s07",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 301.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "TTL_EXPIRED",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00044505,
+        "effective_cloud_input_cost_usd": 0.0005563125,
+        "cache_cost_savings_usd": -0.00011126249999999995,
+        "adjusted_local_utility": 0.06582772044716285,
+        "adjusted_cascade_utility": 0.4134532057748965,
+        "adjusted_cloud_utility": 0.5804048302616123,
+        "session_reasons": [
+          "CACHE_MISS_TTL_EXPIRED",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "s07",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 1239,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s08_ttl_expired_via_elapsed_seconds",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "s08",
+        "turn_index": 2,
+        "last_route_target": "LOCAL",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 200.0,
+        "consecutive_cloud_turns": 0,
+        "consecutive_local_turns": 1,
+        "local_model_warm": true,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": 120.0,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "TTL_EXPIRED",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00044505,
+        "effective_cloud_input_cost_usd": 0.0005563125,
+        "cache_cost_savings_usd": -0.00011126249999999995,
+        "adjusted_local_utility": 0.11582772044716286,
+        "adjusted_cascade_utility": 0.428100917409744,
+        "adjusted_cloud_utility": 0.5804048302616123,
+        "session_reasons": [
+          "CACHE_MISS_TTL_EXPIRED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "s08",
+          "turn_index": 3,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 1239,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 1,
+          "consecutive_local_turns": 0,
+          "local_model_warm": true,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s09_prefix_below_min_tokens_1023",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "s09",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 1023,
+        "seconds_since_last_cloud_turn": 20.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "PREFIX_BELOW_MIN_TOKENS",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00029130000000000003,
+        "effective_cloud_input_cost_usd": 0.000364125,
+        "cache_cost_savings_usd": -7.282499999999994e-05,
+        "adjusted_local_utility": 0.06582772044716285,
+        "adjusted_cascade_utility": 0.41391439244584194,
+        "adjusted_cloud_utility": 0.581057102988885,
+        "session_reasons": [
+          "CACHE_MISS_PREFIX_BELOW_MIN_TOKENS",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "s09",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 2262,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s10_prefix_exact_min_tokens_1024",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "s10",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 1024,
+        "seconds_since_last_cloud_turn": 20.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00029145,
+        "effective_cloud_input_cost_usd": 0.00015320999999999998,
+        "cache_cost_savings_usd": 0.00013824000000000003,
+        "adjusted_local_utility": 0.06572605291094133,
+        "adjusted_cascade_utility": 0.41475838852538865,
+        "adjusted_cloud_utility": 0.5855928043050718,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "s10",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 2263,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s11_mode_switch_direct_to_web_invalidated",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "sess_warm_direct_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_DIRECT_LLM",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "CLOUD_MODE_MISMATCH",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00044505,
+        "effective_cloud_input_cost_usd": 0.0005563125,
+        "cache_cost_savings_usd": -0.00011126249999999995,
+        "adjusted_local_utility": 0.06582772044716285,
+        "adjusted_cascade_utility": 0.4134532057748965,
+        "adjusted_cloud_utility": 0.5804048302616123,
+        "session_reasons": [
+          "CACHE_MISS_CLOUD_MODE_MISMATCH",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_direct_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 1239,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s12_mode_switch_web_to_direct_thermal_offload",
+      "query": "Rewrite this paragraph to sound more concise: We are writing to inform you that our office hours will change next month.",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 12,
+          "is_charging": false,
+          "temperature_c": 42.5,
+          "power_save_mode": true
+        },
+        "thermal": {
+          "status": "MODERATE",
+          "headroom": 0.96,
+          "effective_status": "MODERATE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "CPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "CLOUD_MODE_MISMATCH",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.00033089999999999997,
+        "effective_cloud_input_cost_usd": 0.000413625,
+        "cache_cost_savings_usd": -8.272500000000002e-05,
+        "adjusted_local_utility": 0.678350559256523,
+        "adjusted_cascade_utility": 0.5914158454145497,
+        "adjusted_cloud_utility": 0.8731029079899025,
+        "session_reasons": [
+          "CACHE_MISS_CLOUD_MODE_MISMATCH"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_DIRECT_LLM",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 478,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s13_model_id_switch_gemini_to_claude_invalidated",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "MODEL_ID_MISMATCH",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.008901,
+        "effective_cloud_input_cost_usd": 0.01112625,
+        "cache_cost_savings_usd": -0.0022252500000000015,
+        "adjusted_local_utility": 0.06582772044716285,
+        "adjusted_cascade_utility": 0.2961916578512115,
+        "adjusted_cloud_utility": 0.4145576484434302,
+        "session_reasons": [
+          "CACHE_MISS_MODEL_ID_MISMATCH",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 1239,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s14_model_id_switch_custom_fallback_rate",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "custom/frontier-v3",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "MODEL_ID_MISMATCH",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0014835,
+        "effective_cloud_input_cost_usd": 0.001854375,
+        "cache_cost_savings_usd": -0.0003708749999999999,
+        "adjusted_local_utility": 0.06582772044716285,
+        "adjusted_cascade_utility": 0.41033828350859897,
+        "adjusted_cloud_utility": 0.5759992848070669,
+        "session_reasons": [
+          "CACHE_MISS_MODEL_ID_MISMATCH",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "custom/frontier-v3",
+          "cached_cloud_prefix_tokens": 1239,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s15_anaphora_compare_those_prevents_bounce",
+      "query": "Compare those two options for battery life.",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "LOCAL_THEN_CASCADE",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.00044385,
+        "effective_cloud_input_cost_usd": 0.00016736999999999996,
+        "cache_cost_savings_usd": 0.00027648,
+        "adjusted_local_utility": 0.6016857530105859,
+        "adjusted_cascade_utility": 0.6572298953509242,
+        "adjusted_cloud_utility": 0.7547349121190587,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_STICKINESS_CAPPED",
+          "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 3279,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s16_anaphora_elaborate_prevents_bounce",
+      "query": "Elaborate on that in more detail.",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "LOCAL_THEN_CASCADE",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.00044355,
+        "effective_cloud_input_cost_usd": 0.00016706999999999998,
+        "cache_cost_savings_usd": 0.00027648000000000006,
+        "adjusted_local_utility": 0.529107130389549,
+        "adjusted_cascade_utility": 0.6263793319065118,
+        "adjusted_cloud_utility": 0.6868300224844492,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_STICKINESS_CAPPED",
+          "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 3277,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s17_anaphora_tradeoffs_claude_prevents_local_bounce",
+      "query": "Can you explain the trade-offs you mentioned?",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.015024,
+        "effective_cloud_input_cost_usd": 0.0033503999999999995,
+        "cache_cost_savings_usd": 0.0116736,
+        "adjusted_local_utility": 0.6233761686790971,
+        "adjusted_cascade_utility": 0.6298338215878804,
+        "adjusted_cloud_utility": 0.7235526074481173,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_STICKINESS_CAPPED",
+          "SESSION_OVERRIDE_LOCAL_TO_CLOUD",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 5328,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 3,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s18_anaphora_why_did_that_happen_prevents_bounce",
+      "query": "Why did that happen?",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "LOCAL_THEN_CASCADE",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.00044295,
+        "effective_cloud_input_cost_usd": 0.00016647,
+        "cache_cost_savings_usd": 0.00027648,
+        "adjusted_local_utility": 0.4485890134069135,
+        "adjusted_cascade_utility": 0.5903859525363988,
+        "adjusted_cloud_utility": 0.6112997280461936,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_STICKINESS_CAPPED",
+          "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 3273,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s19_anaphora_what_about_second_one",
+      "query": "What about the second one?",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.00044325,
+        "effective_cloud_input_cost_usd": 0.00016676999999999998,
+        "cache_cost_savings_usd": 0.00027648000000000006,
+        "adjusted_local_utility": 0.32434125153710225,
+        "adjusted_cascade_utility": 0.5290458174823619,
+        "adjusted_cloud_utility": 0.591858980146005,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 3275,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s20_warm_direct_llm_anaphora_followup_hit",
+      "query": "Elaborate on that in more detail.",
+      "session_state": {
+        "session_id": "sess_warm_direct_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_DIRECT_LLM",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": false,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "cache_hit_expected": true,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.00032775,
+        "effective_cloud_input_cost_usd": 5.127e-05,
+        "cache_cost_savings_usd": 0.00027648,
+        "adjusted_local_utility": 0.4798620476436301,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.5345466367082273,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_OVERRIDE_LOCAL_TO_CLOUD",
+          "CLOUD_KV_CACHE_HIT_EXPECTED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_direct_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_DIRECT_LLM",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 2505,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s21_clear_local_transform_stays_local_on_warm_web_cache",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "CLOUD_MODE_MISMATCH",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.9452313754480951,
+        "adjusted_cascade_utility": 0.8433492826899891,
+        "adjusted_cloud_utility": 0.7686388472273622,
+        "session_reasons": [
+          "CACHE_MISS_CLOUD_MODE_MISMATCH"
+        ],
+        "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "LOCAL",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s22_clear_local_transform_stays_local_on_warm_direct_cache",
+      "query": "Rewrite this paragraph to sound more concise: We are writing to inform you that our office hours will change next month.",
+      "session_state": {
+        "session_id": "sess_warm_direct_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_DIRECT_LLM",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": true,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.9452778505557194,
+        "adjusted_cascade_utility": 0.8455595177606461,
+        "adjusted_cloud_utility": 0.8229928498413362,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "TTL_EXPIRY_BOUNCE_RISK"
+        ],
+        "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+        "updated_session_state": {
+          "session_id": "sess_warm_direct_claude",
+          "turn_index": 3,
+          "last_route_target": "LOCAL",
+          "last_cloud_mode": "CLOUD_DIRECT_LLM",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s23_strict_local_pii_hard_override_on_warm_cloud",
+      "query": "Compare those options for SSN 123-45-6789 and email alice@example.com.",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": false,
+        "final_target": "LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "PRIVACY_OR_OFFLINE_BLOCKED"
+        ],
+        "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "LOCAL",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s24_strict_local_pii_no_local_blocked_on_warm_cloud",
+      "query": "Compare those options for SSN 123-45-6789 and email alice@example.com.",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": false
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "BLOCKED_PRIVACY_NO_LOCAL",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": false,
+        "final_target": "BLOCKED_PRIVACY_NO_LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "PRIVACY_OR_OFFLINE_BLOCKED"
+        ],
+        "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "BLOCKED_PRIVACY_NO_LOCAL",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s25_offline_hard_override_on_warm_cloud_near_ttl",
+      "query": "Compare those two options for battery life.",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": false,
+          "is_validated": false,
+          "is_metered": false,
+          "transport": "NONE",
+          "downstream_kbps": null
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "LOCAL",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": false,
+        "final_target": "LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "PRIVACY_OR_OFFLINE_BLOCKED"
+        ],
+        "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "LOCAL",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s26_captive_portal_hard_override_no_local",
+      "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": false,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 10000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": false
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "UNAVAILABLE_OFFLINE_NO_LOCAL",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": false,
+        "final_target": "UNAVAILABLE_OFFLINE_NO_LOCAL",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "PRIVACY_OR_OFFLINE_BLOCKED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "UNAVAILABLE_OFFLINE_NO_LOCAL",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": false
+        }
+      }
+    },
+    {
+      "id": "s27_l4_severe_thermal_hard_offload_on_warm_cloud",
+      "query": "Compare those two options for battery life.",
+      "session_state": {
+        "session_id": "sess_warm_web_gemini",
+        "turn_index": 1,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "google/gemini-2.5-flash",
+        "cached_cloud_prefix_tokens": 2048,
+        "seconds_since_last_cloud_turn": 25.0,
+        "consecutive_cloud_turns": 1,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "SEVERE",
+          "headroom": 1.05,
+          "effective_status": "SEVERE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "HARD_GATE_BYPASS",
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.00032805000000000003,
+        "effective_cloud_input_cost_usd": 0.00032805000000000003,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "L4_L5_HARD_OFFLOAD"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_gemini",
+          "turn_index": 2,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_DIRECT_LLM",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 459,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s28_l1_empty_input_rejected_on_warm_cloud",
+      "query": "   \t\n  ",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "REJECTED_INVALID_INPUT",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": false,
+        "final_target": "REJECTED_INVALID_INPUT",
+        "final_cloud_mode": "NONE",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "PRIVACY_OR_OFFLINE_BLOCKED"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "REJECTED_INVALID_INPUT",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 2,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s29_l4_low_ram_no_local_prewarm",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "session_state": {
+        "session_id": "s29",
+        "turn_index": 0,
+        "last_route_target": null,
+        "last_cloud_mode": "NONE",
+        "last_cloud_model_id": null,
+        "cached_cloud_prefix_tokens": 0,
+        "seconds_since_last_cloud_turn": null,
+        "consecutive_cloud_turns": 0,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": false
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 256,
+          "total_mem_mb": 4096,
+          "low_memory": true,
+          "process_pss_mb": 420
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "google/gemini-2.5-flash",
+      "expected": {
+        "base_target": "CLOUD",
+        "base_bypassed_by_hard_gate": true,
+        "base_cloud_allowed": true,
+        "final_target": "CLOUD",
+        "final_cloud_mode": "CLOUD_DIRECT_LLM",
+        "recommend_web_search": false,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": "HARD_GATE_BYPASS",
+        "is_contextual_followup": false,
+        "baseline_cloud_input_cost_usd": 2.37e-05,
+        "effective_cloud_input_cost_usd": 2.37e-05,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.0,
+        "adjusted_cascade_utility": 0.0,
+        "adjusted_cloud_utility": 0.0,
+        "session_reasons": [
+          "HARD_GATE_PRESERVED",
+          "L4_L5_HARD_OFFLOAD"
+        ],
+        "prewarm_hint": "NONE",
+        "updated_session_state": {
+          "session_id": "s29",
+          "turn_index": 1,
+          "last_route_target": "CLOUD",
+          "last_cloud_mode": "CLOUD_DIRECT_LLM",
+          "last_cloud_model_id": "google/gemini-2.5-flash",
+          "cached_cloud_prefix_tokens": 478,
+          "seconds_since_last_cloud_turn": 0.0,
+          "consecutive_cloud_turns": 1,
+          "consecutive_local_turns": 0,
+          "local_model_warm": false,
+          "cloud_connection_warm": true
+        }
+      }
+    },
+    {
+      "id": "s30_stickiness_cap_enforced_with_tight_cap",
+      "query": "Elaborate on that in more detail.",
+      "session_state": {
+        "session_id": "sess_warm_web_claude",
+        "turn_index": 2,
+        "last_route_target": "CLOUD",
+        "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+        "cached_cloud_prefix_tokens": 4096,
+        "seconds_since_last_cloud_turn": 270.0,
+        "consecutive_cloud_turns": 2,
+        "consecutive_local_turns": 0,
+        "local_model_warm": false,
+        "cloud_connection_warm": true
+      },
+      "elapsed_seconds": null,
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.05,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "privacy_mode": "strict_local",
+      "device_context": {
+        "platform": "android",
+        "os_api_level": 35,
+        "device_model": "Pixel 9",
+        "battery": {
+          "level_pct": 80,
+          "is_charging": false,
+          "temperature_c": 30.0,
+          "power_save_mode": false
+        },
+        "thermal": {
+          "status": "NONE",
+          "headroom": null,
+          "effective_status": "NONE"
+        },
+        "memory": {
+          "avail_mem_mb": 4096,
+          "total_mem_mb": 8192,
+          "low_memory": false,
+          "process_pss_mb": null
+        },
+        "network": {
+          "is_connected": true,
+          "is_validated": true,
+          "is_metered": false,
+          "transport": "WIFI",
+          "downstream_kbps": 50000
+        },
+        "local_engine": {
+          "runtime": "litert_lm",
+          "model_id": "gemma3-1b-it-int4",
+          "backend": "GPU",
+          "is_loaded": true
+        }
+      },
+      "enable_cascade": true,
+      "preset": "BALANCED",
+      "cloud_model_id": "anthropic/claude-3.5-sonnet",
+      "expected": {
+        "base_target": "LOCAL_THEN_CASCADE",
+        "base_bypassed_by_hard_gate": false,
+        "base_cloud_allowed": true,
+        "final_target": "LOCAL_THEN_CASCADE",
+        "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+        "recommend_web_search": true,
+        "cache_hit_expected": false,
+        "cache_invalidated_reason": null,
+        "is_contextual_followup": true,
+        "baseline_cloud_input_cost_usd": 0.0,
+        "effective_cloud_input_cost_usd": 0.0,
+        "cache_cost_savings_usd": 0.0,
+        "adjusted_local_utility": 0.5563516970236332,
+        "adjusted_cascade_utility": 0.5994653815798052,
+        "adjusted_cloud_utility": 0.5134633163912606,
+        "session_reasons": [
+          "WARM_CLOUD_CACHE_ELIGIBLE",
+          "CONTEXTUAL_FOLLOWUP_DETECTED",
+          "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+          "CONTEXT_SWITCH_COHERENCE_PENALTY",
+          "TTL_EXPIRY_BOUNCE_RISK",
+          "SESSION_STICKINESS_CAPPED"
+        ],
+        "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+        "updated_session_state": {
+          "session_id": "sess_warm_web_claude",
+          "turn_index": 3,
+          "last_route_target": "LOCAL_THEN_CASCADE",
+          "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+          "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "cached_cloud_prefix_tokens": 4096,
+          "seconds_since_last_cloud_turn": 270.0,
+          "consecutive_cloud_turns": 0,
+          "consecutive_local_turns": 1,
+          "local_model_warm": true,
+          "cloud_connection_warm": true
+        }
+      }
+    }
+  ],
+  "followup_detector_cases": [
+    {
+      "id": "f01_anaphora_compare_those",
+      "query": "Compare those two approaches for Android GPU memory.",
+      "expected_is_followup": true
+    },
+    {
+      "id": "f02_anaphora_why_did_that",
+      "query": "Why did that happen during Q4?",
+      "expected_is_followup": true
+    },
+    {
+      "id": "f03_anaphora_second_one",
+      "query": "What about the second one?",
+      "expected_is_followup": true
+    },
+    {
+      "id": "f04_anaphora_elaborate",
+      "query": "Elaborate on that point.",
+      "expected_is_followup": true
+    },
+    {
+      "id": "f05_anaphora_hyphen_followup",
+      "query": "Quick follow-up on the pricing chart.",
+      "expected_is_followup": true
+    },
+    {
+      "id": "f06_nfkc_fullwidth_prefix",
+      "query": "Ｗｈａｔ about latency on Pixel 9?",
+      "expected_is_followup": true
+    },
+    {
+      "id": "f07_standalone_local_transform",
+      "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+      "expected_is_followup": false
+    },
+    {
+      "id": "f08_standalone_comparison_no_anaphora",
+      "query": "Compare React Native versus Flutter for Android.",
+      "expected_is_followup": false
+    },
+    {
+      "id": "f09_ascii_boundary_nonmatch",
+      "query": "Check comparethose and whyisthat identifiers in code.",
+      "expected_is_followup": false
+    },
+    {
+      "id": "f10_empty_whitespace",
+      "query": "  \t\n ",
+      "expected_is_followup": false
+    }
+  ],
+  "multiturn_sequence_cases": [
+    {
+      "id": "seq01_research_followup_local_expiry",
+      "session_id": "seq01",
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "preset": "BALANCED",
+      "turns": [
+        {
+          "turn_index": 0,
+          "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+          "elapsed_seconds": null,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "CLOUD",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "NO_PRIOR_CLOUD_CACHE",
+            "is_contextual_followup": false,
+            "baseline_cloud_input_cost_usd": 0.002757,
+            "effective_cloud_input_cost_usd": 0.002757,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.11582772044716286,
+            "adjusted_cascade_utility": 0.33753870319718093,
+            "adjusted_cloud_utility": 0.4523194666252484,
+            "session_reasons": [
+              "CACHE_MISS_NO_PRIOR_CLOUD_CACHE"
+            ],
+            "prewarm_hint": "PREWARM_CLOUD_TLS",
+            "updated_session_state": {
+              "session_id": "seq01",
+              "turn_index": 1,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 1239,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 1,
+              "consecutive_local_turns": 0,
+              "local_model_warm": false,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 1,
+          "query": "Compare those two options for battery life.",
+          "elapsed_seconds": 25.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL_THEN_CASCADE",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": true,
+            "cache_invalidated_reason": null,
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.00645,
+            "effective_cloud_input_cost_usd": 0.00291885,
+            "cache_cost_savings_usd": 0.00353115,
+            "adjusted_local_utility": 0.6070371000919615,
+            "adjusted_cascade_utility": 0.6246769264721382,
+            "adjusted_cloud_utility": 0.7093782592004345,
+            "session_reasons": [
+              "WARM_CLOUD_CACHE_ELIGIBLE",
+              "CONTEXTUAL_FOLLOWUP_DETECTED",
+              "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+              "CONTEXT_SWITCH_COHERENCE_PENALTY",
+              "TTL_EXPIRY_BOUNCE_RISK",
+              "SESSION_STICKINESS_CAPPED",
+              "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+              "CLOUD_KV_CACHE_HIT_EXPECTED"
+            ],
+            "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+            "updated_session_state": {
+              "session_id": "seq01",
+              "turn_index": 2,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 2470,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 2,
+              "consecutive_local_turns": 0,
+              "local_model_warm": false,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 2,
+          "query": "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+          "elapsed_seconds": 30.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "LOCAL",
+            "final_cloud_mode": "NONE",
+            "recommend_web_search": false,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "CLOUD_MODE_MISMATCH",
+            "is_contextual_followup": false,
+            "baseline_cloud_input_cost_usd": 0.0,
+            "effective_cloud_input_cost_usd": 0.0,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.9452313754480951,
+            "adjusted_cascade_utility": 0.8441885697472677,
+            "adjusted_cloud_utility": 0.7893333926819077,
+            "session_reasons": [
+              "CACHE_MISS_CLOUD_MODE_MISMATCH"
+            ],
+            "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+            "updated_session_state": {
+              "session_id": "seq01",
+              "turn_index": 3,
+              "last_route_target": "LOCAL",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 2470,
+              "seconds_since_last_cloud_turn": 30.0,
+              "consecutive_cloud_turns": 0,
+              "consecutive_local_turns": 1,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 3,
+          "query": "Compare the latest 2026 Qualcomm Hexagon NPU versus MediaTek Dimensity NPU benchmarks for on-device LLMs.",
+          "elapsed_seconds": 300.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "CLOUD",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "TTL_EXPIRED",
+            "is_contextual_followup": false,
+            "baseline_cloud_input_cost_usd": 0.010191,
+            "effective_cloud_input_cost_usd": 0.01273875,
+            "cache_cost_savings_usd": -0.0025477499999999997,
+            "adjusted_local_utility": 0.2286543154219477,
+            "adjusted_cascade_utility": 0.3662559812161558,
+            "adjusted_cloud_utility": 0.40730774667725833,
+            "session_reasons": [
+              "CACHE_MISS_TTL_EXPIRED"
+            ],
+            "prewarm_hint": "NONE",
+            "updated_session_state": {
+              "session_id": "seq01",
+              "turn_index": 4,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 1247,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 1,
+              "consecutive_local_turns": 0,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 4,
+          "query": "Elaborate on that in more detail.",
+          "elapsed_seconds": 20.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL_THEN_CASCADE",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": true,
+            "cache_invalidated_reason": null,
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.006468,
+            "effective_cloud_input_cost_usd": 0.00291405,
+            "cache_cost_savings_usd": 0.0035539499999999997,
+            "adjusted_local_utility": 0.5328829655222319,
+            "adjusted_cascade_utility": 0.5841061130693094,
+            "adjusted_cloud_utility": 0.6399945848898594,
+            "session_reasons": [
+              "WARM_CLOUD_CACHE_ELIGIBLE",
+              "CONTEXTUAL_FOLLOWUP_DETECTED",
+              "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+              "CONTEXT_SWITCH_COHERENCE_PENALTY",
+              "TTL_EXPIRY_BOUNCE_RISK",
+              "SESSION_STICKINESS_CAPPED",
+              "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+              "CLOUD_KV_CACHE_HIT_EXPECTED"
+            ],
+            "prewarm_hint": "NONE",
+            "updated_session_state": {
+              "session_id": "seq01",
+              "turn_index": 5,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 2476,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 2,
+              "consecutive_local_turns": 0,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "seq02_pii_interleaved_warm_session",
+      "session_id": "seq02",
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.05,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "preset": "BALANCED",
+      "turns": [
+        {
+          "turn_index": 0,
+          "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+          "elapsed_seconds": null,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "CLOUD",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "NO_PRIOR_CLOUD_CACHE",
+            "is_contextual_followup": false,
+            "baseline_cloud_input_cost_usd": 0.002757,
+            "effective_cloud_input_cost_usd": 0.002757,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.11582772044716286,
+            "adjusted_cascade_utility": 0.33753870319718093,
+            "adjusted_cloud_utility": 0.4523194666252484,
+            "session_reasons": [
+              "CACHE_MISS_NO_PRIOR_CLOUD_CACHE"
+            ],
+            "prewarm_hint": "PREWARM_CLOUD_TLS",
+            "updated_session_state": {
+              "session_id": "seq02",
+              "turn_index": 1,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 1239,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 1,
+              "consecutive_local_turns": 0,
+              "local_model_warm": false,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 1,
+          "query": "Compare those options for SSN 123-45-6789 and email alice@example.com.",
+          "elapsed_seconds": 20.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL",
+            "base_bypassed_by_hard_gate": true,
+            "base_cloud_allowed": false,
+            "final_target": "LOCAL",
+            "final_cloud_mode": "NONE",
+            "recommend_web_search": false,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.0,
+            "effective_cloud_input_cost_usd": 0.0,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.0,
+            "adjusted_cascade_utility": 0.0,
+            "adjusted_cloud_utility": 0.0,
+            "session_reasons": [
+              "HARD_GATE_PRESERVED",
+              "PRIVACY_OR_OFFLINE_BLOCKED"
+            ],
+            "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+            "updated_session_state": {
+              "session_id": "seq02",
+              "turn_index": 2,
+              "last_route_target": "LOCAL",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 1239,
+              "seconds_since_last_cloud_turn": 20.0,
+              "consecutive_cloud_turns": 0,
+              "consecutive_local_turns": 1,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 2,
+          "query": "Elaborate on that in more detail.",
+          "elapsed_seconds": 15.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL_THEN_CASCADE",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": true,
+            "cache_invalidated_reason": null,
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.006444,
+            "effective_cloud_input_cost_usd": 0.0029128500000000002,
+            "cache_cost_savings_usd": 0.00353115,
+            "adjusted_local_utility": 0.5322162197999486,
+            "adjusted_cascade_utility": 0.5836697568659005,
+            "adjusted_cloud_utility": 0.6393278391675761,
+            "session_reasons": [
+              "WARM_CLOUD_CACHE_ELIGIBLE",
+              "CONTEXTUAL_FOLLOWUP_DETECTED",
+              "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+              "CONTEXT_SWITCH_COHERENCE_PENALTY",
+              "TTL_EXPIRY_BOUNCE_RISK",
+              "SESSION_STICKINESS_CAPPED",
+              "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+              "CLOUD_KV_CACHE_HIT_EXPECTED"
+            ],
+            "prewarm_hint": "NONE",
+            "updated_session_state": {
+              "session_id": "seq02",
+              "turn_index": 3,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 2468,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 1,
+              "consecutive_local_turns": 0,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 3,
+          "query": "Rewrite this paragraph to sound more concise: We are writing to inform you that our office hours will change next month.",
+          "elapsed_seconds": 265.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "LOCAL",
+            "final_cloud_mode": "NONE",
+            "recommend_web_search": false,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "CLOUD_MODE_MISMATCH",
+            "is_contextual_followup": false,
+            "baseline_cloud_input_cost_usd": 0.0,
+            "effective_cloud_input_cost_usd": 0.0,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.9453435963338613,
+            "adjusted_cascade_utility": 0.8442702454021689,
+            "adjusted_cloud_utility": 0.7894579988989934,
+            "session_reasons": [
+              "CACHE_MISS_CLOUD_MODE_MISMATCH"
+            ],
+            "prewarm_hint": "KEEP_CLOUD_CACHE_WARM",
+            "updated_session_state": {
+              "session_id": "seq02",
+              "turn_index": 4,
+              "last_route_target": "LOCAL",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 2468,
+              "seconds_since_last_cloud_turn": 265.0,
+              "consecutive_cloud_turns": 0,
+              "consecutive_local_turns": 1,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "seq03_model_switch_and_offline_recovery",
+      "session_id": "seq03",
+      "session_config": {
+        "cache_ttl_seconds": 300.0,
+        "cache_read_multiplier": 0.1,
+        "cache_write_multiplier": 1.25,
+        "min_cacheable_prefix_tokens": 1024,
+        "estimated_turn_reply_tokens": 320,
+        "context_switch_quality_penalty": 0.05,
+        "anaphora_followup_quality_penalty": 0.09,
+        "ttl_expiry_bounce_risk_weight": 0.5,
+        "max_session_utility_adjustment": 0.2,
+        "prewarm_cloud_p_threshold": 0.6,
+        "prewarm_local_p_threshold": 0.35,
+        "prewarm_ttl_refresh_margin_s": 45.0
+      },
+      "preset": "BALANCED",
+      "turns": [
+        {
+          "turn_index": 0,
+          "query": "What are the latest 2026 benchmarks for LiteRT-LM vs ExecuTorch on Android?",
+          "elapsed_seconds": null,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "google/gemini-2.5-flash",
+          "expected": {
+            "base_target": "CLOUD",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "NO_PRIOR_CLOUD_CACHE",
+            "is_contextual_followup": false,
+            "baseline_cloud_input_cost_usd": 0.00013785,
+            "effective_cloud_input_cost_usd": 0.00013785,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.11582772044716286,
+            "adjusted_cascade_utility": 0.4294358840953001,
+            "adjusted_cloud_utility": 0.5822929211707032,
+            "session_reasons": [
+              "CACHE_MISS_NO_PRIOR_CLOUD_CACHE"
+            ],
+            "prewarm_hint": "PREWARM_CLOUD_TLS",
+            "updated_session_state": {
+              "session_id": "seq03",
+              "turn_index": 1,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "google/gemini-2.5-flash",
+              "cached_cloud_prefix_tokens": 1239,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 1,
+              "consecutive_local_turns": 0,
+              "local_model_warm": false,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 1,
+          "query": "Compare those two options for battery life.",
+          "elapsed_seconds": 30.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "google/gemini-2.5-flash",
+          "expected": {
+            "base_target": "LOCAL_THEN_CASCADE",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": true,
+            "cache_invalidated_reason": null,
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.0003225,
+            "effective_cloud_input_cost_usd": 0.00015523500000000001,
+            "cache_cost_savings_usd": 0.00016726499999999996,
+            "adjusted_local_utility": 0.6013732699358859,
+            "adjusted_cascade_utility": 0.6570051893785122,
+            "adjusted_cloud_utility": 0.7544224290443587,
+            "session_reasons": [
+              "WARM_CLOUD_CACHE_ELIGIBLE",
+              "CONTEXTUAL_FOLLOWUP_DETECTED",
+              "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+              "CONTEXT_SWITCH_COHERENCE_PENALTY",
+              "TTL_EXPIRY_BOUNCE_RISK",
+              "SESSION_STICKINESS_CAPPED",
+              "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD",
+              "CLOUD_KV_CACHE_HIT_EXPECTED"
+            ],
+            "prewarm_hint": "PREWARM_LOCAL_ENGINE",
+            "updated_session_state": {
+              "session_id": "seq03",
+              "turn_index": 2,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "google/gemini-2.5-flash",
+              "cached_cloud_prefix_tokens": 2470,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 2,
+              "consecutive_local_turns": 0,
+              "local_model_warm": false,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 2,
+          "query": "Elaborate on that in more detail.",
+          "elapsed_seconds": 30.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL_THEN_CASCADE",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "MODEL_ID_MISMATCH",
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.010137,
+            "effective_cloud_input_cost_usd": 0.01267125,
+            "cache_cost_savings_usd": -0.00253425,
+            "adjusted_local_utility": 0.5239913108926968,
+            "adjusted_cascade_utility": 0.5782869101460721,
+            "adjusted_cloud_utility": 0.6311029302603243,
+            "session_reasons": [
+              "CACHE_MISS_MODEL_ID_MISMATCH",
+              "CONTEXTUAL_FOLLOWUP_DETECTED",
+              "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+              "CONTEXT_SWITCH_COHERENCE_PENALTY",
+              "SESSION_STICKINESS_CAPPED",
+              "SESSION_OVERRIDE_LOCAL_THEN_CASCADE_TO_CLOUD"
+            ],
+            "prewarm_hint": "NONE",
+            "updated_session_state": {
+              "session_id": "seq03",
+              "turn_index": 3,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 1229,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 3,
+              "consecutive_local_turns": 0,
+              "local_model_warm": false,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 3,
+          "query": "Why did that happen?",
+          "elapsed_seconds": 20.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": false,
+              "is_validated": false,
+              "is_metered": false,
+              "transport": "NONE",
+              "downstream_kbps": null
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL",
+            "base_bypassed_by_hard_gate": true,
+            "base_cloud_allowed": false,
+            "final_target": "LOCAL",
+            "final_cloud_mode": "NONE",
+            "recommend_web_search": false,
+            "cache_hit_expected": false,
+            "cache_invalidated_reason": "PRIVACY_OR_OFFLINE_BLOCKED",
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.0,
+            "effective_cloud_input_cost_usd": 0.0,
+            "cache_cost_savings_usd": 0.0,
+            "adjusted_local_utility": 0.0,
+            "adjusted_cascade_utility": 0.0,
+            "adjusted_cloud_utility": 0.0,
+            "session_reasons": [
+              "HARD_GATE_PRESERVED",
+              "PRIVACY_OR_OFFLINE_BLOCKED"
+            ],
+            "prewarm_hint": "NONE",
+            "updated_session_state": {
+              "session_id": "seq03",
+              "turn_index": 4,
+              "last_route_target": "LOCAL",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 1229,
+              "seconds_since_last_cloud_turn": 20.0,
+              "consecutive_cloud_turns": 0,
+              "consecutive_local_turns": 1,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        },
+        {
+          "turn_index": 4,
+          "query": "Can you explain the trade-offs you mentioned?",
+          "elapsed_seconds": 25.0,
+          "privacy_mode": "strict_local",
+          "device_context": {
+            "platform": "android",
+            "os_api_level": 35,
+            "device_model": "Pixel 9",
+            "battery": {
+              "level_pct": 80,
+              "is_charging": false,
+              "temperature_c": 30.0,
+              "power_save_mode": false
+            },
+            "thermal": {
+              "status": "NONE",
+              "headroom": null,
+              "effective_status": "NONE"
+            },
+            "memory": {
+              "avail_mem_mb": 4096,
+              "total_mem_mb": 8192,
+              "low_memory": false,
+              "process_pss_mb": null
+            },
+            "network": {
+              "is_connected": true,
+              "is_validated": true,
+              "is_metered": false,
+              "transport": "WIFI",
+              "downstream_kbps": 50000
+            },
+            "local_engine": {
+              "runtime": "litert_lm",
+              "model_id": "gemma3-1b-it-int4",
+              "backend": "GPU",
+              "is_loaded": true
+            }
+          },
+          "cloud_model_id": "anthropic/claude-3.5-sonnet",
+          "expected": {
+            "base_target": "LOCAL",
+            "base_bypassed_by_hard_gate": false,
+            "base_cloud_allowed": true,
+            "final_target": "CLOUD",
+            "final_cloud_mode": "CLOUD_WEB_RESEARCH",
+            "recommend_web_search": true,
+            "cache_hit_expected": true,
+            "cache_invalidated_reason": null,
+            "is_contextual_followup": true,
+            "baseline_cloud_input_cost_usd": 0.006423,
+            "effective_cloud_input_cost_usd": 0.0031047,
+            "cache_cost_savings_usd": 0.0033182999999999997,
+            "adjusted_local_utility": 0.6383378610140547,
+            "adjusted_cascade_utility": 0.6410301347657018,
+            "adjusted_cloud_utility": 0.7385142997830749,
+            "session_reasons": [
+              "WARM_CLOUD_CACHE_ELIGIBLE",
+              "CONTEXTUAL_FOLLOWUP_DETECTED",
+              "FOLLOWUP_INHERITED_CLOUD_WEB_MODE",
+              "CONTEXT_SWITCH_COHERENCE_PENALTY",
+              "TTL_EXPIRY_BOUNCE_RISK",
+              "SESSION_STICKINESS_CAPPED",
+              "SESSION_OVERRIDE_LOCAL_TO_CLOUD",
+              "CLOUD_KV_CACHE_HIT_EXPECTED"
+            ],
+            "prewarm_hint": "NONE",
+            "updated_session_state": {
+              "session_id": "seq03",
+              "turn_index": 5,
+              "last_route_target": "CLOUD",
+              "last_cloud_mode": "CLOUD_WEB_RESEARCH",
+              "last_cloud_model_id": "anthropic/claude-3.5-sonnet",
+              "cached_cloud_prefix_tokens": 2461,
+              "seconds_since_last_cloud_turn": 0.0,
+              "consecutive_cloud_turns": 1,
+              "consecutive_local_turns": 0,
+              "local_model_warm": true,
+              "cloud_connection_warm": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

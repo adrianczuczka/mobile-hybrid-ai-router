@@ -362,3 +362,15 @@ mobile-hybrid-ai-router/
    - `RouterClassifier` interface/Protocol (implemented by `MlRouterClassifier`), `SemanticEmbeddingProvider`, `EmbeddingLinearRouterClassifier` (pure IEEE-754 double dot-product + temperature-scaled softmax over L2-normalized embeddings + optional norm-balanced/clipped dense features, parity `<= 1e-12`).
    - `LiteRtEmbeddingProvider` in `:ondevice-llm` wraps `com.google.ai.edge.litertlm.EmbeddingEngine` behind `LiteRtEmbeddingRuntimeAdapter` (zero new Gradle deps, zero fake embeddings in `src/main/`).
 
+---
+
+## 9. v3 Extensions — Payload-Aware OOD Brain & Multi-Turn KV-Cache Session Router
+
+> Strictly additive / opt-in extensions built in two parallel non-overlapping tracks; 100% of v1 and v2 contracts remain untouched and verified.
+
+| Track | Scope & Artifacts | Status |
+|---|---|---|
+| **v3-OOD Brain (Option 2)** | Linear-time `PayloadSplitter` + `PayloadAwareRouterClassifier` (`payload_splitter.py`/`v3_classifier.py` ↔ `PayloadSplitter.kt`/`PayloadAwareRouterClassifier.kt`), zero-leakage `shared/router_model/router_model_v2_balanced.json` (`OOD 63.3% → 86.7%`, `Bench 97.3% → 98.0%`, `35%` faster `0.749 ms` P50), real SHA-256 `train_embedding_head.py` CLI (MediaPipe-style canary cosine `>= 0.95`), `42/42` Py↔Kt golden vectors (`shared/conformance/golden_v3_ood_brain.json`), `evals/results/v3_ood_brain_{report.md,metrics.json}` | DONE |
+| **v3-Session Cache Router (Option 3)** | `SessionCacheRouter` (`session_router.py` ↔ `SessionCacheRouter.kt`) composing over `ExpectedUtilityRouter` for 300s ephemeral cloud KV-cache TTLs (`0.05×–0.10×` read / `1.25×` write), mode/model cache invalidation, contextual follow-up continuity (`6.25%–12.50% → 100%`, `0` bad Cloud→Local bounces, `54.6%–71.0%` cached input savings), Apple-style `PrewarmHint` signals, strict PII/offline override safety (`0` leaks), `15`-session/`75`-turn disjoint `evals/datasets/multiturn_sessions.jsonl`, `54/54` Py↔Kt golden vectors (`shared/conformance/golden_v3_session_routing.json`), `evals/results/v3_session_cache_{report.md,metrics.json}` | DONE |
+
+- **Combined Full Verification Gate**: `ruff` 0 errors, `mypy` 0 errors across 56 source files, `245/245` Python tests, `152/152` Android tests (0 Kotlin compiler warnings) + `app-debug.apk`, and `295/295` E2E tests.
