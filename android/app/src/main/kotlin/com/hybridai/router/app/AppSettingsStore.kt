@@ -2,6 +2,7 @@ package com.hybridai.router.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.ondevice.LlmBackend
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ data class AppSettings(
     val apiAuthToken: String = "",
     val privacyMode: PrivacyMode = PrivacyMode.STRICT_LOCAL,
     val preferredBackend: LlmBackend = LlmBackend.GPU,
+    val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
 )
 
 interface SettingsRepository {
@@ -23,12 +25,13 @@ interface SettingsRepository {
     fun updateApiAuthToken(token: String)
     fun updatePrivacyMode(mode: PrivacyMode)
     fun updatePreferredBackend(backend: LlmBackend)
+    fun updateRoutingStrategy(strategy: RoutingStrategy)
 }
 
 /**
  * Persistent [SharedPreferences]-backed settings store for `:app`.
  *
- * Defaults to [PrivacyMode.STRICT_LOCAL] and [BuildConfig.DEFAULT_BACKEND_URL].
+ * Defaults to [PrivacyMode.STRICT_LOCAL], [RoutingStrategy.V1_STATIC_ML], and [BuildConfig.DEFAULT_BACKEND_URL].
  */
 class AppSettingsStore(
     private val prefs: SharedPreferences,
@@ -65,6 +68,11 @@ class AppSettingsStore(
         _settings.update { it.copy(preferredBackend = backend) }
     }
 
+    override fun updateRoutingStrategy(strategy: RoutingStrategy) {
+        prefs.edit().putString(KEY_ROUTING_STRATEGY, strategy.wireValue).apply()
+        _settings.update { it.copy(routingStrategy = strategy) }
+    }
+
     private fun readInitialSettings(): AppSettings {
         val url = prefs.getString(KEY_BACKEND_URL, null)
             ?.takeIf { it.isNotBlank() }
@@ -76,11 +84,15 @@ class AppSettingsStore(
         val backend = prefs.getString(KEY_PREFERRED_BACKEND, null)
             ?.let { raw -> runCatching { LlmBackend.valueOf(raw) }.getOrNull() }
             ?: LlmBackend.GPU
+        val routingStrategy = prefs.getString(KEY_ROUTING_STRATEGY, null)
+            ?.let { raw -> RoutingStrategy.fromWireValue(raw) }
+            ?: RoutingStrategy.V1_STATIC_ML
         return AppSettings(
             backendBaseUrl = url,
             apiAuthToken = token,
             privacyMode = privacyMode,
             preferredBackend = backend,
+            routingStrategy = routingStrategy,
         )
     }
 
@@ -90,5 +102,6 @@ class AppSettingsStore(
         private const val KEY_AUTH_TOKEN: String = "api_auth_token"
         private const val KEY_PRIVACY_MODE: String = "privacy_mode"
         private const val KEY_PREFERRED_BACKEND: String = "preferred_backend"
+        private const val KEY_ROUTING_STRATEGY: String = "routing_strategy"
     }
 }

@@ -374,3 +374,16 @@ mobile-hybrid-ai-router/
 | **v3-Session Cache Router (Option 3)** | `SessionCacheRouter` (`session_router.py` ↔ `SessionCacheRouter.kt`) composing over `ExpectedUtilityRouter` for 300s ephemeral cloud KV-cache TTLs (`0.05×–0.10×` read / `1.25×` write), mode/model cache invalidation, contextual follow-up continuity (`6.25%–12.50% → 100%`, `0` bad Cloud→Local bounces, `54.6%–71.0%` cached input savings), Apple-style `PrewarmHint` signals, strict PII/offline override safety (`0` leaks), `15`-session/`75`-turn disjoint `evals/datasets/multiturn_sessions.jsonl`, `54/54` Py↔Kt golden vectors (`shared/conformance/golden_v3_session_routing.json`), `evals/results/v3_session_cache_{report.md,metrics.json}` | DONE |
 
 - **Combined Full Verification Gate**: `ruff` 0 errors, `mypy` 0 errors across 56 source files, `245/245` Python tests, `152/152` Android tests (0 Kotlin compiler warnings) + `app-debug.apk`, and `295/295` E2E tests.
+
+---
+
+## 10. Research Testbed POC (Option B) — 9-Strategy Arena & Live Android Strategy Switcher
+
+> Positions `mobile-hybrid-ai-router` as a reproducible hybrid-inference research testbed + Android reference runtime comparing 9 orchestration strategies offline/profiled and 7 live switchable strategies on-device, with zero breaking changes to v1/v2/v3 contracts.
+
+| Track | Scope & Artifacts | Status |
+|---|---|---|
+| **Track 1 — 9-Strategy Python Research Arena & `by_strategy` Import** | `evals/src/router_evals/benchmark/strategy_arena.py` (`HybridStrategy` protocol, 9 strategies incl. `availability_hybrid` Firebase-style & `local_first_early_abort_cascade`, `EmbeddingHeadStrategy` + `register_strategy` plug-in seam, `live_quality_grades` `[LIVE_MEASURED]` override), `evals/results/strategy_arena_{report.md,metrics.json,dashboard.svg,dashboard.png}`, `evals/tests/test_strategy_arena.py`, additive `by_strategy` grouping in `android_import.py` + `test_android_import.py` | DONE |
+| **Track 2 — Live Android 7-Strategy Switcher & Strategy Telemetry** | `RoutingStrategy.kt` (`V1_STATIC_ML` default, `V2_EXPECTED_UTILITY`, `V3_FULL_STACK`, `LOCAL_FIRST_CASCADE`, `AVAILABILITY_HYBRID`, `ALWAYS_LOCAL`, `ALWAYS_CLOUD_WEB`), additive `SyncV3BalancedModelAssetsTask` (`assets/router_model_v3/router_model_v2_balanced.json`, keeping v1's 4-file `SyncRouterModelAssetsTask` untouched), `AppContainer.kt` + `HybridQueryOrchestrator.kt` + `RouterViewModel.kt` + `HybridRouterScreen.kt` (`StrategySelectorRow` + `"Reset Cache"` chip) + `TurnCard.kt` (Cloud Tier / KV-cache / Prewarm rationale lines), additive `routing_strategy` on `TelemetrySessionRecord`, `RoutingStrategySwitcherTest.kt` (10 new tests) | DONE |
+
+- **Full Uncontended Verification Gate**: `ruff` 0 errors, `mypy` 0 errors across 57 source files, `251/251` Python tests, `163/163` Android tests (0 Kotlin compiler warnings) + `app-debug.apk`, and `295/295` E2E tests.

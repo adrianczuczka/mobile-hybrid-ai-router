@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import time
 from dataclasses import replace
@@ -861,6 +862,7 @@ class TestIteration5LinearOverlapAndProtectedRanges:
             ),
         )
         for label, payload, expected_spans, expected_redacted in cases:
+            gc.collect()
             t0 = time.process_time_ns()
             res = detector.scan(payload)
             cpu_ms = (time.process_time_ns() - t0) / 1_000_000.0
@@ -870,6 +872,7 @@ class TestIteration5LinearOverlapAndProtectedRanges:
 
         # Unique non-deduplicated spans also stay linear and preserve exact per-value indexing
         unique_payload = "".join(f"u{i}@b.co " for i in range(1000))
+        gc.collect()
         t0 = time.process_time_ns()
         unique_res = detector.scan(unique_payload)
         unique_cpu_ms = (time.process_time_ns() - t0) / 1_000_000.0

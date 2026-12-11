@@ -55,6 +55,39 @@ abstract class SyncRouterModelAssetsTask : DefaultTask() {
     }
 }
 
+abstract class SyncV3BalancedModelAssetsTask : DefaultTask() {
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val artifactFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun syncArtifacts() {
+        val expectedNames = setOf("router_model_v2_balanced.json")
+        val resolved = artifactFiles.files
+        val missing = expectedNames - resolved.filter { it.isFile }.map { it.name }.toSet()
+        require(missing.isEmpty()) {
+            "Missing required shared/router_model v3 JSON artifact(s): $missing"
+        }
+        val extra = resolved.map { it.name }.toSet() - expectedNames
+        require(extra.isEmpty()) {
+            "Unexpected artifact(s) passed to SyncV3BalancedModelAssetsTask: $extra"
+        }
+        val dstRoot = outputDir.get().asFile
+        fs.sync {
+            into(dstRoot)
+            into("router_model_v3") {
+                from(artifactFiles)
+            }
+        }
+    }
+}
+
 android {
     namespace = "com.hybridai.router.app"
     compileSdk = 35
@@ -137,6 +170,18 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(
             syncTask,
             SyncRouterModelAssetsTask::outputDir,
+        )
+
+        val syncV3Task = tasks.register<SyncV3BalancedModelAssetsTask>(
+            "sync${capName}V3BalancedModelAssets",
+        ) {
+            group = "build"
+            description = "Syncs shared/router_model/router_model_v2_balanced.json into generated ${variant.name} assets."
+            artifactFiles.from(sharedRouterModelDir.file("router_model_v2_balanced.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            syncV3Task,
+            SyncV3BalancedModelAssetsTask::outputDir,
         )
     }
 }

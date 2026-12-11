@@ -11,18 +11,27 @@ import com.hybridai.router.app.network.RouteContextDto
 import com.hybridai.router.app.network.RouteSourceDto
 import com.hybridai.router.core.CascadeDecision
 import com.hybridai.router.core.CloudExecutionMode
+import com.hybridai.router.core.ConversationSessionState
 import com.hybridai.router.core.DeviceContext
+import com.hybridai.router.core.ExpectedUtilityRouter
 import com.hybridai.router.core.HybridRouterEngine
+import com.hybridai.router.core.IntentClass
+import com.hybridai.router.core.PayloadAwareRouterClassifier
 import com.hybridai.router.core.PiiCategory
 import com.hybridai.router.core.PolicyLevel
 import com.hybridai.router.core.PrefixCascadeAction
 import com.hybridai.router.core.PrefixCascadeUpdate
+import com.hybridai.router.core.PrewarmHint
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.ReasonCode
 import com.hybridai.router.core.RouteDecision
+import com.hybridai.router.core.RouterClassifier
 import com.hybridai.router.core.RoutingTarget
+import com.hybridai.router.core.SessionCacheRouter
+import com.hybridai.router.core.SessionRouteDecision
 import com.hybridai.router.core.StreamingCascadeMonitor
 import com.hybridai.router.core.StreamingCascadeSignal
+import com.hybridai.router.core.UtilityPreset
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LocalLlmEngine
 import com.hybridai.router.ondevice.LocalStreamEvent
@@ -40,6 +49,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -47,10 +57,11 @@ import java.util.UUID
  *
  * Strictly depends on the [LocalLlmEngine] abstraction seam and coordinates:
  * 1. Live [DeviceContext] collection + optional non-mutating [DemoTelemetryOverride]
- * 2. On-device 7-level routing via [HybridRouterEngine]
+ * 2. On-device 7-level routing via [HybridRouterEngine], v2 [ExpectedUtilityRouter],
+ *    v3 [SessionCacheRouter] + [PayloadAwareRouterClassifier], and canonical baselines
  * 3. Hard privacy guarantees (`F13`) and offline/captive-portal safety (`F10`)
- * 4. Streaming local inference, single-hop L7 cascading (`F7`), cloud SSE with safe local fallback (`F1`),
- *    and explicit user "Deepen in Cloud" (`F8`)
+ * 4. Streaming local inference, single-hop L7 cascading (`F7`) + early-abort (`F25`),
+ *    3-tier cloud SSE (`F24`) with safe local fallback (`F1`), and explicit user "Deepen in Cloud" (`F8`)
  * 5. Zero-PII JSONL telemetry export (`F19`) on [ioDispatcher]
  */
 class HybridQueryOrchestrator(
@@ -64,6 +75,7 @@ class HybridQueryOrchestrator(
     private val clock: MonotonicClock = SystemMonotonicClock,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val payloadAwareClassifierProvider: suspend () -> PayloadAwareRouterClassifier? = { null },
 ) {
 
     constructor(
@@ -77,6 +89,7 @@ class HybridQueryOrchestrator(
         clock: MonotonicClock = SystemMonotonicClock,
         defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        payloadAwareClassifier: PayloadAwareRouterClassifier? = null,
     ) : this(
         routerEngineProvider = { routerEngine },
         deviceContextProvider = deviceContextProvider,
@@ -88,6 +101,43 @@ class HybridQueryOrchestrator(
         clock = clock,
         defaultDispatcher = defaultDispatcher,
         ioDispatcher = ioDispatcher,
+        payloadAwareClassifierProvider = { payloadAwareClassifier },
+    )
+
+    private val safeSessionStateId: String = sessionId.trim().ifEmpty { "default" }
+    private val sessionLock = Any()
+    private var sessionState: ConversationSessionState = ConversationSessionState.initial(
+        sessionId = safeSessionStateId,
+    )
+    private var lastSessionTurnNanos: Long? = null
+    private var cachedCloudTurns: Int = 0
+
+    fun resetSessionState() {
+        synchronized(sessionLock) {
+            sessionState = ConversationSessionState.initial(sessionId = safeSessionStateId)
+            lastSessionTurnNanos = null
+            cachedCloudTurns = 0
+        }
+    }
+
+    fun currentSessionState(): ConversationSessionState = synchronized(sessionLock) {
+        sessionState
+    }
+
+    fun sessionCacheTurnCount(): Int = synchronized(sessionLock) {
+        if (sessionState.cachedCloudPrefixTokens > 0) cachedCloudTurns else 0
+    }
+
+    private data class StrategyRoutingMeta(
+        val strategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
+        val cloudExecutionMode: CloudExecutionMode? = null,
+        val cacheHitExpected: Boolean? = null,
+        val prewarmHint: PrewarmHint? = null,
+    )
+
+    private data class StrategyRoutingResult(
+        val decision: RouteDecision,
+        val meta: StrategyRoutingMeta,
     )
 
     suspend fun executeQuery(
@@ -99,6 +149,7 @@ class HybridQueryOrchestrator(
         maxSources: Int = DEFAULT_MAX_SOURCES,
         searchDepth: String = DEFAULT_SEARCH_DEPTH,
         onUpdate: (QueryExecutionUpdate) -> Unit = {},
+        routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     ): QueryExecutionUpdate {
         val routerEngine = routerEngineProvider()
         val effectiveContext = withContext(ioDispatcher) {
@@ -108,15 +159,19 @@ class HybridQueryOrchestrator(
         val turnMetrics = withContext(defaultDispatcher) {
             metricsTracker.startTurn()
         }
-        val decision = withContext(defaultDispatcher) {
-            routerEngine.route(
-                query = rawPrompt,
+        val strategyResult = withContext(defaultDispatcher) {
+            routeWithStrategy(
+                routerEngine = routerEngine,
+                routingStrategy = routingStrategy,
+                rawPrompt = rawPrompt,
                 privacyMode = privacyMode,
-                deviceContext = effectiveContext,
+                effectiveContext = effectiveContext,
                 enableCascade = enableCascade,
-                requestId = turnId,
+                turnId = turnId,
             )
         }
+        val decision = strategyResult.decision
+        val meta = strategyResult.meta
         val measuredRouterMs = turnMetrics.markRoutingComplete()
         if (measuredRouterMs <= 0.0 && decision.routerLatencyMs > 0.0) {
             turnMetrics.recordRouterLatencyMs(decision.routerLatencyMs)
@@ -124,7 +179,11 @@ class HybridQueryOrchestrator(
 
         val initialStage = when (decision.target) {
             RoutingTarget.LOCAL, RoutingTarget.LOCAL_THEN_CASCADE -> "Generating on-device..."
-            RoutingTarget.CLOUD -> "Connecting to cloud research agent..."
+            RoutingTarget.CLOUD -> if (meta.cloudExecutionMode == CloudExecutionMode.CLOUD_DIRECT_LLM) {
+                "Connecting to cloud direct LLM..."
+            } else {
+                "Connecting to cloud research agent..."
+            }
             else -> null
         }
         onUpdate(
@@ -136,6 +195,10 @@ class HybridQueryOrchestrator(
                 streamingStage = initialStage,
                 warnings = decision.warnings,
                 isStreaming = initialStage != null,
+                routingStrategy = meta.strategy,
+                cloudExecutionMode = meta.cloudExecutionMode,
+                cacheHitExpected = meta.cacheHitExpected,
+                prewarmHint = meta.prewarmHint,
             ),
         )
 
@@ -150,6 +213,7 @@ class HybridQueryOrchestrator(
                 effectiveContext = effectiveContext,
                 turnMetrics = turnMetrics,
                 isSimulated = demoOverride.isSimulated,
+                meta = meta,
                 onUpdate = onUpdate,
             )
 
@@ -160,6 +224,7 @@ class HybridQueryOrchestrator(
                 effectiveContext = effectiveContext,
                 turnMetrics = turnMetrics,
                 isSimulated = demoOverride.isSimulated,
+                meta = meta,
                 onUpdate = onUpdate,
             )
 
@@ -173,6 +238,7 @@ class HybridQueryOrchestrator(
                 turnMetrics = turnMetrics,
                 maxSources = maxSources,
                 searchDepth = searchDepth,
+                meta = meta,
                 onUpdate = onUpdate,
             )
 
@@ -186,6 +252,7 @@ class HybridQueryOrchestrator(
                 turnMetrics = turnMetrics,
                 maxSources = maxSources,
                 searchDepth = searchDepth,
+                meta = meta,
                 onUpdate = onUpdate,
             )
         }
@@ -207,6 +274,7 @@ class HybridQueryOrchestrator(
         previousBackend: String? = null,
         previousLocalTtftMs: Double? = null,
         onUpdate: (QueryExecutionUpdate) -> Unit = {},
+        routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     ): QueryExecutionUpdate {
         val routerEngine = routerEngineProvider()
         val freshContext = withContext(ioDispatcher) {
@@ -230,6 +298,7 @@ class HybridQueryOrchestrator(
                 notice = notice,
                 cloudLatencyMs = null,
                 cloudError = null,
+                routingStrategy = routingStrategy,
             )
             onUpdate(blocked)
             return blocked
@@ -261,6 +330,7 @@ class HybridQueryOrchestrator(
                 notice = notice,
                 cloudLatencyMs = null,
                 cloudError = null,
+                routingStrategy = routingStrategy,
             )
             onUpdate(blocked)
             return blocked
@@ -288,6 +358,7 @@ class HybridQueryOrchestrator(
                     notice = notice,
                     cloudLatencyMs = null,
                     cloudError = null,
+                    routingStrategy = routingStrategy,
                 )
                 onUpdate(blocked)
                 return blocked
@@ -324,6 +395,15 @@ class HybridQueryOrchestrator(
         val turnMetrics = withContext(defaultDispatcher) { metricsTracker.startTurn() }
         turnMetrics.recordRouterLatencyMs(originalDecision.routerLatencyMs)
 
+        val deepenCloudMode = routerEngine.recommendCloudExecutionMode(
+            decision = deepenedDecision,
+            isUserDeepen = true,
+        )
+        val deepenMeta = StrategyRoutingMeta(
+            strategy = routingStrategy,
+            cloudExecutionMode = deepenCloudMode.takeUnless { it == CloudExecutionMode.NONE },
+        )
+
         onUpdate(
             QueryExecutionUpdate(
                 turnId = turnId,
@@ -338,13 +418,11 @@ class HybridQueryOrchestrator(
                 canDeepenInCloud = false,
                 isStreaming = true,
                 warnings = deepenedDecision.warnings,
+                routingStrategy = deepenMeta.strategy,
+                cloudExecutionMode = deepenMeta.cloudExecutionMode,
             ),
         )
 
-        val deepenCloudMode = routerEngine.recommendCloudExecutionMode(
-            decision = deepenedDecision,
-            isUserDeepen = true,
-        )
         val request = ResearchRequestDto(
             requestId = "${turnId}_deepen",
             query = outboundQuery,
@@ -372,6 +450,7 @@ class HybridQueryOrchestrator(
             cascadeTriggered = false,
             userDeepened = true,
             initialAnswer = previousLocalAnswer,
+            meta = deepenMeta,
             onUpdate = onUpdate,
         )
 
@@ -409,6 +488,8 @@ class HybridQueryOrchestrator(
                 canDeepenInCloud = false,
                 isStreaming = false,
                 warnings = deepenedDecision.warnings,
+                routingStrategy = deepenMeta.strategy,
+                cloudExecutionMode = deepenMeta.cloudExecutionMode,
             )
             appendTelemetryRecord(
                 turnId = "${turnId}_deepen",
@@ -425,6 +506,7 @@ class HybridQueryOrchestrator(
                 cloudLatencyMs = done.clientTotalMs,
                 actualCostUsd = done.response.usage.totalCostUsd,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = deepenMeta.strategy,
             )
             onUpdate(result)
             return result
@@ -450,6 +532,7 @@ class HybridQueryOrchestrator(
             notice = warnMsg,
             cloudLatencyMs = err?.clientTotalMs,
             cloudError = err?.error,
+            routingStrategy = routingStrategy,
         )
         onUpdate(preserved)
         return preserved
@@ -469,6 +552,7 @@ class HybridQueryOrchestrator(
         notice: String,
         cloudLatencyMs: Double?,
         cloudError: CloudApiError?,
+        routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     ): QueryExecutionUpdate = QueryExecutionUpdate(
         turnId = turnId,
         phase = TurnPhase.COMPLETED,
@@ -490,6 +574,7 @@ class HybridQueryOrchestrator(
         warnings = (originalDecision.warnings + notice).distinct(),
         errorMessage = notice,
         cloudError = cloudError,
+        routingStrategy = routingStrategy,
     )
 
     private suspend fun handleTerminalGuard(
@@ -499,6 +584,7 @@ class HybridQueryOrchestrator(
         effectiveContext: DeviceContext,
         turnMetrics: TurnMetricsHandle,
         isSimulated: Boolean,
+        meta: StrategyRoutingMeta,
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): QueryExecutionUpdate {
         val metrics = withContext(defaultDispatcher) { turnMetrics.finish() }
@@ -511,9 +597,16 @@ class HybridQueryOrchestrator(
             }
 
             RoutingTarget.UNAVAILABLE_OFFLINE_NO_LOCAL -> {
-                ExecutionPath.UNAVAILABLE_OFFLINE_NO_LOCAL to
+                val isOnlineValidated = effectiveContext.network.isConnected && effectiveContext.network.isValidated
+                val msg = if (meta.strategy == RoutingStrategy.ALWAYS_LOCAL && isOnlineValidated) {
+                    decision.explanation.ifBlank {
+                        "Always Local strategy requires a loaded on-device model (cloud routing is disabled)."
+                    }
+                } else {
                     "Unavailable offline: no validated network connection and no local model is loaded. " +
-                    "Reconnect to the network or load an on-device model."
+                        "Reconnect to the network or load an on-device model."
+                }
+                ExecutionPath.UNAVAILABLE_OFFLINE_NO_LOCAL to msg
             }
 
             else -> {
@@ -534,6 +627,10 @@ class HybridQueryOrchestrator(
             isStreaming = false,
             warnings = decision.warnings,
             errorMessage = message,
+            routingStrategy = meta.strategy,
+            cloudExecutionMode = null,
+            cacheHitExpected = meta.cacheHitExpected,
+            prewarmHint = meta.prewarmHint,
         )
         appendTelemetryRecord(
             turnId = turnId,
@@ -546,6 +643,7 @@ class HybridQueryOrchestrator(
             backend = null,
             actualCostUsd = 0.0,
             isSimulated = isSimulated,
+            routingStrategy = meta.strategy,
         )
         onUpdate(update)
         return update
@@ -558,6 +656,7 @@ class HybridQueryOrchestrator(
         effectiveContext: DeviceContext,
         turnMetrics: TurnMetricsHandle,
         isSimulated: Boolean,
+        meta: StrategyRoutingMeta,
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): QueryExecutionUpdate {
         val localPrompt = decision.effectivePromptForLocal ?: rawPrompt
@@ -571,6 +670,7 @@ class HybridQueryOrchestrator(
             executionPathHint = ExecutionPath.LOCAL,
             modelId = localModelId,
             backend = localBackend,
+            meta = meta,
             onUpdate = onUpdate,
         )
 
@@ -600,10 +700,14 @@ class HybridQueryOrchestrator(
                 actualCostUsd = 0.0,
                 modelId = localModelId,
                 backend = localBackend,
-                canDeepenInCloud = !completed.cancelled,
+                canDeepenInCloud = meta.strategy != RoutingStrategy.ALWAYS_LOCAL && !completed.cancelled,
                 isStreaming = false,
                 cancelled = completed.cancelled,
                 warnings = warnings,
+                routingStrategy = meta.strategy,
+                cloudExecutionMode = null,
+                cacheHitExpected = meta.cacheHitExpected,
+                prewarmHint = meta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -618,6 +722,7 @@ class HybridQueryOrchestrator(
                 cloudLatencyMs = null,
                 actualCostUsd = 0.0,
                 isSimulated = isSimulated,
+                routingStrategy = meta.strategy,
             )
             onUpdate(update)
             return update
@@ -638,7 +743,8 @@ class HybridQueryOrchestrator(
         } else {
             "On-device inference ended without producing a response."
         }
-        val canOfferDeepen = decision.cloudAllowed &&
+        val canOfferDeepen = meta.strategy != RoutingStrategy.ALWAYS_LOCAL &&
+            decision.cloudAllowed &&
             effectiveContext.network.isConnected &&
             effectiveContext.network.isValidated
         val update = QueryExecutionUpdate(
@@ -658,6 +764,10 @@ class HybridQueryOrchestrator(
             isStreaming = false,
             warnings = decision.warnings,
             errorMessage = errorMessage,
+            routingStrategy = meta.strategy,
+            cloudExecutionMode = null,
+            cacheHitExpected = meta.cacheHitExpected,
+            prewarmHint = meta.prewarmHint,
         )
         appendTelemetryRecord(
             turnId = turnId,
@@ -671,6 +781,7 @@ class HybridQueryOrchestrator(
             localAttemptMs = localRun.localAttemptMs,
             actualCostUsd = 0.0,
             isSimulated = isSimulated,
+            routingStrategy = meta.strategy,
         )
         onUpdate(update)
         return update
@@ -686,6 +797,7 @@ class HybridQueryOrchestrator(
         turnMetrics: TurnMetricsHandle,
         maxSources: Int,
         searchDepth: String,
+        meta: StrategyRoutingMeta,
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): QueryExecutionUpdate {
         // Hard privacy guard before opening any socket.
@@ -698,6 +810,7 @@ class HybridQueryOrchestrator(
                 effectiveContext = effectiveContext,
                 turnMetrics = turnMetrics,
                 isSimulated = demoOverride.isSimulated,
+                meta = meta.copy(cloudExecutionMode = null),
                 onUpdate = onUpdate,
             )
         }
@@ -718,7 +831,10 @@ class HybridQueryOrchestrator(
             }
         }.distinct()
 
-        val cloudExecutionMode = routerEngine.recommendCloudExecutionMode(decision)
+        val cloudExecutionMode = meta.cloudExecutionMode ?: routerEngine.recommendCloudExecutionMode(decision)
+        val effectiveMeta = meta.copy(
+            cloudExecutionMode = cloudExecutionMode.takeUnless { it == CloudExecutionMode.NONE },
+        )
         val enableWebSearch = cloudExecutionMode == CloudExecutionMode.CLOUD_WEB_RESEARCH
 
         val request = ResearchRequestDto(
@@ -748,6 +864,7 @@ class HybridQueryOrchestrator(
             cascadeTriggered = false,
             userDeepened = false,
             initialAnswer = "",
+            meta = effectiveMeta,
             onUpdate = onUpdate,
         )
 
@@ -782,6 +899,10 @@ class HybridQueryOrchestrator(
                 canDeepenInCloud = false,
                 isStreaming = false,
                 warnings = warnings,
+                routingStrategy = effectiveMeta.strategy,
+                cloudExecutionMode = effectiveMeta.cloudExecutionMode,
+                cacheHitExpected = effectiveMeta.cacheHitExpected,
+                prewarmHint = effectiveMeta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -795,6 +916,7 @@ class HybridQueryOrchestrator(
                 cloudLatencyMs = done.clientTotalMs,
                 actualCostUsd = done.response.usage.totalCostUsd,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = effectiveMeta.strategy,
             )
             onUpdate(update)
             return update
@@ -837,6 +959,10 @@ class HybridQueryOrchestrator(
                     isStreaming = true,
                     warnings = fallbackWarnings,
                     cloudError = cloudError,
+                    routingStrategy = effectiveMeta.strategy,
+                    cloudExecutionMode = effectiveMeta.cloudExecutionMode,
+                    cacheHitExpected = effectiveMeta.cacheHitExpected,
+                    prewarmHint = effectiveMeta.prewarmHint,
                 ),
             )
 
@@ -849,6 +975,7 @@ class HybridQueryOrchestrator(
                 executionPathHint = ExecutionPath.LOCAL_FALLBACK,
                 modelId = localModelId,
                 backend = localBackend,
+                meta = effectiveMeta,
                 onUpdate = onUpdate,
             )
 
@@ -891,6 +1018,10 @@ class HybridQueryOrchestrator(
                     cancelled = localCompleted.cancelled,
                     warnings = finalWarnings,
                     cloudError = cloudError,
+                    routingStrategy = effectiveMeta.strategy,
+                    cloudExecutionMode = effectiveMeta.cloudExecutionMode,
+                    cacheHitExpected = effectiveMeta.cacheHitExpected,
+                    prewarmHint = effectiveMeta.prewarmHint,
                 )
                 appendTelemetryRecord(
                     turnId = turnId,
@@ -905,6 +1036,7 @@ class HybridQueryOrchestrator(
                     cloudLatencyMs = cloudElapsedMs,
                     actualCostUsd = 0.0,
                     isSimulated = demoOverride.isSimulated,
+                    routingStrategy = effectiveMeta.strategy,
                 )
                 onUpdate(update)
                 return update
@@ -953,6 +1085,10 @@ class HybridQueryOrchestrator(
             warnings = finalWarnings,
             errorMessage = errorMessage,
             cloudError = cloudError,
+            routingStrategy = effectiveMeta.strategy,
+            cloudExecutionMode = effectiveMeta.cloudExecutionMode,
+            cacheHitExpected = effectiveMeta.cacheHitExpected,
+            prewarmHint = effectiveMeta.prewarmHint,
         )
         appendTelemetryRecord(
             turnId = turnId,
@@ -967,6 +1103,7 @@ class HybridQueryOrchestrator(
             cloudLatencyMs = cloudElapsedMs,
             actualCostUsd = 0.0,
             isSimulated = demoOverride.isSimulated,
+            routingStrategy = effectiveMeta.strategy,
         )
         onUpdate(update)
         return update
@@ -982,6 +1119,7 @@ class HybridQueryOrchestrator(
         turnMetrics: TurnMetricsHandle,
         maxSources: Int,
         searchDepth: String,
+        meta: StrategyRoutingMeta,
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): QueryExecutionUpdate {
         val localPrompt = decision.effectivePromptForLocal ?: rawPrompt
@@ -1005,6 +1143,7 @@ class HybridQueryOrchestrator(
             modelId = localModelId,
             backend = localBackend,
             streamingMonitor = streamingMonitor,
+            meta = meta,
             onUpdate = onUpdate,
         )
 
@@ -1042,6 +1181,10 @@ class HybridQueryOrchestrator(
                 isStreaming = false,
                 cancelled = true,
                 warnings = warnings,
+                routingStrategy = meta.strategy,
+                cloudExecutionMode = null,
+                cacheHitExpected = meta.cacheHitExpected,
+                prewarmHint = meta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -1056,6 +1199,7 @@ class HybridQueryOrchestrator(
                 localAttemptMs = localRun.localAttemptMs,
                 actualCostUsd = 0.0,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = meta.strategy,
             )
             onUpdate(cancelledUpdate)
             return cancelledUpdate
@@ -1100,6 +1244,10 @@ class HybridQueryOrchestrator(
                 isStreaming = false,
                 warnings = decision.warnings,
                 errorMessage = errorMessage,
+                routingStrategy = meta.strategy,
+                cloudExecutionMode = null,
+                cacheHitExpected = meta.cacheHitExpected,
+                prewarmHint = meta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -1114,6 +1262,7 @@ class HybridQueryOrchestrator(
                 localAttemptMs = localRun.localAttemptMs,
                 actualCostUsd = 0.0,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = meta.strategy,
             )
             onUpdate(update)
             return update
@@ -1213,6 +1362,10 @@ class HybridQueryOrchestrator(
                     cancelled = true,
                     warnings = extraWarnings,
                     errorMessage = errorMessage,
+                    routingStrategy = meta.strategy,
+                    cloudExecutionMode = null,
+                    cacheHitExpected = meta.cacheHitExpected,
+                    prewarmHint = meta.prewarmHint,
                 )
                 appendTelemetryRecord(
                     turnId = turnId,
@@ -1227,6 +1380,7 @@ class HybridQueryOrchestrator(
                     localAttemptMs = localRun.localAttemptMs,
                     actualCostUsd = 0.0,
                     isSimulated = demoOverride.isSimulated,
+                    routingStrategy = meta.strategy,
                 )
                 onUpdate(abortedUnavailableUpdate)
                 return abortedUnavailableUpdate
@@ -1248,6 +1402,10 @@ class HybridQueryOrchestrator(
                 canDeepenInCloud = true,
                 isStreaming = false,
                 warnings = extraWarnings,
+                routingStrategy = meta.strategy,
+                cloudExecutionMode = null,
+                cacheHitExpected = meta.cacheHitExpected,
+                prewarmHint = meta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -1262,6 +1420,7 @@ class HybridQueryOrchestrator(
                 localAttemptMs = localRun.localAttemptMs,
                 actualCostUsd = 0.0,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = meta.strategy,
             )
             onUpdate(acceptedUpdate)
             return acceptedUpdate
@@ -1273,6 +1432,13 @@ class HybridQueryOrchestrator(
         val escalatedDecision = updatedDecision.copy(
             primaryReason = ReasonCode.CASCADED_LOW_LOCAL_CONFIDENCE,
             reasonCodes = (listOf(ReasonCode.CASCADED_LOW_LOCAL_CONFIDENCE) + updatedDecision.reasonCodes).distinct(),
+        )
+        val cascadeCloudMode = routerEngine.recommendCloudExecutionMode(
+            decision = escalatedDecision,
+            isCascadeEscalation = true,
+        )
+        val escalatedMeta = meta.copy(
+            cloudExecutionMode = cascadeCloudMode.takeUnless { it == CloudExecutionMode.NONE },
         )
         val escalationStageLabel = if (earlyAbortUpdate != null) {
             "Early-abort cascade at chunk ${earlyAbortUpdate.chunkIndex} ($signalSummary) — escalating to cloud..."
@@ -1294,15 +1460,15 @@ class HybridQueryOrchestrator(
                 canDeepenInCloud = false,
                 isStreaming = true,
                 warnings = escalatedDecision.warnings,
+                routingStrategy = escalatedMeta.strategy,
+                cloudExecutionMode = escalatedMeta.cloudExecutionMode,
+                cacheHitExpected = escalatedMeta.cacheHitExpected,
+                prewarmHint = escalatedMeta.prewarmHint,
             ),
         )
 
         val piiRedacted = decision.piiScan.hasPii && decision.privacyMode != PrivacyMode.ALLOW_CLOUD
         val redactedCategories = if (piiRedacted) decision.piiScan.categoriesDetected else emptyList()
-        val cascadeCloudMode = routerEngine.recommendCloudExecutionMode(
-            decision = escalatedDecision,
-            isCascadeEscalation = true,
-        )
         val request = ResearchRequestDto(
             requestId = "${turnId}_cascade",
             query = safeCloudQuery,
@@ -1330,6 +1496,7 @@ class HybridQueryOrchestrator(
             cascadeTriggered = true,
             userDeepened = false,
             initialAnswer = "",
+            meta = escalatedMeta,
             onUpdate = onUpdate,
         )
 
@@ -1379,6 +1546,10 @@ class HybridQueryOrchestrator(
                 canDeepenInCloud = false,
                 isStreaming = false,
                 warnings = escalatedDecision.warnings,
+                routingStrategy = escalatedMeta.strategy,
+                cloudExecutionMode = escalatedMeta.cloudExecutionMode,
+                cacheHitExpected = escalatedMeta.cacheHitExpected,
+                prewarmHint = escalatedMeta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -1394,6 +1565,7 @@ class HybridQueryOrchestrator(
                 cloudLatencyMs = done.clientTotalMs,
                 actualCostUsd = done.response.usage.totalCostUsd,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = escalatedMeta.strategy,
             )
             onUpdate(cascadedUpdate)
             return cascadedUpdate
@@ -1455,6 +1627,10 @@ class HybridQueryOrchestrator(
                 warnings = preservedWarnings,
                 errorMessage = if (wasEarlyAborted) warnMsg else null,
                 cloudError = cloudError,
+                routingStrategy = escalatedMeta.strategy,
+                cloudExecutionMode = escalatedMeta.cloudExecutionMode,
+                cacheHitExpected = escalatedMeta.cacheHitExpected,
+                prewarmHint = escalatedMeta.prewarmHint,
             )
             appendTelemetryRecord(
                 turnId = turnId,
@@ -1470,6 +1646,7 @@ class HybridQueryOrchestrator(
                 cloudLatencyMs = cloudElapsedMs,
                 actualCostUsd = 0.0,
                 isSimulated = demoOverride.isSimulated,
+                routingStrategy = escalatedMeta.strategy,
             )
             onUpdate(preservedUpdate)
             return preservedUpdate
@@ -1509,6 +1686,10 @@ class HybridQueryOrchestrator(
             warnings = escalatedDecision.warnings,
             errorMessage = errorMsg,
             cloudError = cloudError,
+            routingStrategy = escalatedMeta.strategy,
+            cloudExecutionMode = escalatedMeta.cloudExecutionMode,
+            cacheHitExpected = escalatedMeta.cacheHitExpected,
+            prewarmHint = escalatedMeta.prewarmHint,
         )
         appendTelemetryRecord(
             turnId = turnId,
@@ -1524,6 +1705,7 @@ class HybridQueryOrchestrator(
             cloudLatencyMs = cloudElapsedMs,
             actualCostUsd = 0.0,
             isSimulated = demoOverride.isSimulated,
+            routingStrategy = escalatedMeta.strategy,
         )
         onUpdate(failedUpdate)
         return failedUpdate
@@ -1610,6 +1792,7 @@ class HybridQueryOrchestrator(
         modelId: String?,
         backend: String?,
         streamingMonitor: StreamingCascadeMonitor? = null,
+        meta: StrategyRoutingMeta = StrategyRoutingMeta(),
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): LocalStreamRun {
         val stageRecorder = StageMetricsRecorder(clock)
@@ -1643,6 +1826,10 @@ class HybridQueryOrchestrator(
                                 backend = backend,
                                 isStreaming = true,
                                 warnings = decision.warnings,
+                                routingStrategy = meta.strategy,
+                                cloudExecutionMode = meta.cloudExecutionMode,
+                                cacheHitExpected = meta.cacheHitExpected,
+                                prewarmHint = meta.prewarmHint,
                             ),
                         )
                         if (streamingMonitor != null) {
@@ -1740,6 +1927,7 @@ class HybridQueryOrchestrator(
         cascadeTriggered: Boolean,
         userDeepened: Boolean,
         initialAnswer: String,
+        meta: StrategyRoutingMeta = StrategyRoutingMeta(),
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): CloudStreamRun {
         val stageRecorder = StageMetricsRecorder(clock)
@@ -1775,6 +1963,10 @@ class HybridQueryOrchestrator(
                                 userDeepened = userDeepened,
                                 isStreaming = true,
                                 warnings = decision.warnings,
+                                routingStrategy = meta.strategy,
+                                cloudExecutionMode = meta.cloudExecutionMode,
+                                cacheHitExpected = meta.cacheHitExpected,
+                                prewarmHint = meta.prewarmHint,
                             ),
                         )
                     }
@@ -1801,6 +1993,10 @@ class HybridQueryOrchestrator(
                                 userDeepened = userDeepened,
                                 isStreaming = true,
                                 warnings = decision.warnings,
+                                routingStrategy = meta.strategy,
+                                cloudExecutionMode = meta.cloudExecutionMode,
+                                cacheHitExpected = meta.cacheHitExpected,
+                                prewarmHint = meta.prewarmHint,
                             ),
                         )
                     }
@@ -1816,6 +2012,11 @@ class HybridQueryOrchestrator(
                             stageRecorder.onToken(1)
                         }
                         draftBuffer.append(event.text)
+                        val deltaStage = if (request.enableWebSearch) {
+                            "Streaming cited answer..."
+                        } else {
+                            "Streaming cloud direct LLM answer..."
+                        }
                         onUpdate(
                             QueryExecutionUpdate(
                                 turnId = turnId,
@@ -1824,7 +2025,7 @@ class HybridQueryOrchestrator(
                                 deviceContext = deviceContext,
                                 executionPath = executionPathHint,
                                 answer = draftBuffer.toString(),
-                                streamingStage = "Streaming cited answer...",
+                                streamingStage = deltaStage,
                                 citations = latestCitations,
                                 subQueries = latestSubQueries,
                                 searchStatus = latestSearchStatus,
@@ -1834,6 +2035,10 @@ class HybridQueryOrchestrator(
                                 userDeepened = userDeepened,
                                 isStreaming = true,
                                 warnings = decision.warnings,
+                                routingStrategy = meta.strategy,
+                                cloudExecutionMode = meta.cloudExecutionMode,
+                                cacheHitExpected = meta.cacheHitExpected,
+                                prewarmHint = meta.prewarmHint,
                             ),
                         )
                     }
@@ -1868,6 +2073,486 @@ class HybridQueryOrchestrator(
             errorEvent = errorEvent,
             stageMetrics = stageRecorder.snapshot(),
         )
+    }
+
+    private suspend fun routeWithStrategy(
+        routerEngine: HybridRouterEngine,
+        routingStrategy: RoutingStrategy,
+        rawPrompt: String,
+        privacyMode: PrivacyMode,
+        effectiveContext: DeviceContext,
+        enableCascade: Boolean,
+        turnId: String,
+    ): StrategyRoutingResult = when (routingStrategy) {
+        RoutingStrategy.V1_STATIC_ML -> {
+            val decision = routerEngine.route(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = enableCascade,
+                requestId = turnId,
+            )
+            val cloudMode = if (decision.target == RoutingTarget.CLOUD) {
+                routerEngine.recommendCloudExecutionMode(decision)
+                    .takeUnless { it == CloudExecutionMode.NONE }
+            } else {
+                null
+            }
+            StrategyRoutingResult(
+                decision = decision,
+                meta = StrategyRoutingMeta(
+                    strategy = RoutingStrategy.V1_STATIC_ML,
+                    cloudExecutionMode = cloudMode,
+                ),
+            )
+        }
+
+        RoutingStrategy.V2_EXPECTED_UTILITY -> {
+            val utilDecision = routerEngine.routeWithUtility(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = enableCascade,
+                requestId = turnId,
+                preset = UtilityPreset.BALANCED,
+                earlyAbortEnabled = true,
+            )
+            val cloudMode = if (utilDecision.decision.target == RoutingTarget.CLOUD) {
+                utilDecision.recommendedCloudMode.takeUnless { it == CloudExecutionMode.NONE }
+            } else {
+                null
+            }
+            StrategyRoutingResult(
+                decision = utilDecision.decision,
+                meta = StrategyRoutingMeta(
+                    strategy = RoutingStrategy.V2_EXPECTED_UTILITY,
+                    cloudExecutionMode = cloudMode,
+                ),
+            )
+        }
+
+        RoutingStrategy.V3_FULL_STACK -> {
+            val loadedV3Classifier = payloadAwareClassifierProvider()
+            val activeClassifier: RouterClassifier = loadedV3Classifier ?: routerEngine.classifier
+            val activeThresholds = loadedV3Classifier?.model?.thresholds ?: routerEngine.model.thresholds
+            val utilityRouter = ExpectedUtilityRouter(
+                classifier = activeClassifier,
+                piiDetector = routerEngine.piiDetector,
+                policy = routerEngine.policyDefaults,
+                costEstimator = routerEngine.costEstimator,
+                modelThresholds = activeThresholds,
+            )
+            val sessionRouter = SessionCacheRouter(utilityRouter = utilityRouter)
+
+            val nowNanos = clock.elapsedRealtimeNanos()
+            val (priorState, elapsedSeconds) = synchronized(sessionLock) {
+                val elapsed = lastSessionTurnNanos?.let { prev ->
+                    ((nowNanos - prev).coerceAtLeast(0L)).toDouble() / NANOS_PER_SEC
+                }
+                sessionState to elapsed
+            }
+            val sessionDecision = sessionRouter.route(
+                query = rawPrompt,
+                sessionState = priorState,
+                elapsedSeconds = elapsedSeconds,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = enableCascade,
+                requestId = turnId,
+                preset = UtilityPreset.BALANCED,
+                earlyAbortEnabled = true,
+            )
+            synchronized(sessionLock) {
+                sessionState = sessionDecision.updatedSessionState
+                lastSessionTurnNanos = nowNanos
+                if (sessionDecision.finalTarget == RoutingTarget.CLOUD) {
+                    val extendedExisting = sessionDecision.cacheHitExpected ||
+                        sessionDecision.cacheInvalidatedReason == "PREFIX_BELOW_MIN_TOKENS"
+                    cachedCloudTurns = if (extendedExisting) cachedCloudTurns + 1 else 1
+                } else if (sessionDecision.updatedSessionState.cachedCloudPrefixTokens == 0) {
+                    cachedCloudTurns = 0
+                }
+            }
+            val adaptedDecision = adaptSessionDecision(
+                rawPrompt = rawPrompt,
+                baseDecision = sessionDecision.baseUtilityDecision.decision,
+                sessionDecision = sessionDecision,
+            )
+            val cloudMode = if (sessionDecision.finalTarget == RoutingTarget.CLOUD) {
+                sessionDecision.finalCloudMode.takeUnless { it == CloudExecutionMode.NONE }
+            } else {
+                null
+            }
+            StrategyRoutingResult(
+                decision = adaptedDecision,
+                meta = StrategyRoutingMeta(
+                    strategy = RoutingStrategy.V3_FULL_STACK,
+                    cloudExecutionMode = cloudMode,
+                    cacheHitExpected = sessionDecision.cacheHitExpected,
+                    prewarmHint = sessionDecision.prewarmHint,
+                ),
+            )
+        }
+
+        RoutingStrategy.LOCAL_FIRST_CASCADE -> {
+            val base = routerEngine.route(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = true,
+                requestId = turnId,
+            )
+            val hardNonLocal = base.target in TERMINAL_NON_CLOUD_TARGETS ||
+                !base.cloudAllowed ||
+                base.primaryReason in HARD_UNRUNNABLE_OFFLOAD_REASONS
+            if (hardNonLocal) {
+                val cloudMode = if (base.target == RoutingTarget.CLOUD) {
+                    routerEngine.recommendCloudExecutionMode(base)
+                        .takeUnless { it == CloudExecutionMode.NONE }
+                } else {
+                    null
+                }
+                StrategyRoutingResult(
+                    decision = base,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.LOCAL_FIRST_CASCADE,
+                        cloudExecutionMode = cloudMode,
+                    ),
+                )
+            } else {
+                val (outbound, reasons, warnings) = resolveSafeOutboundQuery(rawPrompt, base)
+                val pCloudStr = base.mlPrediction?.pCloud?.let {
+                    String.format(Locale.ROOT, "%.3f", it)
+                } ?: "n/a"
+                val cascadeDecision = base.copy(
+                    target = RoutingTarget.LOCAL_THEN_CASCADE,
+                    primaryReason = ReasonCode.BORDERLINE_LOCAL_ATTEMPT_CASCADE,
+                    reasonCodes = (listOf(ReasonCode.BORDERLINE_LOCAL_ATTEMPT_CASCADE) + reasons).distinct(),
+                    warnings = warnings,
+                    outboundQuery = outbound,
+                    explanation = "Local-First Cascade strategy: attempting on-device inference first " +
+                        "with streaming early-abort cascade (p_cloud=$pCloudStr).",
+                )
+                StrategyRoutingResult(
+                    decision = cascadeDecision,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.LOCAL_FIRST_CASCADE,
+                        cloudExecutionMode = null,
+                    ),
+                )
+            }
+        }
+
+        RoutingStrategy.AVAILABILITY_HYBRID -> {
+            val base = routerEngine.route(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = false,
+                requestId = turnId,
+            )
+            if (base.target in TERMINAL_NON_CLOUD_TARGETS || !base.cloudAllowed) {
+                StrategyRoutingResult(
+                    decision = base,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.AVAILABILITY_HYBRID,
+                        cloudExecutionMode = null,
+                    ),
+                )
+            } else {
+                val t = routerEngine.policyDefaults.thresholds
+                val effThermal = effectiveContext.thermal.resolvedEffectiveStatus(
+                    light = t.thermalHeadroomLight,
+                    moderate = t.thermalHeadroomModerate,
+                    severe = t.thermalHeadroomSevere,
+                )
+                val localCanRun = effectiveContext.localEngine.isLoaded &&
+                    !effectiveContext.memory.lowMemory &&
+                    effectiveContext.memory.availMemMb >= t.minFreeRamMb &&
+                    effThermal.severity < t.thermalSevereMinStatus.severity &&
+                    base.estimatedInputTokens <= t.maxLocalInputTokens
+                if (localCanRun) {
+                    val localReason = if (base.target == RoutingTarget.LOCAL) {
+                        base.primaryReason
+                    } else {
+                        inferLocalReasonCode(base)
+                    }
+                    val localDecision = base.copy(
+                        target = RoutingTarget.LOCAL,
+                        primaryReason = localReason,
+                        reasonCodes = listOf(localReason),
+                        policyLevelTriggered = PolicyLevel.L6_ML_DECISION,
+                        outboundQuery = null,
+                        costEstimate = base.costEstimate.copy(expectedCostUsd = 0.0),
+                        explanation = "Firebase-Style Availability Hybrid: local engine is loaded & healthy " +
+                            "(${effectiveContext.memory.availMemMb} MB free, thermal=${effThermal.wireValue}); " +
+                            "running on-device without ML pre-routing or cascade.",
+                    )
+                    StrategyRoutingResult(
+                        decision = localDecision,
+                        meta = StrategyRoutingMeta(
+                            strategy = RoutingStrategy.AVAILABILITY_HYBRID,
+                            cloudExecutionMode = null,
+                        ),
+                    )
+                } else {
+                    val (outbound, reasons, warnings) = resolveSafeOutboundQuery(rawPrompt, base)
+                    val cloudCost = routerEngine.costEstimator.estimateForDecision(
+                        target = RoutingTarget.CLOUD,
+                        estimatedInputTokens = base.estimatedInputTokens,
+                        pCloud = base.mlPrediction?.pCloud ?: 1.0,
+                    )
+                    val cloudDecision = base.copy(
+                        target = RoutingTarget.CLOUD,
+                        reasonCodes = reasons,
+                        warnings = warnings,
+                        outboundQuery = outbound,
+                        costEstimate = cloudCost,
+                        explanation = "Firebase-Style Availability Hybrid: local engine unavailable or constrained " +
+                            "(${base.primaryReason.wireValue}); offloading to cloud web research.",
+                    )
+                    StrategyRoutingResult(
+                        decision = cloudDecision,
+                        meta = StrategyRoutingMeta(
+                            strategy = RoutingStrategy.AVAILABILITY_HYBRID,
+                            cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                        ),
+                    )
+                }
+            }
+        }
+
+        RoutingStrategy.ALWAYS_LOCAL -> {
+            val base = routerEngine.route(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = false,
+                requestId = turnId,
+            )
+            if (base.target == RoutingTarget.REJECTED_INVALID_INPUT ||
+                base.target == RoutingTarget.BLOCKED_PRIVACY_NO_LOCAL
+            ) {
+                StrategyRoutingResult(
+                    decision = base,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.ALWAYS_LOCAL,
+                        cloudExecutionMode = null,
+                    ),
+                )
+            } else if (effectiveContext.localEngine.isLoaded) {
+                val preserveGuard = base.policyLevelTriggered == PolicyLevel.L2_PRIVACY_GUARD ||
+                    base.policyLevelTriggered == PolicyLevel.L3_CONNECTIVITY_GUARD
+                val primaryReason = if (preserveGuard) base.primaryReason else inferLocalReasonCode(base)
+                val reasonCodes = if (preserveGuard) base.reasonCodes else listOf(primaryReason)
+                val policyLevel = if (preserveGuard) base.policyLevelTriggered else PolicyLevel.L6_ML_DECISION
+                val explanation = if (preserveGuard) {
+                    "${base.explanation} [Always Local strategy: cloud disabled]"
+                } else {
+                    "Always Local strategy: strictly on-device inference (\$0 cloud; cloud disabled)."
+                }
+                val localDecision = base.copy(
+                    target = RoutingTarget.LOCAL,
+                    primaryReason = primaryReason,
+                    reasonCodes = reasonCodes,
+                    policyLevelTriggered = policyLevel,
+                    cloudAllowed = false,
+                    outboundQuery = null,
+                    costEstimate = base.costEstimate.copy(expectedCostUsd = 0.0),
+                    explanation = explanation,
+                )
+                StrategyRoutingResult(
+                    decision = localDecision,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.ALWAYS_LOCAL,
+                        cloudExecutionMode = null,
+                    ),
+                )
+            } else {
+                val unavailableDecision = base.copy(
+                    target = RoutingTarget.UNAVAILABLE_OFFLINE_NO_LOCAL,
+                    primaryReason = ReasonCode.UNAVAILABLE_OFFLINE_NO_LOCAL,
+                    reasonCodes = listOf(ReasonCode.UNAVAILABLE_OFFLINE_NO_LOCAL, ReasonCode.LOCAL_ENGINE_UNAVAILABLE),
+                    policyLevelTriggered = PolicyLevel.L4_DEVICE_HEALTH_GUARD,
+                    cloudAllowed = false,
+                    outboundQuery = null,
+                    costEstimate = base.costEstimate.copy(expectedCostUsd = 0.0),
+                    explanation = "Always Local strategy requires a loaded on-device model " +
+                        "(cloud routing is disabled). Load an on-device model in Settings.",
+                )
+                StrategyRoutingResult(
+                    decision = unavailableDecision,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.ALWAYS_LOCAL,
+                        cloudExecutionMode = null,
+                    ),
+                )
+            }
+        }
+
+        RoutingStrategy.ALWAYS_CLOUD_WEB -> {
+            val base = routerEngine.route(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = false,
+                requestId = turnId,
+            )
+            if (base.target in TERMINAL_NON_CLOUD_TARGETS || !base.cloudAllowed) {
+                StrategyRoutingResult(
+                    decision = base,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.ALWAYS_CLOUD_WEB,
+                        cloudExecutionMode = null,
+                    ),
+                )
+            } else {
+                val (outbound, reasons, warnings) = resolveSafeOutboundQuery(rawPrompt, base)
+                val cloudReason = if (base.target == RoutingTarget.CLOUD) {
+                    base.primaryReason
+                } else {
+                    inferCloudReasonCode(base)
+                }
+                val cloudCost = routerEngine.costEstimator.estimateForDecision(
+                    target = RoutingTarget.CLOUD,
+                    estimatedInputTokens = base.estimatedInputTokens,
+                    pCloud = base.mlPrediction?.pCloud ?: 1.0,
+                )
+                val cloudDecision = base.copy(
+                    target = RoutingTarget.CLOUD,
+                    primaryReason = cloudReason,
+                    reasonCodes = (listOf(cloudReason) + reasons).distinct(),
+                    warnings = warnings,
+                    outboundQuery = outbound,
+                    costEstimate = cloudCost,
+                    explanation = "Always Cloud strategy: routing directly to cloud web research " +
+                        "(honoring L1-L3 privacy & connectivity guards).",
+                )
+                StrategyRoutingResult(
+                    decision = cloudDecision,
+                    meta = StrategyRoutingMeta(
+                        strategy = RoutingStrategy.ALWAYS_CLOUD_WEB,
+                        cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun adaptSessionDecision(
+        rawPrompt: String,
+        baseDecision: RouteDecision,
+        sessionDecision: SessionRouteDecision,
+    ): RouteDecision {
+        val finalTarget = sessionDecision.finalTarget
+        val reasonSummary = sessionDecision.sessionReasons.joinToString(", ")
+        if (finalTarget == baseDecision.target) {
+            val updatedCost = if (finalTarget == RoutingTarget.CLOUD && sessionDecision.cacheCostSavingsUsd > 0.0) {
+                baseDecision.costEstimate.copy(
+                    expectedCostUsd = maxOf(
+                        0.0,
+                        baseDecision.costEstimate.cloudEstimatedCostUsd - sessionDecision.cacheCostSavingsUsd,
+                    ),
+                )
+            } else {
+                baseDecision.costEstimate
+            }
+            val updatedExplanation = if (reasonSummary.isNotBlank()) {
+                "${baseDecision.explanation} [v3 session: $reasonSummary]"
+            } else {
+                baseDecision.explanation
+            }
+            return baseDecision.copy(
+                costEstimate = updatedCost,
+                explanation = updatedExplanation,
+            )
+        }
+
+        return when (finalTarget) {
+            RoutingTarget.CLOUD -> {
+                val (outbound, reasons, warnings) = resolveSafeOutboundQuery(rawPrompt, baseDecision)
+                val expectedCostUsd = maxOf(
+                    0.0,
+                    baseDecision.costEstimate.cloudEstimatedCostUsd - sessionDecision.cacheCostSavingsUsd,
+                )
+                baseDecision.copy(
+                    target = RoutingTarget.CLOUD,
+                    reasonCodes = reasons,
+                    warnings = warnings,
+                    outboundQuery = outbound,
+                    costEstimate = baseDecision.costEstimate.copy(expectedCostUsd = expectedCostUsd),
+                    explanation = "${baseDecision.explanation} " +
+                        "[v3 session override -> CLOUD (${sessionDecision.finalCloudMode.wireValue}): $reasonSummary]",
+                )
+            }
+
+            RoutingTarget.LOCAL_THEN_CASCADE -> {
+                val (outbound, reasons, warnings) = resolveSafeOutboundQuery(rawPrompt, baseDecision)
+                baseDecision.copy(
+                    target = RoutingTarget.LOCAL_THEN_CASCADE,
+                    primaryReason = ReasonCode.BORDERLINE_LOCAL_ATTEMPT_CASCADE,
+                    reasonCodes = (listOf(ReasonCode.BORDERLINE_LOCAL_ATTEMPT_CASCADE) + reasons).distinct(),
+                    warnings = warnings,
+                    outboundQuery = outbound,
+                    explanation = "${baseDecision.explanation} " +
+                        "[v3 session override -> LOCAL_THEN_CASCADE: $reasonSummary]",
+                )
+            }
+
+            RoutingTarget.LOCAL -> baseDecision.copy(
+                target = RoutingTarget.LOCAL,
+                outboundQuery = null,
+                costEstimate = baseDecision.costEstimate.copy(expectedCostUsd = 0.0),
+                explanation = "${baseDecision.explanation} [v3 session override -> LOCAL: $reasonSummary]",
+            )
+
+            else -> baseDecision
+        }
+    }
+
+    private fun resolveSafeOutboundQuery(
+        rawPrompt: String,
+        baseDecision: RouteDecision,
+    ): Triple<String?, List<ReasonCode>, List<String>> {
+        if (!baseDecision.cloudAllowed) {
+            return Triple(null, baseDecision.reasonCodes, baseDecision.warnings)
+        }
+        val mode = baseDecision.privacyMode
+        val piiScan = baseDecision.piiScan
+        val reasons = baseDecision.reasonCodes.toMutableList()
+        val warnings = baseDecision.warnings.toMutableList()
+
+        val outbound = if ((mode == PrivacyMode.REDACT_THEN_CLOUD || mode == PrivacyMode.STRICT_LOCAL) && piiScan.hasPii) {
+            if (ReasonCode.PRIVACY_PII_REDACTED !in reasons) {
+                reasons.add(ReasonCode.PRIVACY_PII_REDACTED)
+            }
+            piiScan.redactedPrompt.ifBlank { baseDecision.sanitizedQuery }
+        } else {
+            rawPrompt
+        }
+        if (mode == PrivacyMode.ALLOW_CLOUD && piiScan.hasPii) {
+            if (ReasonCode.PII_SENT_BY_USER_OPT_IN !in reasons) {
+                reasons.add(ReasonCode.PII_SENT_BY_USER_OPT_IN)
+            }
+            if (ReasonCode.PII_SENT_BY_USER_OPT_IN.wireValue !in warnings) {
+                warnings.add(ReasonCode.PII_SENT_BY_USER_OPT_IN.wireValue)
+            }
+        }
+        return Triple(outbound, reasons.distinct(), warnings.distinct())
+    }
+
+    private fun inferLocalReasonCode(decision: RouteDecision): ReasonCode {
+        val probs = decision.mlPrediction?.classProbabilities
+        val p0 = probs?.get(IntentClass.LOCAL_TRANSFORM.wireValue) ?: 0.0
+        val p1 = probs?.get(IntentClass.LOCAL_SIMPLE_QA.wireValue) ?: 0.0
+        return if (p0 >= p1) ReasonCode.LOCAL_TRANSFORM else ReasonCode.LOCAL_SIMPLE_QA
+    }
+
+    private fun inferCloudReasonCode(decision: RouteDecision): ReasonCode {
+        val probs = decision.mlPrediction?.classProbabilities
+        val p2 = probs?.get(IntentClass.CLOUD_FRESHNESS.wireValue) ?: 0.0
+        val p3 = probs?.get(IntentClass.CLOUD_COMPLEX_RESEARCH.wireValue) ?: 0.0
+        return if (p2 >= p3) ReasonCode.CLOUD_FRESHNESS_NEEDED else ReasonCode.CLOUD_COMPLEX_RESEARCH
     }
 
     private fun canSafelyFallbackToLocal(
@@ -2009,6 +2694,7 @@ class HybridQueryOrchestrator(
         cloudLatencyMs: Double? = null,
         actualCostUsd: Double? = null,
         isSimulated: Boolean = false,
+        routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     ) {
         withContext(ioDispatcher) {
             runCatching {
@@ -2027,6 +2713,7 @@ class HybridQueryOrchestrator(
                     localAttemptMs = localAttemptMs,
                     cloudLatencyMs = cloudLatencyMs,
                     actualCostUsd = actualCostUsd,
+                    routingStrategy = routingStrategy.wireValue,
                 )
                 val record = if (isSimulated) {
                     baseRecord.copy(provenance = PROVENANCE_SIMULATED)
@@ -2047,6 +2734,19 @@ class HybridQueryOrchestrator(
         const val LOCAL_SYSTEM_PROMPT: String =
             "You are a concise, helpful on-device AI assistant. Answer clearly and honestly; " +
                 "if you lack up-to-date real-time information, state that explicitly."
+
+        private val TERMINAL_NON_CLOUD_TARGETS: Set<RoutingTarget> = setOf(
+            RoutingTarget.REJECTED_INVALID_INPUT,
+            RoutingTarget.BLOCKED_PRIVACY_NO_LOCAL,
+            RoutingTarget.UNAVAILABLE_OFFLINE_NO_LOCAL,
+        )
+
+        private val HARD_UNRUNNABLE_OFFLOAD_REASONS: Set<ReasonCode> = setOf(
+            ReasonCode.LOCAL_ENGINE_UNAVAILABLE,
+            ReasonCode.LOW_MEMORY_OFFLOAD_CLOUD,
+            ReasonCode.THERMAL_SEVERE_OFFLOAD_CLOUD,
+            ReasonCode.PROMPT_TOO_LONG_FOR_LOCAL,
+        )
 
         private val CORRUPTED_EARLY_ABORT_SIGNALS: Set<String> = setOf(
             StreamingCascadeSignal.EARLY_DEGENERATE_NON_ALNUM_PREFIX.wireValue,

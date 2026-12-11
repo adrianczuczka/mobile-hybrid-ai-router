@@ -94,12 +94,19 @@ def _validate_and_normalize_record(
         if isinstance(backend_raw, str) and backend_raw.strip()
         else "NONE"
     )
+    strategy_raw = raw.get("routing_strategy")
+    routing_strategy = (
+        strategy_raw.strip()
+        if isinstance(strategy_raw, str) and strategy_raw.strip()
+        else "UNSPECIFIED"
+    )
 
     return {
         "session_id": str(raw.get("session_id") or "unknown"),
         "device_model": str(raw.get("device_model") or "unknown"),
         "os_api_level": int(api_val) if api_val is not None else None,
         "target": target,
+        "routing_strategy": routing_strategy,
         "primary_reason": str(raw.get("primary_reason") or "UNKNOWN").strip().upper(),
         "backend": backend,
         "router_latency_ms": parsed_nums.get("router_latency_ms"),
@@ -198,6 +205,25 @@ def _render_markdown(summary: dict[str, Any]) -> str:
             f"{_fmt(grp['total_latency_ms']['p95'])} | {_fmt(grp['decode_tps']['p50'])} |"
         )
 
+    by_strategy = summary.get("by_strategy", {})
+    if any(strat != "UNSPECIFIED" for strat in by_strategy):
+        lines.extend(
+            [
+                "",
+                "## By Routing Strategy (`[LIVE_MEASURED]`)",
+                "",
+                "| Strategy | Count | Router P50 ms | TTFT P50 ms | TTFT P95 ms | Total P50 ms | Total P95 ms | Decode P50 tok/s | Cost/1k USD |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for strat, grp in sorted(by_strategy.items()):
+            lines.append(
+                f"| `{strat}` | {grp['count']} | {_fmt(grp['router_latency_ms']['p50'])} | "
+                f"{_fmt(grp['ttft_ms']['p50'])} | {_fmt(grp['ttft_ms']['p95'])} | "
+                f"{_fmt(grp['total_latency_ms']['p50'])} | {_fmt(grp['total_latency_ms']['p95'])} | "
+                f"{_fmt(grp['decode_tps']['p50'])} | ${grp['cost_per_1k_usd']:.2f} |"
+            )
+
     lines.append("")
     return "\n".join(lines)
 
@@ -264,6 +290,7 @@ def import_android_telemetry(
         "router_latency_ms": overall["router_latency_ms"],
         "decode_tps": overall["decode_tps"],
         "by_target": _group_by("target"),
+        "by_strategy": _group_by("routing_strategy"),
         "by_backend": _group_by("backend"),
         "by_primary_reason": _group_by("primary_reason"),
         "by_device_model": _group_by("device_model"),

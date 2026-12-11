@@ -3,7 +3,10 @@ package com.hybridai.router.app.ui
 import com.hybridai.router.app.BuildConfig
 import com.hybridai.router.app.orchestrator.DemoTelemetryOverride
 import com.hybridai.router.app.orchestrator.DemoTelemetryPreset
+import com.hybridai.router.app.orchestrator.RoutingStrategy
+import com.hybridai.router.core.CloudExecutionMode
 import com.hybridai.router.core.NetworkTransport
+import com.hybridai.router.core.PrewarmHint
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.RoutingTarget
 import com.hybridai.router.core.ThermalStatus
@@ -54,6 +57,10 @@ data class RationaleUi(
     val modelId: String? = null,
     val backend: String? = null,
     val cascadeSignals: List<String> = emptyList(),
+    val routingStrategyLabel: String? = null,
+    val cloudExecutionMode: CloudExecutionMode? = null,
+    val cacheHitExpected: Boolean? = null,
+    val prewarmHint: PrewarmHint? = null,
 )
 
 data class CitationUi(
@@ -164,4 +171,6 @@ data class RouterUiState(
     val settings: SettingsSheetUi = SettingsSheetUi(),
     val bannerMessage: String? = null,
     val sessionId: String = "",
+    val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
+    val sessionCacheTurnCount: Int = 0,
 )

@@ -7,6 +7,8 @@ import com.hybridai.router.app.network.CloudResearchGateway
 import com.hybridai.router.app.orchestrator.HybridQueryOrchestrator
 import com.hybridai.router.core.HybridRouterEngine
 import com.hybridai.router.core.ModelLoader
+import com.hybridai.router.core.PayloadAwareModelLoader
+import com.hybridai.router.core.PayloadAwareRouterClassifier
 import com.hybridai.router.ondevice.LiteRtLmEngine
 import com.hybridai.router.ondevice.LocalLlmEngine
 import com.hybridai.router.ondevice.ModelManager
@@ -32,6 +34,8 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.Closeable
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -65,6 +69,9 @@ class AppContainer internal constructor(
     private val routerEngineLoader: () -> HybridRouterEngine = {
         loadRouterEngineFromAssets(applicationContext)
     },
+    private val payloadAwareClassifierLoader: () -> PayloadAwareRouterClassifier? = {
+        loadPayloadAwareClassifierFromAssets(applicationContext)
+    },
 ) : Closeable {
 
     private val lifecycleLock = Any()
@@ -76,6 +83,9 @@ class AppContainer internal constructor(
 
     @Volatile
     private var routerEngineDeferred: Deferred<HybridRouterEngine>? = null
+
+    @Volatile
+    private var payloadAwareClassifierDeferred: Deferred<PayloadAwareRouterClassifier?>? = null
 
     val telemetryExportDir: File
         get() = File(applicationContext.filesDir, "telemetry")
@@ -106,6 +116,7 @@ class AppContainer internal constructor(
             clock = clock,
             defaultDispatcher = defaultDispatcher,
             ioDispatcher = ioDispatcher,
+            payloadAwareClassifierProvider = ::awaitPayloadAwareClassifier,
         )
     }
 
@@ -138,8 +149,23 @@ class AppContainer internal constructor(
         }
     }
 
+    private fun ensurePayloadAwareLoadingStarted(): Deferred<PayloadAwareRouterClassifier?> {
+        payloadAwareClassifierDeferred?.let { return it }
+        synchronized(this) {
+            payloadAwareClassifierDeferred?.let { return it }
+            val deferred = applicationScope.async(ioDispatcher) {
+                payloadAwareClassifierLoader()
+            }
+            payloadAwareClassifierDeferred = deferred
+            return deferred
+        }
+    }
+
     suspend fun awaitRouterEngine(): HybridRouterEngine =
         ensureRouterLoadingStarted().await()
+
+    suspend fun awaitPayloadAwareClassifier(): PayloadAwareRouterClassifier? =
+        ensurePayloadAwareLoadingStarted().await()
 
     fun unloadLocalModelAsync(): Job =
         if (closed.get()) {
@@ -163,6 +189,7 @@ class AppContainer internal constructor(
 
     companion object {
         const val ROUTER_ASSETS_PREFIX: String = "router_model"
+        const val ROUTER_V3_ASSETS_PREFIX: String = "router_model_v3"
 
         fun create(
             context: Context,
@@ -174,6 +201,7 @@ class AppContainer internal constructor(
             defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
             clock: MonotonicClock = SystemMonotonicClock,
             routerEngineLoader: (() -> HybridRouterEngine)? = null,
+            payloadAwareClassifierLoader: (() -> PayloadAwareRouterClassifier?)? = null,
         ): AppContainer {
             val appContext = context.applicationContext
             val collector = DeviceContextCollector(
@@ -202,6 +230,9 @@ class AppContainer internal constructor(
                 defaultDispatcher = defaultDispatcher,
                 clock = clock,
                 routerEngineLoader = routerEngineLoader ?: { loadRouterEngineFromAssets(appContext) },
+                payloadAwareClassifierLoader = payloadAwareClassifierLoader ?: {
+                    loadPayloadAwareClassifierFromAssets(appContext)
+                },
             )
         }
 
@@ -218,6 +249,24 @@ class AppContainer internal constructor(
                 pricingJson = readAsset(ModelLoader.PRICING_FILENAME),
                 verifySha256 = true,
             )
+        }
+
+        fun loadPayloadAwareClassifierFromAssets(context: Context): PayloadAwareRouterClassifier? {
+            val assetPath = "$ROUTER_V3_ASSETS_PREFIX/${PayloadAwareModelLoader.V2_BALANCED_MODEL_FILENAME}"
+            val rawText = try {
+                context.assets.open(assetPath)
+                    .bufferedReader(Charsets.UTF_8)
+                    .use { it.readText() }
+            } catch (_: FileNotFoundException) {
+                return null
+            } catch (_: IOException) {
+                return null
+            }
+            val artifact = PayloadAwareModelLoader.loadFromJsonText(
+                rawText = rawText,
+                verifySha256 = true,
+            )
+            return PayloadAwareRouterClassifier(artifact)
         }
 
         fun newSessionId(): String =

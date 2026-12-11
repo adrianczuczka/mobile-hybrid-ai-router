@@ -4,7 +4,9 @@ import com.hybridai.router.app.network.CitationDto
 import com.hybridai.router.app.network.CloudApiError
 import com.hybridai.router.app.network.TimingMetricsDto
 import com.hybridai.router.app.network.UsageMetricsDto
+import com.hybridai.router.core.CloudExecutionMode
 import com.hybridai.router.core.DeviceContext
+import com.hybridai.router.core.PrewarmHint
 import com.hybridai.router.core.RouteDecision
 import com.hybridai.router.telemetry.InferenceMetrics
 
@@ -61,4 +63,8 @@ data class QueryExecutionUpdate(
     val warnings: List<String> = emptyList(),
     val errorMessage: String? = null,
     val cloudError: CloudApiError? = null,
+    val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
+    val cloudExecutionMode: CloudExecutionMode? = null,
+    val cacheHitExpected: Boolean? = null,
+    val prewarmHint: PrewarmHint? = null,
 )

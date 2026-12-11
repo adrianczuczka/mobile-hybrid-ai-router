@@ -204,4 +204,92 @@ class TelemetryExporterTest {
         }
         assertEquals("session-1_ok", TelemetryExporter.sanitizeSessionId("--session-1_ok__"))
     }
+
+    @Test
+    fun routingStrategyRoundTripsAndPreservesZeroPiiInvariant() {
+        val dir = tempFolder.newFolder("telemetry_strategy")
+        val exporter = TelemetryExporter(dir)
+
+        val secretInput = "SSN 987-65-4321 and email jane.private@example.org for strategy check"
+        val piiResult = PiiScanResult(
+            hasPii = true,
+            hasHighRisk = true,
+            hasMediumRisk = false,
+            categoriesDetected = listOf(PiiCategory.SSN, PiiCategory.EMAIL),
+            spans = listOf(
+                PiiSpan(PiiCategory.SSN, PiiRiskTier.HIGH, 4, 15, "[REDACTED_SSN_1]", "ssn_dashed"),
+            ),
+            redactedPrompt = "SSN [REDACTED_SSN_1] and email [REDACTED_EMAIL_1] for strategy check",
+            redactionMap = mapOf("[REDACTED_SSN_1]" to "987-65-4321"),
+        )
+        val decision = RouteDecision(
+            requestId = "req-strat-1",
+            target = RoutingTarget.LOCAL,
+            primaryReason = ReasonCode.PRIVACY_PII_FORCED_LOCAL,
+            reasonCodes = listOf(ReasonCode.PRIVACY_PII_FORCED_LOCAL),
+            warnings = emptyList(),
+            explanation = "Pinned local.",
+            policyLevelTriggered = PolicyLevel.L2_PRIVACY_GUARD,
+            privacyMode = PrivacyMode.STRICT_LOCAL,
+            cloudAllowed = false,
+            outboundQuery = null,
+            sanitizedQuery = piiResult.redactedPrompt,
+            estimatedInputTokens = 18,
+            effectiveTauLow = 0.38,
+            effectiveTauHigh = 0.62,
+            effectiveBinaryTau = 0.50,
+            mlPrediction = null,
+            topFeatures = emptyList(),
+            piiScan = piiResult,
+            costEstimate = CostEstimate(0.0, 0.015, 0.0, "google/gemini-2.5-flash"),
+            routerLatencyMs = 0.85,
+        )
+        val metrics = InferenceMetrics(
+            routerLatencyMs = 0.85,
+            ttftMs = 95.0,
+            totalLatencyMs = 420.0,
+            tokensGenerated = 24,
+            decodeTokensPerSec = 40.0,
+            memoryPssBeforeMb = null,
+            memoryPssAfterMb = null,
+            memoryPssDeltaMb = null,
+        )
+        val recordWithStrategy = TelemetrySessionRecord.fromDecision(
+            sessionId = "strategy_session",
+            turnId = "turn_v3",
+            promptForHash = secretInput,
+            decision = decision,
+            deviceContext = DeviceContext.defaultHealthy(),
+            metrics = metrics,
+            executionPath = "LOCAL",
+            modelId = "qwen3-0.6b",
+            backend = "GPU",
+            routingStrategy = "v3_full_stack_session_aware",
+        )
+        val recordDefaultNull = TelemetrySessionRecord.fromDecision(
+            sessionId = "strategy_session",
+            turnId = "turn_default",
+            promptForHash = secretInput,
+            decision = decision,
+            deviceContext = DeviceContext.defaultHealthy(),
+            metrics = metrics,
+            executionPath = "LOCAL",
+            modelId = "qwen3-0.6b",
+            backend = "GPU",
+        )
+
+        val file = exporter.append(recordWithStrategy)
+        exporter.append(recordDefaultNull)
+
+        val rawJsonl = file.readText(Charsets.UTF_8)
+        assertTrue(rawJsonl.contains("\"routing_strategy\":\"v3_full_stack_session_aware\""))
+        assertTrue(rawJsonl.contains("\"routing_strategy\":null"))
+        assertFalse(rawJsonl.contains("987-65-4321"))
+        assertFalse(rawJsonl.contains("jane.private@example.org"))
+
+        val readBack = exporter.readSession("strategy_session")
+        assertEquals(2, readBack.size)
+        assertEquals("v3_full_stack_session_aware", readBack[0].routingStrategy)
+        assertEquals(null, readBack[1].routingStrategy)
+    }
 }

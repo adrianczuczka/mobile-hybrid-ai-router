@@ -13,6 +13,7 @@ import com.hybridai.router.app.orchestrator.DemoTelemetryPreset
 import com.hybridai.router.app.orchestrator.ExecutionPath
 import com.hybridai.router.app.orchestrator.HybridQueryOrchestrator
 import com.hybridai.router.app.orchestrator.QueryExecutionUpdate
+import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.app.orchestrator.TurnPhase
 import com.hybridai.router.core.DeviceContext
 import com.hybridai.router.core.PrivacyMode
@@ -81,6 +82,7 @@ class RouterViewModel(
         val lastBackend: String? = null,
         val lastLocalTtftMs: Double? = null,
         val lastCitations: List<CitationUi> = emptyList(),
+        val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     )
 
     private class ActiveQueryContext(
@@ -108,6 +110,8 @@ class RouterViewModel(
                 selectedBackend = initialSettings.preferredBackend,
             ),
             sessionId = sessionId,
+            routingStrategy = initialSettings.routingStrategy,
+            sessionCacheTurnCount = orchestrator.sessionCacheTurnCount(),
         ),
     )
     val uiState: StateFlow<RouterUiState> = _uiState.asStateFlow()
@@ -184,6 +188,24 @@ class RouterViewModel(
         _uiState.update { it.copy(privacyMode = mode) }
     }
 
+    fun setRoutingStrategy(strategy: RoutingStrategy) {
+        settingsRepository.updateRoutingStrategy(strategy)
+        orchestrator.resetSessionState()
+        _uiState.update {
+            it.copy(
+                routingStrategy = strategy,
+                sessionCacheTurnCount = orchestrator.sessionCacheTurnCount(),
+            )
+        }
+    }
+
+    fun resetSessionCache() {
+        orchestrator.resetSessionState()
+        _uiState.update {
+            it.copy(sessionCacheTurnCount = orchestrator.sessionCacheTurnCount())
+        }
+    }
+
     fun setTelemetryOverridePreset(preset: DemoTelemetryPreset) {
         setDemoTelemetryOverride(DemoTelemetryOverride.fromPreset(preset))
     }
@@ -233,10 +255,14 @@ class RouterViewModel(
 
             val stateSnapshot = _uiState.value
             val privacyMode = stateSnapshot.privacyMode
+            val routingStrategy = stateSnapshot.routingStrategy
             val demoOverride = stateSnapshot.telemetryHud.demoOverride
             val priorCleanupJobs = pendingCleanupJobs.filter { !it.isCompleted }
 
-            turnMemories[turnId] = TurnExecutionMemory(rawPrompt = rawPrompt)
+            turnMemories[turnId] = TurnExecutionMemory(
+                rawPrompt = rawPrompt,
+                routingStrategy = routingStrategy,
+            )
             val initialTurn = ChatTurnUi(
                 id = turnId,
                 prompt = rawPrompt,
@@ -260,6 +286,7 @@ class RouterViewModel(
                         onUpdate = { update ->
                             applyExecutionUpdate(rawPrompt = rawPrompt, update = update, activeCtx = ctx)
                         },
+                        routingStrategy = routingStrategy,
                     )
                 } catch (_: CancellationException) {
                     synchronized(queryStateLock) {
@@ -406,6 +433,7 @@ class RouterViewModel(
                                 activeCtx = ctx,
                             )
                         },
+                        routingStrategy = preDeepenMemory.routingStrategy,
                     )
                 } catch (_: CancellationException) {
                     synchronized(queryStateLock) {
@@ -1077,11 +1105,14 @@ class RouterViewModel(
                     lastBackend = update.backend ?: existingMem?.lastBackend,
                     lastLocalTtftMs = update.localTtftMs ?: existingMem?.lastLocalTtftMs,
                     lastCitations = citations,
+                    routingStrategy = update.routingStrategy,
                 )
             }
 
+            val cacheTurnCount = orchestrator.sessionCacheTurnCount()
             _uiState.update { current ->
                 current.copy(
+                    sessionCacheTurnCount = cacheTurnCount,
                     turns = current.turns.map { turn ->
                         if (turn.id == update.turnId) {
                             turn.copy(
@@ -1264,6 +1295,10 @@ class RouterViewModel(
             modelId = update.modelId,
             backend = update.backend,
             cascadeSignals = decision.cascadeResult?.triggeredSignals ?: emptyList(),
+            routingStrategyLabel = update.routingStrategy.displayLabel,
+            cloudExecutionMode = update.cloudExecutionMode,
+            cacheHitExpected = update.cacheHitExpected,
+            prewarmHint = update.prewarmHint,
         )
     }
 

@@ -88,8 +88,9 @@ In the Android app's **Settings & Models** sheet:
 
 1. Ensure the **Demo Simulator** toggle is **OFF** so every recorded trace reflects genuine hardware sensors (never `[SIMULATED]`).
 2. Run a balanced set of prompts (e.g., 15–30 queries spanning local rewrites/summaries, static QA, live web freshness, complex multi-step research, PII prompts under `strict_local` and `redact_then_cloud`, and Airplane Mode / offline fallback).
-3. Optionally repeat a local subset with **Backend = GPU** vs **Backend = CPU** to capture real hardware acceleration ratios.
-4. Open **Settings & Models → Export Telemetry JSONL**. `TelemetryExporter` writes a privacy-safe JSONL file (zero raw prompts, zero PII redaction maps) into the app's `filesDir/exports/` directory.
+3. **Live Strategy A/B Testing (In-App Strategy Switcher)**: Tap between the 7 strategy chips right above the chat feed (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Local-First`, `Firebase-Style`, `Always Local`, `Always Cloud`) on the same tricky prompts (e.g., a pasted code block, a live-news question, or a 3-turn follow-up) and watch the Routing Badge, `Why?` panel (cloud tier `Direct LLM` vs. `Web Research`, KV-cache HIT/MISS, prewarm hint), TTFT, and cost change live. Every turn automatically tags `routing_strategy` in the exported JSONL trace!
+4. Optionally repeat a local subset with **Backend = GPU** vs **Backend = CPU** to capture real hardware acceleration ratios.
+5. Open **Settings & Models → Export Telemetry JSONL**. `TelemetryExporter` writes a privacy-safe JSONL file (zero raw prompts, zero PII redaction maps) into the app's `filesDir/exports/` directory.
 
 ---
 
@@ -114,8 +115,8 @@ Run the Mode 3 importer (`evals/src/router_evals/benchmark/android_import.py`) t
 ```
 
 This generates:
-- `evals/results/android_live/android_telemetry_summary.json` (`[LIVE_MEASURED]` P50/P95 router latency, TTFT, total latency, decode tok/s, PSS memory MB, grouped by `LOCAL` vs `CLOUD` and `GPU` vs `CPU`)
-- `evals/results/android_live/android_telemetry_summary.md` (ready to compare against `evals/results/router_eval_summary.md`)
+- `evals/results/android_live/android_telemetry_summary.json` (`[LIVE_MEASURED]` P50/P95 router latency, TTFT, total latency, decode tok/s, PSS memory MB, grouped by `LOCAL` vs `CLOUD`, `GPU` vs `CPU`, and `by_strategy` across the in-app Strategy Switcher modes)
+- `evals/results/android_live/android_telemetry_summary.md` (including a `By Routing Strategy ([LIVE_MEASURED])` comparison table ready to compare directly against `evals/results/strategy_arena_report.md` and `evals/results/router_eval_summary.md`)
 
 ---
 
@@ -123,6 +124,7 @@ This generates:
 
 When comparing physical-device `[LIVE_MEASURED]` traces against `[MODELED FROM PROFILE]` projections:
 - **Router Overhead**: Verify Kotlin `:router-core` P95 remains `< 5 ms` on-device (measured `< 0.7 ms` on JVM).
+- **Strategy Comparison (`by_strategy`)**: Compare real phone TTFT, local/cloud split, and cost across `v3_full_stack_session_aware`, `v2_utility_3tier_early_abort`, `v1_static_ml`, `local_first_early_abort_cascade`, and `availability_hybrid` (Firebase-style).
 - **TTFT (Monotonic)**: Compare local prefill TTFT (LiteRT-LM GPU vs CPU) against cloud SSE first-`delta` TTFT.
 - **Decode Throughput (`decode_tps`)**: Check GPU vs CPU tokens/second and thermal drift as `PowerManager.getThermalHeadroom(10)` climbs past `0.85` (`LIGHT`) and `0.95` (`MODERATE`).
 - **Memory Footprint (`process_pss_mb`)**: Monitor PSS before and after model load via `Debug.MemoryInfo.totalPss` (verified safe on Android 14+ where `TRIM_MEMORY_RUNNING_*` is deprecated).

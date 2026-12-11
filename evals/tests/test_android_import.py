@@ -100,3 +100,69 @@ def test_import_skips_malformed_line_and_handles_single_and_nullable_records(tmp
     mixed_summary = import_android_telemetry(mixed)
     assert mixed_summary["valid_records"] == 4
     assert mixed_summary["malformed_lines"] == 1
+
+
+def test_import_groups_by_routing_strategy_and_preserves_legacy_markdown(tmp_path: Path) -> None:
+    # 1. Legacy JSONL lacking routing_strategy defaults cleanly to UNSPECIFIED without altering Markdown
+    legacy_path = tmp_path / "legacy.jsonl"
+    legacy_rows = [_sample_record(i, target="LOCAL") for i in range(3)]
+    legacy_path.write_text("\n".join(json.dumps(r) for r in legacy_rows) + "\n", encoding="utf-8")
+    legacy_out = tmp_path / "legacy_out"
+    legacy_summary = import_android_telemetry(legacy_path, output_dir=legacy_out)
+    assert set(legacy_summary["by_strategy"].keys()) == {"UNSPECIFIED"}
+    assert legacy_summary["by_strategy"]["UNSPECIFIED"]["count"] == 3
+    legacy_md = (legacy_out / "android_telemetry_summary.md").read_text(encoding="utf-8")
+    assert "By Routing Strategy" not in legacy_md
+
+    # 2. Mixed strategies + null/blank/missing routing_strategy grouped accurately with Markdown table
+    rows = [
+        _sample_record(
+            0,
+            routing_strategy="v3_full_stack_session_aware",
+            target="LOCAL",
+            ttft_ms=110.0,
+            estimated_cost_usd=0.0,
+        ),
+        _sample_record(
+            1,
+            routing_strategy="v3_full_stack_session_aware",
+            target="CLOUD",
+            backend=None,
+            decode_tps=None,
+            ttft_ms=420.0,
+            estimated_cost_usd=0.012,
+        ),
+        _sample_record(
+            2,
+            routing_strategy="  availability_hybrid  ",
+            target="LOCAL",
+            ttft_ms=130.0,
+            estimated_cost_usd=0.0,
+        ),
+        _sample_record(3, routing_strategy=None, target="LOCAL", ttft_ms=140.0),
+        _sample_record(4, routing_strategy="   ", target="LOCAL", ttft_ms=150.0),
+        _sample_record(5, target="LOCAL", ttft_ms=160.0),
+    ]
+    strat_path = tmp_path / "strategies.jsonl"
+    strat_path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    strat_out = tmp_path / "strat_out"
+
+    summary = import_android_telemetry(strat_path, output_dir=strat_out)
+    assert set(summary["by_strategy"].keys()) == {
+        "UNSPECIFIED",
+        "availability_hybrid",
+        "v3_full_stack_session_aware",
+    }
+    v3_grp = summary["by_strategy"]["v3_full_stack_session_aware"]
+    assert v3_grp["count"] == 2
+    assert v3_grp["ttft_ms"]["p50"] == pytest.approx(265.0)
+    assert v3_grp["cost_per_1k_usd"] == pytest.approx(6.0)
+    assert summary["by_strategy"]["availability_hybrid"]["count"] == 1
+    assert summary["by_strategy"]["UNSPECIFIED"]["count"] == 3
+
+    strat_md = (strat_out / "android_telemetry_summary.md").read_text(encoding="utf-8")
+    assert "## By Routing Strategy (`[LIVE_MEASURED]`)" in strat_md
+    assert "`v3_full_stack_session_aware`" in strat_md
+    assert "`availability_hybrid`" in strat_md
+    assert "`UNSPECIFIED`" in strat_md
+

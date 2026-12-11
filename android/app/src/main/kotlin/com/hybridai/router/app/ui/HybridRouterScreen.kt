@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.core.PrivacyMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +69,7 @@ fun HybridRouterScreen(
                         )
                         Text(
                             text = if (uiState.isRouterReady) {
-                                "On-device ML router ready"
+                                "On-device ML router ready · ${uiState.routingStrategy.displayLabel}"
                             } else {
                                 "Warming router model..."
                             },
@@ -116,6 +117,13 @@ fun HybridRouterScreen(
             PrivacyModeRow(
                 selectedMode = uiState.privacyMode,
                 onSelectMode = viewModel::setPrivacyMode,
+            )
+
+            StrategySelectorRow(
+                selectedStrategy = uiState.routingStrategy,
+                sessionCacheTurnCount = uiState.sessionCacheTurnCount,
+                onSelectStrategy = viewModel::setRoutingStrategy,
+                onResetSessionCache = viewModel::resetSessionCache,
             )
 
             if (uiState.privacyMode == PrivacyMode.ALLOW_CLOUD) {
@@ -269,6 +277,52 @@ private fun PrivacyModeRow(
         }
     }
 }
+
+@Composable
+private fun StrategySelectorRow(
+    selectedStrategy: RoutingStrategy,
+    sessionCacheTurnCount: Int,
+    onSelectStrategy: (RoutingStrategy) -> Unit,
+    onResetSessionCache: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        STRATEGY_CHIP_ITEMS.forEach { (strategy, label) ->
+            FilterChip(
+                selected = selectedStrategy == strategy,
+                onClick = { onSelectStrategy(strategy) },
+                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+            )
+        }
+        if (selectedStrategy == RoutingStrategy.V3_FULL_STACK && sessionCacheTurnCount > 0) {
+            AssistChip(
+                onClick = onResetSessionCache,
+                label = {
+                    Text(
+                        text = "Reset Cache ($sessionCacheTurnCount)",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                },
+            )
+        }
+    }
+}
+
+private val STRATEGY_CHIP_ITEMS: List<Pair<RoutingStrategy, String>> = listOf(
+    RoutingStrategy.V1_STATIC_ML to "v1 Static ML",
+    RoutingStrategy.V2_EXPECTED_UTILITY to "v2 Utility",
+    RoutingStrategy.V3_FULL_STACK to "v3 Full Stack",
+    RoutingStrategy.LOCAL_FIRST_CASCADE to "Local-First",
+    RoutingStrategy.AVAILABILITY_HYBRID to "Firebase-Style",
+    RoutingStrategy.ALWAYS_LOCAL to "Always Local",
+    RoutingStrategy.ALWAYS_CLOUD_WEB to "Always Cloud",
+)
 
 @Composable
 private fun EmptyRouterState(

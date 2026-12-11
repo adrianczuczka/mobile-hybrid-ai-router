@@ -103,11 +103,13 @@ All v2 capabilities are strictly additive/opt-in — preserving v1 `RouteDecisio
 - **Pluggable Semantic Encoder Seam (`F26`, `semantic_interfaces.py` ↔ `SemanticRouterInterfaces.kt` + `LiteRtEmbeddingProvider.kt`)**: Defines `RouterClassifier`, `SemanticEmbeddingProvider`, and `EmbeddingLinearRouterClassifier` (MediaPipe-style `.head` + canary cosine `>= 0.95` check) alongside a zero-bloat Android `LiteRtEmbeddingProvider` wrapping `com.google.ai.edge.litertlm.EmbeddingEngine` already bundled in `litertlm-android:0.18.0`.
 - **v3 Payload-Aware Norm-Balanced Router Brain (`payload_splitter.py`/`v3_classifier.py` ↔ `PayloadSplitter.kt`/`PayloadAwareRouterClassifier.kt`)**: Separates user instructions from pasted code/quotes/multi-line payloads in linear time and clips/norm-balances 15 instruction-aware dense clues (`shared/router_model/router_model_v2_balanced.json`), lifting zero-keyword OOD accuracy from `63.3% → 86.7%` and running `~35%` faster (`0.749 ms` Python P50), paired with `train_embedding_head.py` for offline `.head` calibration over real `EmbeddingGemma`/`Model2Vec` exports (42 cross-language parity vectors).
 - **v3 Multi-Turn KV-Cache-Aware & Speculative Session Router (`session_router.py` ↔ `SessionCacheRouter.kt`)**: Composes over `ExpectedUtilityRouter` to model 300s prompt-cache TTLs, cache read/write economics, mode/model invalidation, contextual follow-up continuity (`100%` follow-up continuity, `0` bad Cloud→Local bounces, `54.6%–71.0%` input cost savings on cached turns), and Apple-style `PrewarmHint` recommendations while never overriding `strict_local` PII or offline gates (54 cross-language parity vectors).
+- **9-Strategy Research Arena & Live Android Strategy Switcher (`strategy_arena.py` + `RoutingStrategy.kt`)**: Evaluates 9 distinct hybrid-inference paradigms head-to-head across Held-Out (150), Zero-Keyword OOD (60), Multi-Turn (75 turns), and 5 degraded mobile profiles, and exposes 7 live strategies inside the Android Compose UI (`SyncV3BalancedModelAssetsTask` syncs `assets/router_model_v3/router_model_v2_balanced.json` independently of v1's 4-file `SyncRouterModelAssetsTask`, while `TelemetryExporter` tags `routing_strategy` for `by_strategy` analysis in `android_import.py`).
 
 ---
 
 ## 3. Related Documentation
 
+- [9-Strategy Hybrid AI Research Arena Report](../evals/results/strategy_arena_report.md)
 - [Android-to-AI Systems Learning Guide](./LEARNING_GUIDE.md)
 - [Hybrid Routing Deep-Think Guide (Apple, Google, OpenAI, Anthropic & v2)](./ROUTING_DEEP_THINK.md)
 - [Platform-Agnostic `/v1` REST & SSE API Contract](./API_CONTRACT.md)

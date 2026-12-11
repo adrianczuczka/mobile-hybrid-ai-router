@@ -2,6 +2,7 @@ package com.hybridai.router.app.testutil
 
 import com.hybridai.router.app.AppSettings
 import com.hybridai.router.app.SettingsRepository
+import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.ondevice.LlmBackend
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,5 +32,9 @@ class InMemorySettingsRepository(
 
     override fun updatePreferredBackend(backend: LlmBackend) {
         _settings.value = _settings.value.copy(preferredBackend = backend)
+    }
+
+    override fun updateRoutingStrategy(strategy: RoutingStrategy) {
+        _settings.value = _settings.value.copy(routingStrategy = strategy)
     }
 }

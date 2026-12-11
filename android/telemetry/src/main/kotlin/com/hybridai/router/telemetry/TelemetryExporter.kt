@@ -62,6 +62,7 @@ data class TelemetrySessionRecord(
     @SerialName("estimated_cost_usd") val estimatedCostUsd: Double,
     @SerialName("actual_cost_usd") val actualCostUsd: Double? = null,
     @SerialName("device_context") val deviceContext: DeviceContext,
+    @SerialName("routing_strategy") val routingStrategy: String? = null,
 ) {
     companion object {
         const val SCHEMA_VERSION: String = "1.0.0"
@@ -105,6 +106,7 @@ data class TelemetrySessionRecord(
             cloudLatencyMs: Double? = null,
             actualCostUsd: Double? = null,
             timestampUtc: String = formatUtcIso8601(),
+            routingStrategy: String? = null,
         ): TelemetrySessionRecord = TelemetrySessionRecord(
             schemaVersion = SCHEMA_VERSION,
             provenance = PROVENANCE_LIVE_MEASURED,
@@ -141,6 +143,7 @@ data class TelemetrySessionRecord(
             estimatedCostUsd = decision.costEstimate.expectedCostUsd,
             actualCostUsd = actualCostUsd,
             deviceContext = deviceContext,
+            routingStrategy = routingStrategy,
         )
     }
 }

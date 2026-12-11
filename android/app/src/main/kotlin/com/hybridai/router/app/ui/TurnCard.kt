@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hybridai.router.app.ui.theme.badgeColorsFor
+import com.hybridai.router.core.CloudExecutionMode
 import com.hybridai.router.core.RoutingTarget
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
@@ -282,6 +283,45 @@ private fun RationaleBreakdownPanel(rationale: RationaleUi) {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val strategyTierLine = buildString {
+            rationale.routingStrategyLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                append("Strategy: $label")
+            }
+            val cloudTierLabel = when (rationale.cloudExecutionMode) {
+                CloudExecutionMode.CLOUD_DIRECT_LLM -> "Direct LLM"
+                CloudExecutionMode.CLOUD_WEB_RESEARCH -> "Web Research"
+                else -> null
+            }
+            if (cloudTierLabel != null) {
+                if (isNotEmpty()) append(" · ")
+                append("Cloud Tier: $cloudTierLabel")
+            }
+        }
+        if (strategyTierLine.isNotEmpty()) {
+            Text(
+                text = strategyTierLine,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        val sessionCacheLine = buildString {
+            rationale.cacheHitExpected?.let { hit ->
+                append("KV-cache: ${if (hit) "HIT" else "MISS"}")
+            }
+            rationale.prewarmHint?.let { hint ->
+                if (isNotEmpty()) append(" · ")
+                append("Prewarm: ${hint.wireValue}")
+            }
+        }
+        if (sessionCacheLine.isNotEmpty()) {
+            Text(
+                text = sessionCacheLine,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             text = "Reason: ${rationale.primaryReason} (${rationale.policyLevel})",
             style = MaterialTheme.typography.labelMedium,
