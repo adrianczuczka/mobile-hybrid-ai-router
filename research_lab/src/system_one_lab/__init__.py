@@ -1,0 +1,201 @@
+"""Mobile System-One Decision Model Research Laboratory (Wave 1 Core + Wave 2 Discovery Suite)."""
+
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+from system_one_lab.external_connectors import (
+    DEFAULT_EXTERNAL_LANE_POLICY,
+    CloudflareClefClient,
+    JevSystemOneClient,
+    MicrosoftDecisionClient,
+    SystemOneConnectorError,
+    SystemOneUnconfiguredError,
+    describe_external_connector_status,
+)
+from system_one_lab.hypotheses import (
+    DEFAULT_TRAIN_VAL_PATH,
+    RANDOM_SEED,
+    BootstrapEpistemicEnsembleModel,
+    DualSpaceDistanceEstimator,
+    EpistemicSngpDistanceModel,
+    FactorizedNoulGraphModel,
+    FrozenV1BaselineModel,
+    MobileSystemOneSynergyModel,
+    PayloadAwareFeatureSpace,
+    ProperScoringRlcdModel,
+    SelectiveLanePolicy,
+    TrainValExample,
+    V3MleTempBaselineModel,
+    build_all_hypotheses,
+    calibrate_selective_lane_policy,
+    load_train_val_split,
+)
+from system_one_lab.metrics import (
+    HighConfidenceErrorRate,
+    RiskCoverageResult,
+    adaptive_calibration_error,
+    binary_brier,
+    binary_nll,
+    compute_risk_coverage_curve,
+    evaluate_system_one_model,
+    expected_calibration_error,
+    high_confidence_error_rate,
+    mann_whitney_auroc,
+    multiclass_brier,
+    multiclass_nll,
+)
+from system_one_lab.protocol import (
+    CANONICAL_CLASSES,
+    CLASS_TO_IDX,
+    DIFFICULTY_LEVEL_VALUES,
+    DIFFICULTY_LEVELS,
+    MOBILE_ROUTING_SCHEMA,
+    ChoiceAnswer,
+    ChoiceQuestion,
+    DecisionLane,
+    NoulAnswer,
+    NoulQuestion,
+    ScoreAnswer,
+    ScoreQuestion,
+    SystemOneDecision,
+    SystemOneModel,
+    SystemOneQuestionSchema,
+    build_mobile_routing_decision,
+    decide_batch,
+    normalized_shannon_entropy,
+    score_answer_from_level_probs,
+)
+from system_one_lab.subquery_split import (
+    DEFAULT_MIXED_DATASET_PATH,
+    SubQueryCoGenEngine,
+    SubQuerySplitAction,
+    SubQuerySplitDecision,
+    estimate_token_count,
+    evaluate_mixed_private_freshness_benchmark,
+    load_default_pii_detector,
+    load_mixed_private_freshness_dataset,
+    verify_subquery_zero_leak,
+)
+
+if TYPE_CHECKING:
+    from system_one_lab.experiment_runner import (
+        DEFAULT_LEDGER_PATH,
+        DEFAULT_RESULTS_DIR,
+        RlcdNoulEpistemicGuardModel,
+        build_wave2_hypotheses,
+        compute_experiment_fingerprint,
+        compute_hypothesis_verdicts,
+        fit_h6_rlcd_noul_epistemic_guard,
+        load_ledger_entries,
+        record_ledger_entry,
+        render_discovery_dashboard,
+        render_discovery_report_markdown,
+        run_all_experiments,
+    )
+
+# Lazy exports for experiment_runner so ``python -m system_one_lab.experiment_runner``
+# executes cleanly without runpy pre-import RuntimeWarning.
+_LAZY_EXPERIMENT_RUNNER_EXPORTS: frozenset[str] = frozenset(
+    {
+        "DEFAULT_LEDGER_PATH",
+        "DEFAULT_RESULTS_DIR",
+        "RlcdNoulEpistemicGuardModel",
+        "build_wave2_hypotheses",
+        "compute_experiment_fingerprint",
+        "compute_hypothesis_verdicts",
+        "fit_h6_rlcd_noul_epistemic_guard",
+        "load_ledger_entries",
+        "record_ledger_entry",
+        "render_discovery_dashboard",
+        "render_discovery_report_markdown",
+        "run_all_experiments",
+    }
+)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_EXPERIMENT_RUNNER_EXPORTS:
+        module = importlib.import_module("system_one_lab.experiment_runner")
+        return getattr(module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = [
+    "CANONICAL_CLASSES",
+    "CLASS_TO_IDX",
+    "DEFAULT_EXTERNAL_LANE_POLICY",
+    "DEFAULT_LEDGER_PATH",
+    "DEFAULT_MIXED_DATASET_PATH",
+    "DEFAULT_RESULTS_DIR",
+    "DEFAULT_TRAIN_VAL_PATH",
+    "DIFFICULTY_LEVELS",
+    "DIFFICULTY_LEVEL_VALUES",
+    "MOBILE_ROUTING_SCHEMA",
+    "RANDOM_SEED",
+    "BootstrapEpistemicEnsembleModel",
+    "ChoiceAnswer",
+    "ChoiceQuestion",
+    "CloudflareClefClient",
+    "DecisionLane",
+    "DualSpaceDistanceEstimator",
+    "EpistemicSngpDistanceModel",
+    "FactorizedNoulGraphModel",
+    "FrozenV1BaselineModel",
+    "HighConfidenceErrorRate",
+    "JevSystemOneClient",
+    "MicrosoftDecisionClient",
+    "MobileSystemOneSynergyModel",
+    "NoulAnswer",
+    "NoulQuestion",
+    "PayloadAwareFeatureSpace",
+    "ProperScoringRlcdModel",
+    "RiskCoverageResult",
+    "RlcdNoulEpistemicGuardModel",
+    "ScoreAnswer",
+    "ScoreQuestion",
+    "SelectiveLanePolicy",
+    "SubQueryCoGenEngine",
+    "SubQuerySplitAction",
+    "SubQuerySplitDecision",
+    "SystemOneConnectorError",
+    "SystemOneDecision",
+    "SystemOneModel",
+    "SystemOneQuestionSchema",
+    "SystemOneUnconfiguredError",
+    "TrainValExample",
+    "V3MleTempBaselineModel",
+    "adaptive_calibration_error",
+    "binary_brier",
+    "binary_nll",
+    "build_all_hypotheses",
+    "build_mobile_routing_decision",
+    "build_wave2_hypotheses",
+    "calibrate_selective_lane_policy",
+    "compute_experiment_fingerprint",
+    "compute_hypothesis_verdicts",
+    "compute_risk_coverage_curve",
+    "decide_batch",
+    "describe_external_connector_status",
+    "estimate_token_count",
+    "evaluate_mixed_private_freshness_benchmark",
+    "evaluate_system_one_model",
+    "expected_calibration_error",
+    "fit_h6_rlcd_noul_epistemic_guard",
+    "high_confidence_error_rate",
+    "load_default_pii_detector",
+    "load_ledger_entries",
+    "load_mixed_private_freshness_dataset",
+    "load_train_val_split",
+    "mann_whitney_auroc",
+    "multiclass_brier",
+    "multiclass_nll",
+    "normalized_shannon_entropy",
+    "record_ledger_entry",
+    "render_discovery_dashboard",
+    "render_discovery_report_markdown",
+    "run_all_experiments",
+    "score_answer_from_level_probs",
+    "verify_subquery_zero_leak",
+]

@@ -33,6 +33,17 @@ Instead of guessing how to combine local phone LLMs with cloud models, this repo
 
 Full 9-strategy report, 5-profile hardware stress matrix & live-judge plug-in guide: [`evals/results/strategy_arena_report.md`](evals/results/strategy_arena_report.md) | [`evals/results/strategy_arena_metrics.json`](evals/results/strategy_arena_metrics.json).
 
+### 1.1 Frontier Ecosystem: Mobile System-One Research Lab (`research_lab/`)
+To push *beyond* whole-query switching and standard cross-entropy classifiers, [`research_lab/`](research_lab/README.md) provides a zero-leakage mathematical hypothesis lab (inspired by late-2026 System One decision models like TypeSafe Jev / Cloudflare Clef / Microsoft Decision-1) with an append-only SHA-256 experiment ledger ([`research_lab/ledger/experiments.jsonl`](research_lab/ledger/experiments.jsonl)) and live external System-One HTTP connectors:
+
+- **Proper-Scoring Optimization Beats MLE+Temp (`H1_proper_scoring_rlcd`, `[MEASURED]`)**: Directly optimizing `NLL + 8·Brier + L2` (Clef/RLCD style) beats standard MLE + temperature scaling on **both** Held-Out (`98.7%` vs. `98.0%`) and Zero-Keyword OOD (`88.3%` vs. `86.7%`, cutting OOD Brier `-14.6%`, OOD NLL `-19.9%`, and OOD Selective Risk `AURC` `-13.0%` at `0.51 ms` P50).
+- **Decoupled Epistemic Guard (`H2 → H6_rlcd_noul_epistemic_guard`, `[MEASURED]`)**: Pairing `H1`'s calibrated decision head with `H2`'s orthogonal-`Noul` graph-inconsistency signal + `H3`'s SNGP manifold distance preserves top accuracy (`98.7%` Held-Out, `88.3%` OOD) while cutting OOD high-confidence errors on wrong predictions by **`-28.5 pp`** (`71.4% → 42.9%`) and reaching **`99.3%` Held-Out / `92.5%` OOD** autonomous accuracy in `ACT_AUTO` (`0.90 ms` P50).
+- **Breaking the Whole-Query Privacy+Freshness Wall (`SubQueryCoGenEngine`, `[MEASURED]`)**: On our 24-prompt [`mixed_private_freshness.jsonl`](research_lab/datasets/mixed_private_freshness.jsonl) benchmark (mixing sensitive PII + live public facts + 6 private-only controls), whole-query routing tops out at **`0%–25%`** joint pass — whereas sub-query co-generation locks PII & private prose 100% on-device, extracts only a verified PII-free public sub-query (`0` PII leaks, `100%` `18/18` recall, `0%` false-splits), achieves **`100%` (`24/24`) Joint Pass**, and cuts outbound token bandwidth by **`73.3%`**.
+
+![Mobile System-One Research Lab — Discovery Dashboard](research_lab/results/discovery_dashboard.svg)
+
+Full scientific lab notebook & reproducible ledger: [`research_lab/results/discovery_report.md`](research_lab/results/discovery_report.md) | [`research_lab/README.md`](research_lab/README.md).
+
 ---
 
 ## 2. Detailed Milestone Benchmarks (Frozen v1 Baseline + v2/v3 Deep-Dives)
@@ -81,7 +92,7 @@ Android Reference Client & Live Strategy Testbed (android/)
                      ExpectedUtilityRouter, StreamingCascadeMonitor, Semantic seams +
                      v3 PayloadSplitter, PayloadAwareRouterClassifier, SessionCacheRouter)
 
-Platform-Agnostic Core, Cloud Agent & Research Evals
+Platform-Agnostic Core, Cloud Agent, Evals & Frontier Lab
  ├── shared/         Single-source-of-truth router_model_v1.json, router_model_v2_balanced.json,
  │                   pii_rules_v1.json, policy_defaults_v1.json, pricing_v1.json, JSON schemas,
  │                   237 total cross-language golden conformance vectors
@@ -89,10 +100,13 @@ Platform-Agnostic Core, Cloud Agent & Research Evals
  ├── backend/        FastAPI /v1 REST + SSE cloud research agent (async multi-provider
  │                   search, optional CLOUD_DIRECT_LLM mode, SSRF + DNS-pinned fetcher,
  │                   gzip-bomb caps, verified citations)
- └── evals/          9-Strategy Research Arena (strategy_arena.py), zero-leakage training
-                     (v1, v3 balanced, embedding .head CLI), 150-prompt benchmark, 60-prompt
-                     OOD stress, 15-session multi-turn benchmark, Mode 2 live runner,
-                     Mode 3 Android importer (with by_strategy grouping)
+ ├── evals/          9-Strategy Research Arena (strategy_arena.py), zero-leakage training
+ │                   (v1, v3 balanced, embedding .head CLI), 150-prompt benchmark, 60-prompt
+ │                   OOD stress, 15-session multi-turn benchmark, Mode 2 live runner,
+ │                   Mode 3 Android importer (with by_strategy grouping)
+ └── research_lab/   Mobile System-One Research Lab (Choice/Noul/Score protocol, H0-H6
+                     proper-scoring & epistemic OOD experiments, Sub-Query Co-Gen Split,
+                     Jev/Clef/Decision-1 API connectors, append-only experiment ledger)
 ```
 
 ---
@@ -101,7 +115,7 @@ Platform-Agnostic Core, Cloud Agent & Research Evals
 
 ### 4.1 Python Setup, Tests & Reproducible Research Arena
 ```bash
-# 1. Create .venv and install router_core, backend, and evals
+# 1. Create .venv and install router_core, backend, evals, and research_lab
 make setup
 
 # 2. Run offline Python unit, backend security, and zero-leakage tests
@@ -110,13 +124,17 @@ make test
 # 3. Run the unified 9-Strategy Hybrid AI Research Arena & 4-panel dashboard
 .venv/bin/python -m router_evals.benchmark.strategy_arena
 
-# 4. Regenerate individual v1 / v2 / v3 milestone reports & plots
+# 4. Run the Mobile System-One Research Lab (H0-H6 + Sub-Query Co-Gen + Ledger) & tests
+make lab
+make lab-test
+
+# 5. Regenerate individual v1 / v2 / v3 milestone reports & plots
 make eval
 .venv/bin/python -m router_evals.benchmark.v2_optimizations_eval
 .venv/bin/python -m router_evals.benchmark.v3_ood_brain_eval
 .venv/bin/python -m router_evals.benchmark.v3_session_cache_eval
 
-# 5. Run the full 4-tier offline opaque-box E2E suite (295 tests across F1-F22)
+# 6. Run the full 4-tier offline opaque-box E2E suite (295 tests across F1-F22)
 make e2e
 ```
 
@@ -146,6 +164,7 @@ To profile all 7 live strategies on a physical Android phone with real `.litertl
 ## 5. Documentation Index
 
 - **[9-Strategy Hybrid AI Research Arena Report](evals/results/strategy_arena_report.md)** — Flagship apples-to-apples comparison across all 9 methods, 4 axes, 5 hardware profiles, constraint winner matrix & live-judge plug-in guide.
+- **[Mobile System-One Research Lab & Discovery Report](research_lab/results/discovery_report.md)** — Mathematical hypothesis lab (`H0`–`H6`), proper-scoring RLCD, orthogonal-`Noul` epistemic guard, Sub-Query Privacy+Freshness Co-Gen (`100%` joint pass), and live Jev/Clef/Decision-1 connectors ([`research_lab/README.md`](research_lab/README.md)).
 - **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — Beginner-friendly plain-English glossary with 3-line numerical toy examples, 6-hop code walkthrough, and applied-AI interview talking points.
 - **[Hybrid Routing Deep-Think Guide](docs/ROUTING_DEEP_THINK.md)** — Industry teardown (Apple PCC, Google AICore/MediaPipe/EmbeddingGemma, OpenAI GPT-5 Auto, Anthropic tiering), why local LLMs shouldn't self-route alone, OOD reality check, and our 5-layer v2/v3 design.
 - **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, additive v2/v3 optimizations, live Android Strategy Switcher, cross-language parity, LiteRT-LM threading, and SSRF security architecture.

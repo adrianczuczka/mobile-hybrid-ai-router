@@ -387,3 +387,16 @@ mobile-hybrid-ai-router/
 | **Track 2 — Live Android 7-Strategy Switcher & Strategy Telemetry** | `RoutingStrategy.kt` (`V1_STATIC_ML` default, `V2_EXPECTED_UTILITY`, `V3_FULL_STACK`, `LOCAL_FIRST_CASCADE`, `AVAILABILITY_HYBRID`, `ALWAYS_LOCAL`, `ALWAYS_CLOUD_WEB`), additive `SyncV3BalancedModelAssetsTask` (`assets/router_model_v3/router_model_v2_balanced.json`, keeping v1's 4-file `SyncRouterModelAssetsTask` untouched), `AppContainer.kt` + `HybridQueryOrchestrator.kt` + `RouterViewModel.kt` + `HybridRouterScreen.kt` (`StrategySelectorRow` + `"Reset Cache"` chip) + `TurnCard.kt` (Cloud Tier / KV-cache / Prewarm rationale lines), additive `routing_strategy` on `TelemetrySessionRecord`, `RoutingStrategySwitcherTest.kt` (10 new tests) | DONE |
 
 - **Full Uncontended Verification Gate**: `ruff` 0 errors, `mypy` 0 errors across 57 source files, `251/251` Python tests, `163/163` Android tests (0 Kotlin compiler warnings) + `app-debug.apk`, and `295/295` E2E tests.
+
+---
+
+## 11. Frontier Ecosystem — Mobile System-One Research Lab (`research_lab/`)
+
+> Dedicated, self-contained zero-leakage hypothesis lab (`system-one-lab`) pushing beyond whole-query switching and MLE cross-entropy toward `< 1 ms` on-device calibrated System-One decisions (`Choice`/`Noul`/`Score` + 3-lane deferral), epistemic OOD honesty, and Sub-Query Privacy+Freshness Co-Generation.
+
+| Wave | Scope & Artifacts | Status |
+|---|---|---|
+| **Wave 1 — Core Protocol, Proper Scoring & Hypotheses `H0`–`H5`** | `research_lab/pyproject.toml`, `protocol.py` (`Choice`/`Noul`/`Score` + `ACT_AUTO`/`CASCADE_VERIFY`/`DEFER_UNCERTAIN`), `metrics.py` (`Brier`, `NLL`, `ECE`, `ACE`, `AURC`/`E-AURC`, `Err-AUROC`, `HC-Err`), `hypotheses.py` (`H0_v1`, `H0_v3_mle_temp`, `H1_proper_scoring_rlcd` `NLL+8·Brier`, `H2_factorized_noul_graph`, `H3_epistemic_sngp_distance`, `H4_bootstrap_epistemic_ensemble`, `H5_mobile_system_one_synergy`), `test_system_one_core.py` (11 tests) | DONE |
+| **Wave 2 — Iteration `H6`, Sub-Query Co-Gen, External Connectors & Ledger** | `mixed_private_freshness.jsonl` (24 prompts, 0 leakage, 24/24 real PII spans), `subquery_split.py` (`SubQueryCoGenEngine` + hard post-extraction PII zero-leak gate → `100%` 24/24 Joint Pass, `73.3%` token reduction vs `0%–25%` whole-query), `external_connectors.py` (`JevSystemOneClient`, `CloudflareClefClient`, `MicrosoftDecisionClient`), `experiment_runner.py` (Iteration-2 `H6_rlcd_noul_epistemic_guard` preserving `98.7%` Held-Out / `88.3%` OOD while cutting `H1` OOD high-conf errors `-28.5 pp` & hitting `99.3%`/`92.5%` `ACT_AUTO` acc), `ledger/experiments.jsonl`, `results/discovery_{report.md,metrics.json,dashboard.svg,dashboard.png}`, `test_subquery_and_connectors.py` (11 tests), `research_lab/README.md` | DONE |
+
+- **Lab Verification**: `ruff` 0 errors, `mypy` 0 errors across 7 lab source files, `22/22` `research_lab` tests, zero modifications to frozen v1/v2/v3 contracts.

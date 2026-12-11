@@ -1,4 +1,4 @@
-.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev clean-artifacts
+.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-test clean-artifacts
 
 PYTHON := .venv/bin/python
 PYTEST := .venv/bin/pytest
@@ -7,12 +7,14 @@ MYPY := .venv/bin/mypy
 
 help:
 	@echo "mobile-hybrid-ai-router — Unified Developer Targets"
-	@echo "  make setup        Create .venv via uv and install router_core, backend, evals"
+	@echo "  make setup        Create .venv via uv and install router_core, backend, evals, research_lab"
 	@echo "  make lint         Run ruff + mypy across router_core, backend, and evals"
 	@echo "  make test         Run offline Python unit, integration, and zero-leakage tests"
 	@echo "  make train        Retrain ML router artifact strictly on router_train_val.jsonl"
 	@echo "  make conformance  Regenerate shared/conformance/golden_routing_cases.json"
 	@echo "  make eval         Run 150-prompt comparative benchmark & render Pareto plots"
+	@echo "  make lab          Run Mobile System-One Research Lab (H0-H6 + Sub-Query Co-Gen + Ledger)"
+	@echo "  make lab-test     Run ruff, mypy & pytest on research_lab/"
 	@echo "  make android-test Run all 4 Android Gradle unit/Robolectric/parity suites"
 	@echo "  make android-apk  Assemble Android debug APK (:app:assembleDebug)"
 	@echo "  make e2e          Run full 4-tier offline opaque-box E2E test suite"
@@ -21,6 +23,7 @@ help:
 setup:
 	uv venv .venv --python 3.12
 	uv pip install --python .venv/bin/python -e ./router_core -e ./backend[dev] -e ./evals[dev]
+	uv pip install --python .venv/bin/python --no-deps -e ./research_lab
 
 lint:
 	$(RUFF) check router_core/src router_core/tests backend/src backend/tests evals/src evals/tests
@@ -37,6 +40,14 @@ conformance:
 
 eval:
 	$(PYTHON) evals/src/router_evals/benchmark/run_benchmarks.py --output-dir evals/results
+
+lab:
+	$(PYTHON) -m system_one_lab.experiment_runner
+
+lab-test:
+	$(RUFF) check research_lab/src research_lab/tests
+	$(MYPY) research_lab/src
+	$(PYTEST) research_lab/tests -v
 
 android-test:
 	cd android && ./gradlew :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest --no-daemon
