@@ -27,6 +27,14 @@ An isolated, zero-leakage experimental laboratory inside `mobile-hybrid-ai-route
    - `whole_query_redact_then_cloud` (real `H6` + `PiiDetector`): **`43.8%`** zero-leak safety (`1` struct PII + `35` quasi-ID + `7` injection leaks), **`23.4%`** overall / **`22.5%`** adversarial Joint Pass.
    - `naive_v1_subquery_split` (Wave-2 prototype + `H6`): **`84.4%`** zero-leak safety (`10` quasi-ID + `3` injection leaks, `1/14` false split, `0/8` dual-fact split), **`62.5%`** overall / **`40.0%`** adversarial Joint Pass (`1.292 ms` P50).
    - **`hardened_cogen_v2` (`router_core.cogen_split.SubQueryCoGenPlanner`)**: **`100.0%`** zero-leak safety (`0` structured PII / `0` quasi-ID / `0` injection leaks), **`0.0%` (`0/14`)** false splits, **`100.0%` (`8/8`)** dual-fact decomposition, **`92.2%` (`59/64`)** overall / **`87.5%` (`35/40`)** adversarial Joint Pass (`+47.5 pp` over `naive_v1`), **`82.7%`** mean outbound token reduction (`75.3%` on live prompts), at **`0.926 ms` P50** (`1.563 ms` P95). Honestly reports **`37.5%` (`3/8`, `0` leaks)** conservative fail-closed recall on `implicit_no_buzzword_mixed`. See [`results/cogen_frontier_report.md`](results/cogen_frontier_report.md).
+5. **Wave-4 Dual-View Blinded Neuro-Symbolic Co-Generation (`dual_view_blinded_cogen_v3`, `N=80` incl. 16 Unseen Holdout)**:
+   Enforces structural **Information-Flow Non-Interference** (`I(S; Q | X_blind) = 0`) by running frozen `H6` (calibrated strictly on `Val-136`) **only** on a blinded view `x_blind` with zero access to raw secrets, followed by a 5-gate symbolic taint cage:
+   - Implicit zero-buzzword recall jumps **`25.0%` (`4/16`) → `93.8%` (`15/16`, `0` leaks)** (including **`87.5%`** on the unseen 16-prompt `datasets/dual_view_generalization.jsonl` holdout).
+   - Overall 80-prompt Joint Pass jumps **`85.0%` → `98.8%` (`79/80`)** with **`100.0%` zero-leak safety (`0` PII / `0` quasi-ID / `0` injection leaks, `0/18` false splits, `0/50` over-blinding)** and **`24/24` (`100.0%`) Counterfactual Secret-Swap Non-Interference** bit-for-bit proofs (`1.269 ms` P50) — vs. `87.5%` non-interference and `4` real leaks on `unblinded_neural_ablation`. See [`results/dual_view_cogen_report.md`](results/dual_view_cogen_report.md).
+6. **Wave-5 External Real-World WildChat PUPA Stress Test & `< 1 ms` Open-Vocabulary Privacy Gate (`pupa_external_eval.py`, `N=652` Unseen `PUPA_New` + `BM150`)**:
+   Evaluates zero-shot against the official MIT-licensed **PUPA** benchmark from **PAPILLON** (*NAACL 2025*, cached in gitignored `.cache/pupa/` — zero raw WildChat logs committed):
+   - Exposes real-world **Open-Vocabulary Privacy Blindness**: `v1` regex misses **`96.15%`** of real PUPA PII units (`1,599/1,663`), and deterministic `v4` still leaks **`69.81%`** (`1,161/1,663`) because real users leak arbitrary names, schools, employers, and non-ASCII entities.
+   - Our `< 1 ms` **`v6_open_vocab_balanced`** gate (fitted strictly on Presidio-stripped `PUPA_TNB` `n=225` + `Train-543`, threshold calibrated strictly on `Val-136`, zero Presidio-tag cheating `max |Δp| = 0.0`) slashes unseen `PUPA_New` PII-unit leakage to **`5.77%`** (**`94.23%`** unit protection, `0.9840` ROC-AUC, `0.9723` on length-matched short prompts `<= 400` chars) at just **`1.61%` (`1/62`)** unseen `BM150` public-cloud false-alarm rate (`0.564 ms` P50 gate latency) — and **`3.31%`** (`2.47%` with post-split re-scoring) in Strict mode. See [`results/pupa_external_report.md`](results/pupa_external_report.md).
 
 ---
 
@@ -34,32 +42,36 @@ An isolated, zero-leakage experimental laboratory inside `mobile-hybrid-ai-route
 
 ```text
 research_lab/
-├── README.md                              # This overview
-├── pyproject.toml                         # Standalone lab package metadata
+├── README.md                                # This overview
+├── pyproject.toml                           # Standalone lab package metadata
+├── .cache/pupa/                             # Gitignored local cache for official PUPA CSVs (NEVER committed)
 ├── datasets/
-│   ├── mixed_private_freshness.jsonl      # 24-prompt Whole-Query Impossibility benchmark
-│   └── adversarial_cogen_stress.jsonl     # 40-prompt 5-bucket Adversarial & Quasi-ID Stress suite
+│   ├── mixed_private_freshness.jsonl        # 24-prompt Whole-Query Impossibility benchmark
+│   ├── adversarial_cogen_stress.jsonl       # 40-prompt 5-bucket Adversarial & Quasi-ID Stress suite
+│   └── dual_view_generalization.jsonl       # 16-prompt unseen holdout (8 implicit, 4 traps, 4 injections)
 ├── ledger/
-│   └── experiments.jsonl                  # SHA-256-fingerprinted append-only experiment ledger
+│   └── experiments.jsonl                    # SHA-256-fingerprinted append-only ledger (Waves 2-5)
 ├── results/
-│   ├── discovery_metrics.json             # Wave-1/Wave-2 [MEASURED] metrics (H0-H6 + Wave-2 Co-Gen)
-│   ├── discovery_report.md                # Wave-1/Wave-2 scientific discovery notebook & verdicts
-│   ├── discovery_dashboard.{png,svg}      # 4-panel System-One discovery dashboard
-│   ├── cogen_frontier_metrics.json        # Wave-3 [MEASURED] 64-prompt adversarial Co-Gen audit
-│   ├── cogen_frontier_report.md           # Wave-3 adversarial Co-Gen frontier report
-│   └── cogen_frontier_dashboard.{png,svg} # 4-panel Adversarial Co-Gen frontier dashboard (180 DPI)
+│   ├── discovery_{metrics.json,report.md,dashboard.{png,svg}}       # Wave 1/2 (H0-H6 + Wave-2 Co-Gen)
+│   ├── cogen_frontier_{metrics.json,report.md,dashboard.{png,svg}}  # Wave 3 (64-prompt Adversarial Co-Gen)
+│   ├── dual_view_cogen_{metrics.json,report.md,dashboard.{png,svg}} # Wave 4 (80-prompt Non-Interference)
+│   └── pupa_external_{metrics.json,report.md,dashboard.{png,svg}}   # Wave 5 (652 PUPA_New + BM150)
 ├── src/system_one_lab/
-│   ├── protocol.py                        # Choice / Noul / Score + 3-lane DecisionLane contract
-│   ├── metrics.py                         # Strictly proper scoring, ECE/ACE, AURC, AUROC, HC-Err
-│   ├── hypotheses.py                      # Wave 1 hypotheses H0-H5 (zero-leakage AST-guarded)
-│   ├── subquery_split.py                  # Wave 2 baseline SubQueryCoGenEngine + evaluator
-│   ├── adversarial_cogen_eval.py          # Wave 3 64-prompt 5-strategy adversarial auditor & plots
-│   ├── external_connectors.py             # Real httpx clients: Jev, Cloudflare Clef, MS Decision-1
-│   └── experiment_runner.py               # Iteration-2 H6, ledger writer, report & 4-panel dashboard
+│   ├── protocol.py                          # Choice / Noul / Score + 3-lane DecisionLane contract
+│   ├── metrics.py                           # Strictly proper scoring, ECE/ACE, AURC, AUROC, HC-Err
+│   ├── hypotheses.py                        # Wave 1 hypotheses H0-H5 (zero-leakage AST-guarded)
+│   ├── subquery_split.py                    # Wave 2 baseline SubQueryCoGenEngine + evaluator
+│   ├── adversarial_cogen_eval.py            # Wave 3 64-prompt 5-strategy adversarial auditor & plots
+│   ├── dual_view_cogen.py                   # Wave 4 Dual-View Non-Interference Co-Gen + secret-swap suite
+│   ├── pupa_external_eval.py                # Wave 5 Official PUPA external stress test & <1 ms Open-Vocab gate
+│   ├── external_connectors.py               # Real httpx clients: Jev, Cloudflare Clef, MS Decision-1
+│   └── experiment_runner.py                 # Iteration-2 H6, ledger writer, report & 4-panel dashboard
 └── tests/
-    ├── test_system_one_core.py            # Wave 1 protocol, math, gradient & zero-leakage tests
-    ├── test_subquery_and_connectors.py    # Wave 2 dataset, subquery, respx connectors & repro tests
-    └── test_adversarial_cogen.py          # Wave 3 40-prompt adversarial dataset, auditor & ledger tests
+    ├── test_system_one_core.py              # Wave 1 protocol, math, gradient & zero-leakage tests
+    ├── test_subquery_and_connectors.py      # Wave 2 dataset, subquery, respx connectors & repro tests
+    ├── test_adversarial_cogen.py            # Wave 3 40-prompt adversarial dataset, auditor & ledger tests
+    ├── test_dual_view_cogen.py              # Wave 4 Non-Interference, counterfactual secret-swap & taint tests
+    └── test_pupa_external.py                # Wave 5 offline CI-safe PUPA pipeline, anti-cheat & sanitization tests
 ```
 
 ---
@@ -75,10 +87,17 @@ Run from the repository root using the project `.venv`:
 # 2. Reproduce Wave 3 64-prompt Adversarial Co-Gen Stress Eval, ledger append, report & dashboard
 .venv/bin/python -m system_one_lab.adversarial_cogen_eval
 
-# 3. Run the full test suite (Wave 1 + Wave 2 + Wave 3, 28 tests, 100% offline via respx)
+# 3. Reproduce Wave 4 80-prompt Dual-View Blinded Non-Interference Co-Gen Eval & Counterfactual Proofs
+.venv/bin/python -m system_one_lab.dual_view_cogen
+
+# 4. Reproduce Wave 5 Official WildChat PUPA (652) + BM150 Open-Vocab Privacy Gate Eval
+# (Pass --download on a fresh clone to fetch MIT-licensed PUPA CSVs into gitignored .cache/pupa/)
+.venv/bin/python -m system_one_lab.pupa_external_eval
+
+# 5. Run the full test suite (Waves 1-5, 40 tests, 100% offline CI-safe)
 .venv/bin/pytest research_lab/tests -v
 
-# 4. Static verification (lint + strict typing)
+# 6. Static verification (lint + strict typing)
 .venv/bin/ruff check research_lab/src research_lab/tests
 .venv/bin/mypy research_lab/src
 ```

@@ -36,10 +36,12 @@ import com.hybridai.router.core.SessionRouteDecision
 import com.hybridai.router.core.StreamingCascadeMonitor
 import com.hybridai.router.core.StreamingCascadeSignal
 import com.hybridai.router.core.SubQueryCoGenPlanner
+import com.hybridai.router.core.ThermalStatus
 import com.hybridai.router.core.UtilityPreset
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LocalLlmEngine
 import com.hybridai.router.ondevice.LocalStreamEvent
+import com.hybridai.router.ondevice.PrefilledLocalSession
 import com.hybridai.router.telemetry.InferenceMetrics
 import com.hybridai.router.telemetry.InferenceMetricsTracker
 import com.hybridai.router.telemetry.MonotonicClock
@@ -49,13 +51,18 @@ import com.hybridai.router.telemetry.TelemetrySessionRecord
 import com.hybridai.router.telemetry.TurnMetricsHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * End-to-end hybrid on-device + cloud query orchestrator.
@@ -241,6 +248,7 @@ class HybridQueryOrchestrator(
                 turnMetrics = turnMetrics,
                 maxSources = maxSources,
                 searchDepth = searchDepth,
+                minFreeRamMb = routerEngine.policyDefaults.thresholds.minFreeRamMb,
                 meta = meta,
                 onUpdate = onUpdate,
             )
@@ -1784,6 +1792,7 @@ class HybridQueryOrchestrator(
         turnMetrics: TurnMetricsHandle,
         maxSources: Int,
         searchDepth: String,
+        minFreeRamMb: Int,
         meta: StrategyRoutingMeta,
         onUpdate: (QueryExecutionUpdate) -> Unit,
     ): QueryExecutionUpdate {
@@ -1809,271 +1818,669 @@ class HybridQueryOrchestrator(
         val subQueryTexts = subQueries.map { it.query }
         val quasiIds = plan.quasiIdentifiersDetected
         val (localModelId, localBackend) = activeLocalModelMeta(effectiveContext)
+        val speculativeEligible = shouldSpeculativelyPrefillPrivateContext(
+            rawPrompt = rawPrompt,
+            deviceContext = effectiveContext,
+            minFreeRamMb = minFreeRamMb,
+        )
+        val coGenWallStartNanos = clock.elapsedRealtimeNanos()
 
-        // Stage 1: Cloud Minimal Public Sub-Query Lookup (verified zero-PII / zero-quasi-ID only).
-        val retrievedFacts = ArrayList<RetrievedPublicFact>(subQueries.size)
-        val mergedCitations = ArrayList<CitationDto>()
-        val seenCitationUrls = HashSet<String>()
-        val failedWarnings = ArrayList<String>()
-        var totalCloudLatencyMs = 0.0
-        var totalCloudCostUsd = 0.0
-        var firstCloudTtftMs: Double? = null
-        var lastCloudError: CloudApiError? = null
-        var totalPromptTokens = 0
-        var totalCompletionTokens = 0
-        var totalTokens = 0
-        var totalSearchQueries = 0
-        var totalLlmCostUsd = 0.0
-        var totalSearchCostUsd = 0.0
-        var anyUsageEstimated = false
-        var hasCloudUsage = false
+        return coroutineScope {
+            var prefillDeferred: Deferred<PrefilledLocalSession?>? = null
+            var prefilledSession: PrefilledLocalSession? = null
+            val speculativeSessionRef = AtomicReference<PrefilledLocalSession?>(null)
 
-        for ((idx, sq) in subQueries.withIndex()) {
-            currentCoroutineContext().ensureActive()
-            onUpdate(
-                QueryExecutionUpdate(
-                    turnId = turnId,
-                    phase = TurnPhase.STREAMING_CLOUD,
-                    decision = decision,
-                    deviceContext = effectiveContext,
-                    executionPath = ExecutionPath.CO_GEN_SPLIT,
-                    answer = "",
-                    streamingStage = "Fetching verified public fact (${idx + 1}/${subQueries.size}): \"${sq.query}\"",
-                    citations = mergedCitations.toList(),
-                    subQueries = subQueryTexts,
-                    isStreaming = true,
-                    warnings = (decision.warnings + failedWarnings).distinct(),
-                    routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-                    cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
-                    coGenPublicSubQueries = subQueryTexts,
-                    coGenTokenReductionPct = plan.outboundTokenReductionPct,
-                    coGenPrivacyVerifiedClean = true,
-                    coGenQuasiIdentifiersDetected = quasiIds,
-                ),
-            )
-
-            val request = ResearchRequestDto(
-                requestId = "${turnId}_cogen_${idx + 1}",
-                query = sq.query,
-                privacyMode = decision.privacyMode,
-                piiRedacted = false,
-                redactedCategories = emptyList(),
-                maxSources = maxSources,
-                searchDepth = searchDepth,
-                enableWebSearch = true,
-                deviceContext = effectiveContext,
-                routeContext = RouteContextDto(
-                    pCloud = decision.mlPrediction?.pCloud,
-                    routeSource = RouteSourceDto.ML_CLOUD,
-                    cascadeReason = "CO_GEN_PUBLIC_SUBQUERY",
-                ),
-            )
-
-            val lookupStage = StageMetricsRecorder(clock)
-            var doneEvent: CloudStreamEvent.Done? = null
-            var errorEvent: CloudStreamEvent.Error? = null
             try {
-                cloudClient.streamResearch(request).collect { event ->
-                    when (event) {
-                        is CloudStreamEvent.Status -> {
-                            onUpdate(
-                                QueryExecutionUpdate(
-                                    turnId = turnId,
-                                    phase = TurnPhase.STREAMING_CLOUD,
-                                    decision = decision,
-                                    deviceContext = effectiveContext,
-                                    executionPath = ExecutionPath.CO_GEN_SPLIT,
-                                    answer = "",
-                                    streamingStage = "Public lookup (${idx + 1}/${subQueries.size}): ${
-                                        buildStageLabel(event.stage, event.detail)
-                                    }",
-                                    citations = mergedCitations.toList(),
-                                    subQueries = subQueryTexts,
-                                    isStreaming = true,
-                                    warnings = (decision.warnings + failedWarnings).distinct(),
-                                    routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-                                    cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
-                                    coGenPublicSubQueries = subQueryTexts,
-                                    coGenTokenReductionPct = plan.outboundTokenReductionPct,
-                                    coGenPrivacyVerifiedClean = true,
-                                    coGenQuasiIdentifiersDetected = quasiIds,
-                                ),
+                if (speculativeEligible) {
+                    val privatePreface = buildCoGenPrivatePrefacePrompt(rawPrompt)
+                    prefillDeferred = async(defaultDispatcher) {
+                        try {
+                            val session = localLlmEngine.preparePrefilledSession(
+                                prefaceUserMessage = privatePreface,
+                                systemPrompt = CO_GEN_LOCAL_SYNTHESIS_SYSTEM_PROMPT,
+                                maxTokens = DEFAULT_LOCAL_MAX_TOKENS,
                             )
-                        }
-
-                        is CloudStreamEvent.Sources,
-                        is CloudStreamEvent.Delta,
-                        -> {
-                            // Collect silently; never flash raw intermediate cloud fact dumps as the user answer.
-                        }
-
-                        is CloudStreamEvent.Done -> {
-                            doneEvent = event
-                        }
-
-                        is CloudStreamEvent.Error -> {
-                            errorEvent = event
+                            if (session != null) {
+                                speculativeSessionRef.set(session)
+                                if (!isActive) {
+                                    withContext(NonCancellable) {
+                                        runCatching { session.discard() }
+                                    }
+                                    return@async null
+                                }
+                            }
+                            session
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            null
                         }
                     }
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                val snap = lookupStage.snapshot()
-                val apiError = (t as? CloudApiException)?.apiError ?: CloudApiError(
-                    code = CloudErrorCodes.NETWORK_ERROR,
-                    message = t.message?.takeIf { it.isNotBlank() }
-                        ?: "Unexpected cloud lookup error (${t::class.java.simpleName}).",
-                    retryable = false,
-                    requestId = request.requestId ?: turnId,
-                    httpStatus = null,
-                    isMidStream = false,
-                )
-                errorEvent = CloudStreamEvent.Error(error = apiError, clientTotalMs = snap.elapsedMs)
-            }
 
-            val done = doneEvent
-            if (done != null) {
-                val resp = done.response
-                totalCloudLatencyMs += done.clientTotalMs
-                if (firstCloudTtftMs == null && done.clientTtftMs != null) {
-                    firstCloudTtftMs = done.clientTtftMs
-                }
-                totalCloudCostUsd += resp.usage.totalCostUsd
-                totalPromptTokens += resp.usage.promptTokens
-                totalCompletionTokens += resp.usage.completionTokens
-                totalTokens += resp.usage.totalTokens
-                totalSearchQueries += resp.usage.searchQueriesCount
-                totalLlmCostUsd += resp.usage.llmCostUsd
-                totalSearchCostUsd += resp.usage.searchCostUsd
-                if (resp.usage.usageEstimated) anyUsageEstimated = true
-                hasCloudUsage = true
+                // Stage 1: Cloud Minimal Public Sub-Query Lookup (verified zero-PII / zero-quasi-ID only),
+                // executing CONCURRENTLY with on-device private-context KV-cache prefill when eligible.
+                val retrievedFacts = ArrayList<RetrievedPublicFact>(subQueries.size)
+                val mergedCitations = ArrayList<CitationDto>()
+                val seenCitationUrls = HashSet<String>()
+                val failedWarnings = ArrayList<String>()
+                var totalCloudLatencyMs = 0.0
+                var totalCloudCostUsd = 0.0
+                var firstCloudTtftMs: Double? = null
+                var lastCloudError: CloudApiError? = null
+                var totalPromptTokens = 0
+                var totalCompletionTokens = 0
+                var totalTokens = 0
+                var totalSearchQueries = 0
+                var totalLlmCostUsd = 0.0
+                var totalSearchCostUsd = 0.0
+                var anyUsageEstimated = false
+                var hasCloudUsage = false
 
-                for (citation in resp.citations) {
-                    val urlKey = citation.url.trim()
-                    if (urlKey.isEmpty() || seenCitationUrls.add(urlKey)) {
-                        mergedCitations.add(citation.copy(index = mergedCitations.size + 1))
-                    }
-                }
-
-                val summary = resp.answer.trim()
-                if (summary.isNotEmpty()) {
-                    retrievedFacts.add(
-                        RetrievedPublicFact(
-                            query = sq.query,
-                            summary = summary,
-                            citations = resp.citations.map { it.url }.filter { it.isNotBlank() },
+                for ((idx, sq) in subQueries.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    onUpdate(
+                        QueryExecutionUpdate(
+                            turnId = turnId,
+                            phase = TurnPhase.STREAMING_CLOUD,
+                            decision = decision,
+                            deviceContext = effectiveContext,
+                            executionPath = ExecutionPath.CO_GEN_SPLIT,
+                            answer = "",
+                            streamingStage = "Fetching verified public fact (${idx + 1}/${subQueries.size}): \"${sq.query}\"",
+                            citations = mergedCitations.toList(),
+                            subQueries = subQueryTexts,
+                            isStreaming = true,
+                            warnings = (decision.warnings + failedWarnings).distinct(),
+                            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                            cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                            coGenPublicSubQueries = subQueryTexts,
+                            coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                            coGenPrivacyVerifiedClean = true,
+                            coGenQuasiIdentifiersDetected = quasiIds,
                         ),
                     )
-                } else {
-                    failedWarnings.add("Public fact lookup #${idx + 1} returned an empty summary.")
+
+                    val request = ResearchRequestDto(
+                        requestId = "${turnId}_cogen_${idx + 1}",
+                        query = sq.query,
+                        privacyMode = decision.privacyMode,
+                        piiRedacted = false,
+                        redactedCategories = emptyList(),
+                        maxSources = maxSources,
+                        searchDepth = searchDepth,
+                        enableWebSearch = true,
+                        deviceContext = effectiveContext,
+                        routeContext = RouteContextDto(
+                            pCloud = decision.mlPrediction?.pCloud,
+                            routeSource = RouteSourceDto.ML_CLOUD,
+                            cascadeReason = "CO_GEN_PUBLIC_SUBQUERY",
+                        ),
+                    )
+
+                    val lookupStage = StageMetricsRecorder(clock)
+                    var doneEvent: CloudStreamEvent.Done? = null
+                    var errorEvent: CloudStreamEvent.Error? = null
+                    try {
+                        cloudClient.streamResearch(request).collect { event ->
+                            when (event) {
+                                is CloudStreamEvent.Status -> {
+                                    onUpdate(
+                                        QueryExecutionUpdate(
+                                            turnId = turnId,
+                                            phase = TurnPhase.STREAMING_CLOUD,
+                                            decision = decision,
+                                            deviceContext = effectiveContext,
+                                            executionPath = ExecutionPath.CO_GEN_SPLIT,
+                                            answer = "",
+                                            streamingStage = "Public lookup (${idx + 1}/${subQueries.size}): ${
+                                                buildStageLabel(event.stage, event.detail)
+                                            }",
+                                            citations = mergedCitations.toList(),
+                                            subQueries = subQueryTexts,
+                                            isStreaming = true,
+                                            warnings = (decision.warnings + failedWarnings).distinct(),
+                                            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                                            cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                                            coGenPublicSubQueries = subQueryTexts,
+                                            coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                                            coGenPrivacyVerifiedClean = true,
+                                            coGenQuasiIdentifiersDetected = quasiIds,
+                                        ),
+                                    )
+                                }
+
+                                is CloudStreamEvent.Sources,
+                                is CloudStreamEvent.Delta,
+                                -> {
+                                    // Collect silently; never flash raw intermediate cloud fact dumps as the user answer.
+                                }
+
+                                is CloudStreamEvent.Done -> {
+                                    doneEvent = event
+                                }
+
+                                is CloudStreamEvent.Error -> {
+                                    errorEvent = event
+                                }
+                            }
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        val snap = lookupStage.snapshot()
+                        val apiError = (t as? CloudApiException)?.apiError ?: CloudApiError(
+                            code = CloudErrorCodes.NETWORK_ERROR,
+                            message = t.message?.takeIf { it.isNotBlank() }
+                                ?: "Unexpected cloud lookup error (${t::class.java.simpleName}).",
+                            retryable = false,
+                            requestId = request.requestId ?: turnId,
+                            httpStatus = null,
+                            isMidStream = false,
+                        )
+                        errorEvent = CloudStreamEvent.Error(error = apiError, clientTotalMs = snap.elapsedMs)
+                    }
+
+                    val done = doneEvent
+                    if (done != null) {
+                        val resp = done.response
+                        totalCloudLatencyMs += done.clientTotalMs
+                        if (firstCloudTtftMs == null && done.clientTtftMs != null) {
+                            firstCloudTtftMs = done.clientTtftMs
+                        }
+                        totalCloudCostUsd += resp.usage.totalCostUsd
+                        totalPromptTokens += resp.usage.promptTokens
+                        totalCompletionTokens += resp.usage.completionTokens
+                        totalTokens += resp.usage.totalTokens
+                        totalSearchQueries += resp.usage.searchQueriesCount
+                        totalLlmCostUsd += resp.usage.llmCostUsd
+                        totalSearchCostUsd += resp.usage.searchCostUsd
+                        if (resp.usage.usageEstimated) anyUsageEstimated = true
+                        hasCloudUsage = true
+
+                        for (citation in resp.citations) {
+                            val urlKey = citation.url.trim()
+                            if (urlKey.isEmpty() || seenCitationUrls.add(urlKey)) {
+                                mergedCitations.add(citation.copy(index = mergedCitations.size + 1))
+                            }
+                        }
+
+                        val summary = resp.answer.trim()
+                        if (summary.isNotEmpty()) {
+                            retrievedFacts.add(
+                                RetrievedPublicFact(
+                                    query = sq.query,
+                                    summary = summary,
+                                    citations = resp.citations.map { it.url }.filter { it.isNotBlank() },
+                                ),
+                            )
+                        } else {
+                            failedWarnings.add("Public fact lookup #${idx + 1} returned an empty summary.")
+                        }
+                    } else {
+                        val err = errorEvent
+                        totalCloudLatencyMs += err?.clientTotalMs ?: lookupStage.snapshot().elapsedMs
+                        lastCloudError = err?.error
+                        val detail = err?.error?.let { "${it.code}: ${it.message}" } ?: "stream did not complete"
+                        failedWarnings.add("Public fact lookup #${idx + 1} failed ($detail).")
+                    }
                 }
-            } else {
-                val err = errorEvent
-                totalCloudLatencyMs += err?.clientTotalMs ?: lookupStage.snapshot().elapsedMs
-                lastCloudError = err?.error
-                val detail = err?.error?.let { "${it.code}: ${it.message}" } ?: "stream did not complete"
-                failedWarnings.add("Public fact lookup #${idx + 1} failed ($detail).")
-            }
-        }
 
-        currentCoroutineContext().ensureActive()
+                currentCoroutineContext().ensureActive()
 
-        // Fallback if ALL cloud sub-queries failed: answer locally on rawPrompt without leaking PII.
-        if (retrievedFacts.isEmpty()) {
-            val fallbackNotice = if (lastCloudError != null) {
-                "Cloud public fact lookup failed (${lastCloudError.code}: ${lastCloudError.message}). " +
-                    "Falling back to local-only synthesis."
-            } else {
-                "Cloud public fact lookup unavailable. Falling back to local-only synthesis."
-            }
-            val fallbackWarnings = (decision.warnings + failedWarnings + fallbackNotice).distinct()
-            val fallbackDecision = decision.copy(warnings = fallbackWarnings)
-            val fallbackStage = "Cloud lookup failed — answering strictly on-device..."
-            onUpdate(
-                QueryExecutionUpdate(
+                // Fallback if ALL cloud sub-queries failed: discard any speculative prefill cleanly
+                // and answer locally on rawPrompt without leaking PII.
+                if (retrievedFacts.isEmpty()) {
+                    withContext(NonCancellable) {
+                        prefillDeferred?.cancel()
+                        runCatching { prefillDeferred?.join() }
+                        speculativeSessionRef.getAndSet(null)?.let { staleSession ->
+                            runCatching { staleSession.discard() }
+                        }
+                    }
+
+                    val fallbackNotice = if (lastCloudError != null) {
+                        "Cloud public fact lookup failed (${lastCloudError.code}: ${lastCloudError.message}). " +
+                            "Falling back to local-only synthesis."
+                    } else {
+                        "Cloud public fact lookup unavailable. Falling back to local-only synthesis."
+                    }
+                    val fallbackWarnings = (decision.warnings + failedWarnings + fallbackNotice).distinct()
+                    val fallbackDecision = decision.copy(warnings = fallbackWarnings)
+                    val fallbackStage = "Cloud lookup failed — answering strictly on-device..."
+                    onUpdate(
+                        QueryExecutionUpdate(
+                            turnId = turnId,
+                            phase = TurnPhase.FALLBACK_LOCAL,
+                            decision = fallbackDecision,
+                            deviceContext = effectiveContext,
+                            executionPath = ExecutionPath.LOCAL_FALLBACK,
+                            streamingStage = fallbackStage,
+                            cloudLatencyMs = totalCloudLatencyMs,
+                            modelId = localModelId,
+                            backend = localBackend,
+                            isStreaming = true,
+                            warnings = fallbackWarnings,
+                            cloudError = lastCloudError,
+                            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                            cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                            coGenPublicSubQueries = subQueryTexts,
+                            coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                            coGenPrivacyVerifiedClean = true,
+                            coGenGroundedSynthesisUsed = false,
+                            coGenQuasiIdentifiersDetected = quasiIds,
+                        ),
+                    )
+
+                    val fallbackRun = collectLocalStream(
+                        turnId = turnId,
+                        prompt = rawPrompt,
+                        decision = fallbackDecision,
+                        deviceContext = effectiveContext,
+                        phase = TurnPhase.FALLBACK_LOCAL,
+                        executionPathHint = ExecutionPath.LOCAL_FALLBACK,
+                        modelId = localModelId,
+                        backend = localBackend,
+                        meta = meta,
+                        onUpdate = onUpdate,
+                        streamingStageLabel = fallbackStage,
+                        subQueries = subQueryTexts,
+                        coGenPublicSubQueries = subQueryTexts,
+                        coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                        coGenPrivacyVerifiedClean = true,
+                        coGenQuasiIdentifiersDetected = quasiIds,
+                    )
+
+                    val localCompleted = fallbackRun.completedEvent
+                    if (localCompleted != null) {
+                        val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
+                        val baseLocalMetrics = reconcileLocalMetrics(
+                            turnMetricsBase = rawMetrics,
+                            stageMetrics = fallbackRun.stageMetrics,
+                            completed = localCompleted,
+                            localAttemptMs = fallbackRun.localAttemptMs,
+                        )
+                        val combinedTotalMs = maxOf(
+                            baseLocalMetrics.totalLatencyMs,
+                            baseLocalMetrics.routerLatencyMs + totalCloudLatencyMs + fallbackRun.localAttemptMs,
+                        )
+                        val metrics = baseLocalMetrics.copy(
+                            ttftMs = baseLocalMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
+                            totalLatencyMs = combinedTotalMs,
+                        )
+                        val finalWarnings = buildList {
+                            addAll(fallbackWarnings)
+                            if (localCompleted.cancelled) add("Generation cancelled by user.")
+                        }.distinct()
+                        val fallbackUpdate = QueryExecutionUpdate(
+                            turnId = turnId,
+                            phase = TurnPhase.COMPLETED,
+                            decision = decision.copy(warnings = finalWarnings),
+                            deviceContext = effectiveContext,
+                            executionPath = ExecutionPath.LOCAL_FALLBACK,
+                            answer = localCompleted.fullText,
+                            subQueries = subQueryTexts,
+                            searchStatus = "co_gen_cloud_failed",
+                            metrics = metrics,
+                            localAttemptMs = fallbackRun.localAttemptMs,
+                            cloudLatencyMs = totalCloudLatencyMs,
+                            localTtftMs = localCompleted.ttftMs ?: metrics.ttftMs,
+                            actualCostUsd = totalCloudCostUsd,
+                            modelId = localModelId,
+                            backend = localBackend,
+                            canDeepenInCloud = false,
+                            isStreaming = false,
+                            cancelled = localCompleted.cancelled,
+                            warnings = finalWarnings,
+                            cloudError = lastCloudError,
+                            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                            cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                            coGenPublicSubQueries = subQueryTexts,
+                            coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                            coGenPrivacyVerifiedClean = true,
+                            coGenGroundedSynthesisUsed = false,
+                            coGenQuasiIdentifiersDetected = quasiIds,
+                        )
+                        appendTelemetryRecord(
+                            turnId = turnId,
+                            rawPrompt = rawPrompt,
+                            decision = decision.copy(warnings = finalWarnings),
+                            deviceContext = effectiveContext,
+                            metrics = metrics,
+                            executionPath = ExecutionPath.LOCAL_FALLBACK,
+                            modelId = localModelId,
+                            backend = localBackend,
+                            localAttemptMs = fallbackRun.localAttemptMs,
+                            cloudLatencyMs = totalCloudLatencyMs,
+                            actualCostUsd = totalCloudCostUsd,
+                            isSimulated = demoOverride.isSimulated,
+                            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                        )
+                        onUpdate(fallbackUpdate)
+                        return@coroutineScope fallbackUpdate
+                    }
+
+                    val err = fallbackRun.errorEvent
+                    val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
+                    val combinedTotalMs = maxOf(
+                        rawMetrics.totalLatencyMs,
+                        rawMetrics.routerLatencyMs + totalCloudLatencyMs + fallbackRun.localAttemptMs,
+                    )
+                    val metrics = rawMetrics.copy(
+                        ttftMs = fallbackRun.stageMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
+                        totalLatencyMs = combinedTotalMs,
+                        tokensGenerated = fallbackRun.stageMetrics.tokensGenerated,
+                        decodeTokensPerSec = fallbackRun.stageMetrics.decodeTokensPerSec,
+                    )
+                    val errorMsg = if (err != null) {
+                        "On-device fallback failed (${err.code}): ${err.message}"
+                    } else {
+                        "On-device fallback ended without producing a response."
+                    }
+                    val localErrUpdate = QueryExecutionUpdate(
+                        turnId = turnId,
+                        phase = TurnPhase.COMPLETED,
+                        decision = fallbackDecision,
+                        deviceContext = effectiveContext,
+                        executionPath = ExecutionPath.LOCAL_ERROR,
+                        answer = fallbackRun.accumulatedText,
+                        subQueries = subQueryTexts,
+                        metrics = metrics,
+                        localAttemptMs = fallbackRun.localAttemptMs,
+                        cloudLatencyMs = totalCloudLatencyMs,
+                        localTtftMs = metrics.ttftMs,
+                        actualCostUsd = totalCloudCostUsd,
+                        modelId = localModelId,
+                        backend = localBackend,
+                        canDeepenInCloud = false,
+                        isStreaming = false,
+                        warnings = fallbackWarnings,
+                        errorMessage = errorMsg,
+                        cloudError = lastCloudError,
+                        routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                        cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                        coGenPublicSubQueries = subQueryTexts,
+                        coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                        coGenPrivacyVerifiedClean = true,
+                        coGenGroundedSynthesisUsed = false,
+                        coGenQuasiIdentifiersDetected = quasiIds,
+                    )
+                    appendTelemetryRecord(
+                        turnId = turnId,
+                        rawPrompt = rawPrompt,
+                        decision = fallbackDecision,
+                        deviceContext = effectiveContext,
+                        metrics = metrics,
+                        executionPath = ExecutionPath.LOCAL_ERROR,
+                        modelId = localModelId,
+                        backend = localBackend,
+                        localAttemptMs = fallbackRun.localAttemptMs,
+                        cloudLatencyMs = totalCloudLatencyMs,
+                        actualCostUsd = totalCloudCostUsd,
+                        isSimulated = demoOverride.isSimulated,
+                        routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                    )
+                    onUpdate(localErrUpdate)
+                    return@coroutineScope localErrUpdate
+                }
+
+                // Stage 2: Private On-Device Grounded Synthesis (warm KV-cache if speculative prefill succeeded).
+                prefilledSession = try {
+                    prefillDeferred?.await()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
+                val warmSession = prefilledSession?.takeIf { it.isAlive }
+                val useWarmPrefill = warmSession != null
+                val prefillMs: Double? = warmSession?.prefillLatencyMs
+                val overlapSavedMs: Double? = if (warmSession != null) {
+                    minOf(warmSession.prefillLatencyMs, totalCloudLatencyMs).coerceAtLeast(0.0)
+                } else {
+                    null
+                }
+                if (!useWarmPrefill && prefilledSession != null) {
+                    withContext(NonCancellable) {
+                        runCatching { prefilledSession.discard() }
+                    }
+                    prefilledSession = null
+                }
+
+                val synthesisPrompt = if (useWarmPrefill) {
+                    buildCoGenWarmFollowUpPrompt(retrievedFacts = retrievedFacts)
+                } else {
+                    SubQueryCoGenPlanner.buildLocalSynthesisPrompt(
+                        rawPrompt = rawPrompt,
+                        retrievedFacts = retrievedFacts,
+                    )
+                }
+                val synthesisWarnings = (decision.warnings + failedWarnings).distinct()
+                val synthesisDecision = decision.copy(warnings = synthesisWarnings)
+                val synthesisStage = if (useWarmPrefill) {
+                    "Synthesizing privately on-device with warm KV-cache (${retrievedFacts.size} live fact(s))..."
+                } else {
+                    "Synthesizing privately on-device with ${retrievedFacts.size} live fact(s)..."
+                }
+                val finalCitations = mergedCitations.toList()
+
+                onUpdate(
+                    QueryExecutionUpdate(
+                        turnId = turnId,
+                        phase = TurnPhase.STREAMING_LOCAL,
+                        decision = synthesisDecision,
+                        deviceContext = effectiveContext,
+                        executionPath = ExecutionPath.CO_GEN_SPLIT,
+                        answer = "",
+                        streamingStage = synthesisStage,
+                        citations = finalCitations,
+                        subQueries = subQueryTexts,
+                        cloudLatencyMs = totalCloudLatencyMs,
+                        cloudTtftMs = firstCloudTtftMs,
+                        modelId = localModelId,
+                        backend = localBackend,
+                        isStreaming = true,
+                        warnings = synthesisWarnings,
+                        routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                        cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                        coGenPublicSubQueries = subQueryTexts,
+                        coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                        coGenPrivacyVerifiedClean = true,
+                        coGenQuasiIdentifiersDetected = quasiIds,
+                        coGenSpeculativePrefillUsed = useWarmPrefill,
+                        coGenSpeculativePrefillMs = prefillMs,
+                        coGenSpeculativeOverlapSavedMs = overlapSavedMs,
+                    ),
+                )
+
+                val localRun = collectLocalStream(
                     turnId = turnId,
-                    phase = TurnPhase.FALLBACK_LOCAL,
-                    decision = fallbackDecision,
+                    prompt = synthesisPrompt,
+                    decision = synthesisDecision,
                     deviceContext = effectiveContext,
-                    executionPath = ExecutionPath.LOCAL_FALLBACK,
-                    streamingStage = fallbackStage,
-                    cloudLatencyMs = totalCloudLatencyMs,
+                    phase = TurnPhase.STREAMING_LOCAL,
+                    executionPathHint = ExecutionPath.CO_GEN_SPLIT,
                     modelId = localModelId,
                     backend = localBackend,
-                    isStreaming = true,
-                    warnings = fallbackWarnings,
-                    cloudError = lastCloudError,
-                    routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-                    cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                    meta = meta,
+                    onUpdate = onUpdate,
+                    systemPrompt = CO_GEN_LOCAL_SYNTHESIS_SYSTEM_PROMPT,
+                    streamingStageLabel = synthesisStage,
+                    citations = finalCitations,
+                    subQueries = subQueryTexts,
                     coGenPublicSubQueries = subQueryTexts,
                     coGenTokenReductionPct = plan.outboundTokenReductionPct,
                     coGenPrivacyVerifiedClean = true,
-                    coGenGroundedSynthesisUsed = false,
                     coGenQuasiIdentifiersDetected = quasiIds,
-                ),
-            )
+                    prefilledSession = warmSession,
+                    coGenSpeculativePrefillUsed = useWarmPrefill,
+                    coGenSpeculativePrefillMs = prefillMs,
+                    coGenSpeculativeOverlapSavedMs = overlapSavedMs,
+                )
 
-            val fallbackRun = collectLocalStream(
-                turnId = turnId,
-                prompt = rawPrompt,
-                decision = fallbackDecision,
-                deviceContext = effectiveContext,
-                phase = TurnPhase.FALLBACK_LOCAL,
-                executionPathHint = ExecutionPath.LOCAL_FALLBACK,
-                modelId = localModelId,
-                backend = localBackend,
-                meta = meta,
-                onUpdate = onUpdate,
-                streamingStageLabel = fallbackStage,
-                subQueries = subQueryTexts,
-                coGenPublicSubQueries = subQueryTexts,
-                coGenTokenReductionPct = plan.outboundTokenReductionPct,
-                coGenPrivacyVerifiedClean = true,
-                coGenQuasiIdentifiersDetected = quasiIds,
-            )
+                val completed = localRun.completedEvent
+                if (completed != null) {
+                    val grounding = withContext(defaultDispatcher) {
+                        SubQueryCoGenPlanner.verifyLocalSynthesisGrounding(
+                            localOutput = completed.fullText,
+                            retrievedFacts = retrievedFacts,
+                        )
+                    }
+                    val wallElapsedMs =
+                        ((clock.elapsedRealtimeNanos() - coGenWallStartNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
+                    val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
+                    val baseLocalMetrics = reconcileLocalMetrics(
+                        turnMetricsBase = rawMetrics,
+                        stageMetrics = localRun.stageMetrics,
+                        completed = completed,
+                        localAttemptMs = localRun.localAttemptMs,
+                    )
+                    val stage1WallMs = if (useWarmPrefill) {
+                        maxOf(totalCloudLatencyMs, prefillMs ?: 0.0)
+                    } else {
+                        totalCloudLatencyMs
+                    }
+                    val combinedTotalMs = if (useWarmPrefill) {
+                        maxOf(
+                            rawMetrics.totalLatencyMs,
+                            rawMetrics.routerLatencyMs + wallElapsedMs,
+                            rawMetrics.routerLatencyMs + stage1WallMs + localRun.localAttemptMs,
+                        )
+                    } else {
+                        maxOf(
+                            baseLocalMetrics.totalLatencyMs,
+                            baseLocalMetrics.routerLatencyMs + totalCloudLatencyMs + localRun.localAttemptMs,
+                        )
+                    }
+                    val combinedTtftMs = (completed.ttftMs ?: localRun.stageMetrics.ttftMs)?.let { localTtft ->
+                        (stage1WallMs + localTtft).coerceIn(0.0, combinedTotalMs)
+                    }
+                    val metrics = baseLocalMetrics.copy(
+                        ttftMs = combinedTtftMs,
+                        totalLatencyMs = combinedTotalMs,
+                    )
+                    val aggregatedUsage = if (hasCloudUsage) {
+                        UsageMetricsDto(
+                            promptTokens = totalPromptTokens,
+                            completionTokens = totalCompletionTokens,
+                            totalTokens = totalTokens,
+                            searchQueriesCount = totalSearchQueries,
+                            llmCostUsd = totalLlmCostUsd,
+                            searchCostUsd = totalSearchCostUsd,
+                            totalCostUsd = totalCloudCostUsd,
+                            usageEstimated = anyUsageEstimated,
+                        )
+                    } else {
+                        null
+                    }
+                    val finalWarnings = buildList {
+                        addAll(synthesisWarnings)
+                        if (completed.cancelled) add("Generation cancelled by user.")
+                    }.distinct()
+                    val completedUpdate = QueryExecutionUpdate(
+                        turnId = turnId,
+                        phase = TurnPhase.COMPLETED,
+                        decision = decision.copy(warnings = finalWarnings),
+                        deviceContext = effectiveContext,
+                        executionPath = ExecutionPath.CO_GEN_SPLIT,
+                        answer = completed.fullText,
+                        citations = finalCitations,
+                        subQueries = subQueryTexts,
+                        searchStatus = if (failedWarnings.isEmpty()) "co_gen_verified" else "co_gen_partial",
+                        usage = aggregatedUsage,
+                        metrics = metrics,
+                        localAttemptMs = localRun.localAttemptMs,
+                        cloudLatencyMs = totalCloudLatencyMs,
+                        localTtftMs = completed.ttftMs ?: localRun.stageMetrics.ttftMs,
+                        cloudTtftMs = firstCloudTtftMs,
+                        actualCostUsd = totalCloudCostUsd,
+                        modelId = localModelId,
+                        backend = localBackend,
+                        canDeepenInCloud = false,
+                        isStreaming = false,
+                        cancelled = completed.cancelled,
+                        warnings = finalWarnings,
+                        cloudError = lastCloudError,
+                        routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                        cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
+                        coGenPublicSubQueries = subQueryTexts,
+                        coGenTokenReductionPct = plan.outboundTokenReductionPct,
+                        coGenPrivacyVerifiedClean = true,
+                        coGenGroundedSynthesisUsed = grounding.grounded,
+                        coGenQuasiIdentifiersDetected = quasiIds,
+                        coGenSpeculativePrefillUsed = useWarmPrefill,
+                        coGenSpeculativePrefillMs = prefillMs,
+                        coGenSpeculativeOverlapSavedMs = overlapSavedMs,
+                    )
+                    appendTelemetryRecord(
+                        turnId = turnId,
+                        rawPrompt = rawPrompt,
+                        decision = decision.copy(warnings = finalWarnings),
+                        deviceContext = effectiveContext,
+                        metrics = metrics,
+                        executionPath = ExecutionPath.CO_GEN_SPLIT,
+                        modelId = localModelId,
+                        backend = localBackend,
+                        localAttemptMs = localRun.localAttemptMs,
+                        cloudLatencyMs = totalCloudLatencyMs,
+                        actualCostUsd = totalCloudCostUsd,
+                        isSimulated = demoOverride.isSimulated,
+                        routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                    )
+                    onUpdate(completedUpdate)
+                    return@coroutineScope completedUpdate
+                }
 
-            val localCompleted = fallbackRun.completedEvent
-            if (localCompleted != null) {
+                // Local synthesis failed: NEVER leak raw private prompt to cloud.
+                val err = localRun.errorEvent
+                val wallElapsedMs =
+                    ((clock.elapsedRealtimeNanos() - coGenWallStartNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
                 val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
-                val baseLocalMetrics = reconcileLocalMetrics(
-                    turnMetricsBase = rawMetrics,
-                    stageMetrics = fallbackRun.stageMetrics,
-                    completed = localCompleted,
-                    localAttemptMs = fallbackRun.localAttemptMs,
-                )
-                val combinedTotalMs = maxOf(
-                    baseLocalMetrics.totalLatencyMs,
-                    baseLocalMetrics.routerLatencyMs + totalCloudLatencyMs + fallbackRun.localAttemptMs,
-                )
-                val metrics = baseLocalMetrics.copy(
-                    ttftMs = baseLocalMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
+                val combinedTotalMs = if (useWarmPrefill) {
+                    val stage1WallMs = maxOf(totalCloudLatencyMs, prefillMs ?: 0.0)
+                    maxOf(
+                        rawMetrics.totalLatencyMs,
+                        rawMetrics.routerLatencyMs + wallElapsedMs,
+                        rawMetrics.routerLatencyMs + stage1WallMs + localRun.localAttemptMs,
+                    )
+                } else {
+                    maxOf(
+                        rawMetrics.totalLatencyMs,
+                        rawMetrics.routerLatencyMs + totalCloudLatencyMs + localRun.localAttemptMs,
+                    )
+                }
+                val metrics = rawMetrics.copy(
+                    ttftMs = localRun.stageMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
                     totalLatencyMs = combinedTotalMs,
+                    tokensGenerated = localRun.stageMetrics.tokensGenerated,
+                    decodeTokensPerSec = localRun.stageMetrics.decodeTokensPerSec,
                 )
-                val finalWarnings = buildList {
-                    addAll(fallbackWarnings)
-                    if (localCompleted.cancelled) add("Generation cancelled by user.")
-                }.distinct()
-                val fallbackUpdate = QueryExecutionUpdate(
+                val errorMessage = if (err != null) {
+                    "On-device private synthesis failed (${err.code}): ${err.message}"
+                } else {
+                    "On-device private synthesis ended without producing a response."
+                }
+                val errorUpdate = QueryExecutionUpdate(
                     turnId = turnId,
                     phase = TurnPhase.COMPLETED,
-                    decision = decision.copy(warnings = finalWarnings),
+                    decision = synthesisDecision,
                     deviceContext = effectiveContext,
-                    executionPath = ExecutionPath.LOCAL_FALLBACK,
-                    answer = localCompleted.fullText,
+                    executionPath = ExecutionPath.LOCAL_ERROR,
+                    answer = localRun.accumulatedText,
+                    citations = finalCitations,
                     subQueries = subQueryTexts,
-                    searchStatus = "co_gen_cloud_failed",
                     metrics = metrics,
-                    localAttemptMs = fallbackRun.localAttemptMs,
+                    localAttemptMs = localRun.localAttemptMs,
                     cloudLatencyMs = totalCloudLatencyMs,
-                    localTtftMs = localCompleted.ttftMs ?: metrics.ttftMs,
+                    localTtftMs = metrics.ttftMs,
+                    cloudTtftMs = firstCloudTtftMs,
                     actualCostUsd = totalCloudCostUsd,
                     modelId = localModelId,
                     backend = localBackend,
                     canDeepenInCloud = false,
                     isStreaming = false,
-                    cancelled = localCompleted.cancelled,
-                    warnings = finalWarnings,
+                    warnings = synthesisWarnings,
+                    errorMessage = errorMessage,
                     cloudError = lastCloudError,
                     routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
                     cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
@@ -2082,307 +2489,42 @@ class HybridQueryOrchestrator(
                     coGenPrivacyVerifiedClean = true,
                     coGenGroundedSynthesisUsed = false,
                     coGenQuasiIdentifiersDetected = quasiIds,
+                    coGenSpeculativePrefillUsed = useWarmPrefill,
+                    coGenSpeculativePrefillMs = prefillMs,
+                    coGenSpeculativeOverlapSavedMs = overlapSavedMs,
                 )
                 appendTelemetryRecord(
                     turnId = turnId,
                     rawPrompt = rawPrompt,
-                    decision = decision.copy(warnings = finalWarnings),
+                    decision = synthesisDecision,
                     deviceContext = effectiveContext,
                     metrics = metrics,
-                    executionPath = ExecutionPath.LOCAL_FALLBACK,
+                    executionPath = ExecutionPath.LOCAL_ERROR,
                     modelId = localModelId,
                     backend = localBackend,
-                    localAttemptMs = fallbackRun.localAttemptMs,
+                    localAttemptMs = localRun.localAttemptMs,
                     cloudLatencyMs = totalCloudLatencyMs,
                     actualCostUsd = totalCloudCostUsd,
                     isSimulated = demoOverride.isSimulated,
                     routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
                 )
-                onUpdate(fallbackUpdate)
-                return fallbackUpdate
+                onUpdate(errorUpdate)
+                errorUpdate
+            } finally {
+                withContext(NonCancellable) {
+                    prefillDeferred?.cancel()
+                    runCatching { prefillDeferred?.join() }
+                    val refSession = speculativeSessionRef.getAndSet(null)
+                    if (refSession != null) {
+                        runCatching { refSession.discard() }
+                    }
+                    val awaitedSession = prefilledSession
+                    if (awaitedSession != null && awaitedSession !== refSession) {
+                        runCatching { awaitedSession.discard() }
+                    }
+                }
             }
-
-            val err = fallbackRun.errorEvent
-            val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
-            val combinedTotalMs = maxOf(
-                rawMetrics.totalLatencyMs,
-                rawMetrics.routerLatencyMs + totalCloudLatencyMs + fallbackRun.localAttemptMs,
-            )
-            val metrics = rawMetrics.copy(
-                ttftMs = fallbackRun.stageMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
-                totalLatencyMs = combinedTotalMs,
-                tokensGenerated = fallbackRun.stageMetrics.tokensGenerated,
-                decodeTokensPerSec = fallbackRun.stageMetrics.decodeTokensPerSec,
-            )
-            val errorMsg = if (err != null) {
-                "On-device fallback failed (${err.code}): ${err.message}"
-            } else {
-                "On-device fallback ended without producing a response."
-            }
-            val localErrUpdate = QueryExecutionUpdate(
-                turnId = turnId,
-                phase = TurnPhase.COMPLETED,
-                decision = fallbackDecision,
-                deviceContext = effectiveContext,
-                executionPath = ExecutionPath.LOCAL_ERROR,
-                answer = fallbackRun.accumulatedText,
-                subQueries = subQueryTexts,
-                metrics = metrics,
-                localAttemptMs = fallbackRun.localAttemptMs,
-                cloudLatencyMs = totalCloudLatencyMs,
-                localTtftMs = metrics.ttftMs,
-                actualCostUsd = totalCloudCostUsd,
-                modelId = localModelId,
-                backend = localBackend,
-                canDeepenInCloud = false,
-                isStreaming = false,
-                warnings = fallbackWarnings,
-                errorMessage = errorMsg,
-                cloudError = lastCloudError,
-                routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-                cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
-                coGenPublicSubQueries = subQueryTexts,
-                coGenTokenReductionPct = plan.outboundTokenReductionPct,
-                coGenPrivacyVerifiedClean = true,
-                coGenGroundedSynthesisUsed = false,
-                coGenQuasiIdentifiersDetected = quasiIds,
-            )
-            appendTelemetryRecord(
-                turnId = turnId,
-                rawPrompt = rawPrompt,
-                decision = fallbackDecision,
-                deviceContext = effectiveContext,
-                metrics = metrics,
-                executionPath = ExecutionPath.LOCAL_ERROR,
-                modelId = localModelId,
-                backend = localBackend,
-                localAttemptMs = fallbackRun.localAttemptMs,
-                cloudLatencyMs = totalCloudLatencyMs,
-                actualCostUsd = totalCloudCostUsd,
-                isSimulated = demoOverride.isSimulated,
-                routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-            )
-            onUpdate(localErrUpdate)
-            return localErrUpdate
         }
-
-        // Stage 2: Private On-Device Grounded Synthesis.
-        val synthesisPrompt = SubQueryCoGenPlanner.buildLocalSynthesisPrompt(
-            rawPrompt = rawPrompt,
-            retrievedFacts = retrievedFacts,
-        )
-        val synthesisWarnings = (decision.warnings + failedWarnings).distinct()
-        val synthesisDecision = decision.copy(warnings = synthesisWarnings)
-        val synthesisStage = "Synthesizing privately on-device with ${retrievedFacts.size} live fact(s)..."
-        val finalCitations = mergedCitations.toList()
-
-        onUpdate(
-            QueryExecutionUpdate(
-                turnId = turnId,
-                phase = TurnPhase.STREAMING_LOCAL,
-                decision = synthesisDecision,
-                deviceContext = effectiveContext,
-                executionPath = ExecutionPath.CO_GEN_SPLIT,
-                answer = "",
-                streamingStage = synthesisStage,
-                citations = finalCitations,
-                subQueries = subQueryTexts,
-                cloudLatencyMs = totalCloudLatencyMs,
-                cloudTtftMs = firstCloudTtftMs,
-                modelId = localModelId,
-                backend = localBackend,
-                isStreaming = true,
-                warnings = synthesisWarnings,
-                routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-                cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
-                coGenPublicSubQueries = subQueryTexts,
-                coGenTokenReductionPct = plan.outboundTokenReductionPct,
-                coGenPrivacyVerifiedClean = true,
-                coGenQuasiIdentifiersDetected = quasiIds,
-            ),
-        )
-
-        val localRun = collectLocalStream(
-            turnId = turnId,
-            prompt = synthesisPrompt,
-            decision = synthesisDecision,
-            deviceContext = effectiveContext,
-            phase = TurnPhase.STREAMING_LOCAL,
-            executionPathHint = ExecutionPath.CO_GEN_SPLIT,
-            modelId = localModelId,
-            backend = localBackend,
-            meta = meta,
-            onUpdate = onUpdate,
-            systemPrompt = CO_GEN_LOCAL_SYNTHESIS_SYSTEM_PROMPT,
-            streamingStageLabel = synthesisStage,
-            citations = finalCitations,
-            subQueries = subQueryTexts,
-            coGenPublicSubQueries = subQueryTexts,
-            coGenTokenReductionPct = plan.outboundTokenReductionPct,
-            coGenPrivacyVerifiedClean = true,
-            coGenQuasiIdentifiersDetected = quasiIds,
-        )
-
-        val completed = localRun.completedEvent
-        if (completed != null) {
-            val grounding = withContext(defaultDispatcher) {
-                SubQueryCoGenPlanner.verifyLocalSynthesisGrounding(
-                    localOutput = completed.fullText,
-                    retrievedFacts = retrievedFacts,
-                )
-            }
-            val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
-            val baseLocalMetrics = reconcileLocalMetrics(
-                turnMetricsBase = rawMetrics,
-                stageMetrics = localRun.stageMetrics,
-                completed = completed,
-                localAttemptMs = localRun.localAttemptMs,
-            )
-            val combinedTotalMs = maxOf(
-                baseLocalMetrics.totalLatencyMs,
-                baseLocalMetrics.routerLatencyMs + totalCloudLatencyMs + localRun.localAttemptMs,
-            )
-            val combinedTtftMs = (completed.ttftMs ?: localRun.stageMetrics.ttftMs)?.let { localTtft ->
-                (totalCloudLatencyMs + localTtft).coerceIn(0.0, combinedTotalMs)
-            }
-            val metrics = baseLocalMetrics.copy(
-                ttftMs = combinedTtftMs,
-                totalLatencyMs = combinedTotalMs,
-            )
-            val aggregatedUsage = if (hasCloudUsage) {
-                UsageMetricsDto(
-                    promptTokens = totalPromptTokens,
-                    completionTokens = totalCompletionTokens,
-                    totalTokens = totalTokens,
-                    searchQueriesCount = totalSearchQueries,
-                    llmCostUsd = totalLlmCostUsd,
-                    searchCostUsd = totalSearchCostUsd,
-                    totalCostUsd = totalCloudCostUsd,
-                    usageEstimated = anyUsageEstimated,
-                )
-            } else {
-                null
-            }
-            val finalWarnings = buildList {
-                addAll(synthesisWarnings)
-                if (completed.cancelled) add("Generation cancelled by user.")
-            }.distinct()
-            val completedUpdate = QueryExecutionUpdate(
-                turnId = turnId,
-                phase = TurnPhase.COMPLETED,
-                decision = decision.copy(warnings = finalWarnings),
-                deviceContext = effectiveContext,
-                executionPath = ExecutionPath.CO_GEN_SPLIT,
-                answer = completed.fullText,
-                citations = finalCitations,
-                subQueries = subQueryTexts,
-                searchStatus = if (failedWarnings.isEmpty()) "co_gen_verified" else "co_gen_partial",
-                usage = aggregatedUsage,
-                metrics = metrics,
-                localAttemptMs = localRun.localAttemptMs,
-                cloudLatencyMs = totalCloudLatencyMs,
-                localTtftMs = completed.ttftMs ?: localRun.stageMetrics.ttftMs,
-                cloudTtftMs = firstCloudTtftMs,
-                actualCostUsd = totalCloudCostUsd,
-                modelId = localModelId,
-                backend = localBackend,
-                canDeepenInCloud = false,
-                isStreaming = false,
-                cancelled = completed.cancelled,
-                warnings = finalWarnings,
-                cloudError = lastCloudError,
-                routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-                cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
-                coGenPublicSubQueries = subQueryTexts,
-                coGenTokenReductionPct = plan.outboundTokenReductionPct,
-                coGenPrivacyVerifiedClean = true,
-                coGenGroundedSynthesisUsed = grounding.grounded,
-                coGenQuasiIdentifiersDetected = quasiIds,
-            )
-            appendTelemetryRecord(
-                turnId = turnId,
-                rawPrompt = rawPrompt,
-                decision = decision.copy(warnings = finalWarnings),
-                deviceContext = effectiveContext,
-                metrics = metrics,
-                executionPath = ExecutionPath.CO_GEN_SPLIT,
-                modelId = localModelId,
-                backend = localBackend,
-                localAttemptMs = localRun.localAttemptMs,
-                cloudLatencyMs = totalCloudLatencyMs,
-                actualCostUsd = totalCloudCostUsd,
-                isSimulated = demoOverride.isSimulated,
-                routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-            )
-            onUpdate(completedUpdate)
-            return completedUpdate
-        }
-
-        // Local synthesis failed: NEVER leak raw private prompt to cloud.
-        val err = localRun.errorEvent
-        val rawMetrics = withContext(defaultDispatcher) { turnMetrics.finish() }
-        val combinedTotalMs = maxOf(
-            rawMetrics.totalLatencyMs,
-            rawMetrics.routerLatencyMs + totalCloudLatencyMs + localRun.localAttemptMs,
-        )
-        val metrics = rawMetrics.copy(
-            ttftMs = localRun.stageMetrics.ttftMs?.coerceIn(0.0, combinedTotalMs),
-            totalLatencyMs = combinedTotalMs,
-            tokensGenerated = localRun.stageMetrics.tokensGenerated,
-            decodeTokensPerSec = localRun.stageMetrics.decodeTokensPerSec,
-        )
-        val errorMessage = if (err != null) {
-            "On-device private synthesis failed (${err.code}): ${err.message}"
-        } else {
-            "On-device private synthesis ended without producing a response."
-        }
-        val errorUpdate = QueryExecutionUpdate(
-            turnId = turnId,
-            phase = TurnPhase.COMPLETED,
-            decision = synthesisDecision,
-            deviceContext = effectiveContext,
-            executionPath = ExecutionPath.LOCAL_ERROR,
-            answer = localRun.accumulatedText,
-            citations = finalCitations,
-            subQueries = subQueryTexts,
-            metrics = metrics,
-            localAttemptMs = localRun.localAttemptMs,
-            cloudLatencyMs = totalCloudLatencyMs,
-            localTtftMs = metrics.ttftMs,
-            cloudTtftMs = firstCloudTtftMs,
-            actualCostUsd = totalCloudCostUsd,
-            modelId = localModelId,
-            backend = localBackend,
-            canDeepenInCloud = false,
-            isStreaming = false,
-            warnings = synthesisWarnings,
-            errorMessage = errorMessage,
-            cloudError = lastCloudError,
-            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-            cloudExecutionMode = CloudExecutionMode.CLOUD_WEB_RESEARCH,
-            coGenPublicSubQueries = subQueryTexts,
-            coGenTokenReductionPct = plan.outboundTokenReductionPct,
-            coGenPrivacyVerifiedClean = true,
-            coGenGroundedSynthesisUsed = false,
-            coGenQuasiIdentifiersDetected = quasiIds,
-        )
-        appendTelemetryRecord(
-            turnId = turnId,
-            rawPrompt = rawPrompt,
-            decision = synthesisDecision,
-            deviceContext = effectiveContext,
-            metrics = metrics,
-            executionPath = ExecutionPath.LOCAL_ERROR,
-            modelId = localModelId,
-            backend = localBackend,
-            localAttemptMs = localRun.localAttemptMs,
-            cloudLatencyMs = totalCloudLatencyMs,
-            actualCostUsd = totalCloudCostUsd,
-            isSimulated = demoOverride.isSimulated,
-            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
-        )
-        onUpdate(errorUpdate)
-        return errorUpdate
     }
 
     private class EarlyAbortLocalStreamException :
@@ -2476,6 +2618,10 @@ class HybridQueryOrchestrator(
         coGenTokenReductionPct: Double? = null,
         coGenPrivacyVerifiedClean: Boolean? = null,
         coGenQuasiIdentifiersDetected: List<String> = emptyList(),
+        prefilledSession: PrefilledLocalSession? = null,
+        coGenSpeculativePrefillUsed: Boolean = false,
+        coGenSpeculativePrefillMs: Double? = null,
+        coGenSpeculativeOverlapSavedMs: Double? = null,
     ): LocalStreamRun {
         val stageRecorder = StageMetricsRecorder(clock)
         val buffer = StringBuilder()
@@ -2486,11 +2632,19 @@ class HybridQueryOrchestrator(
         var earlyAbortStageMetrics: StageMetrics? = null
 
         try {
-            localLlmEngine.generateStream(
-                prompt = prompt,
-                systemPrompt = systemPrompt,
-                maxTokens = DEFAULT_LOCAL_MAX_TOKENS,
-            ).collect { event ->
+            val tokenFlow = if (prefilledSession != null) {
+                prefilledSession.completeAndStream(
+                    followUpPrompt = prompt,
+                    maxTokens = DEFAULT_LOCAL_MAX_TOKENS,
+                )
+            } else {
+                localLlmEngine.generateStream(
+                    prompt = prompt,
+                    systemPrompt = systemPrompt,
+                    maxTokens = DEFAULT_LOCAL_MAX_TOKENS,
+                )
+            }
+            tokenFlow.collect { event ->
                 when (event) {
                     is LocalStreamEvent.Token -> {
                         stageRecorder.onToken(1)
@@ -2518,6 +2672,9 @@ class HybridQueryOrchestrator(
                                 coGenTokenReductionPct = coGenTokenReductionPct,
                                 coGenPrivacyVerifiedClean = coGenPrivacyVerifiedClean,
                                 coGenQuasiIdentifiersDetected = coGenQuasiIdentifiersDetected,
+                                coGenSpeculativePrefillUsed = coGenSpeculativePrefillUsed,
+                                coGenSpeculativePrefillMs = coGenSpeculativePrefillMs,
+                                coGenSpeculativeOverlapSavedMs = coGenSpeculativeOverlapSavedMs,
                             ),
                         )
                         if (streamingMonitor != null) {
@@ -3674,6 +3831,8 @@ class HybridQueryOrchestrator(
         const val DEFAULT_SEARCH_DEPTH: String = "basic"
         const val CLOUD_BACKEND_LABEL: String = "CLOUD"
         const val PROVENANCE_SIMULATED: String = "[SIMULATED]"
+        const val SPECULATIVE_PREFILL_MIN_TOKENS: Int = 32
+        const val SPECULATIVE_PREFILL_MIN_BATTERY_PCT: Int = 20
         const val LOCAL_SYSTEM_PROMPT: String =
             "You are a concise, helpful on-device AI assistant. Answer clearly and honestly; " +
                 "if you lack up-to-date real-time information, state that explicitly."
@@ -3707,4 +3866,77 @@ class HybridQueryOrchestrator(
         fun newTurnId(): String =
             "turn_${UUID.randomUUID().toString().replace("-", "").take(12)}"
     }
+}
+
+internal fun estimateTokensForSpeculativePrefill(rawPrompt: String): Int {
+    val trimmed = rawPrompt.trim()
+    if (trimmed.isEmpty()) return 0
+    return (trimmed.length + 3) / 4
+}
+
+internal fun shouldSpeculativelyPrefillPrivateContext(
+    rawPrompt: String,
+    deviceContext: DeviceContext,
+    minFreeRamMb: Int,
+    minPromptTokens: Int = HybridQueryOrchestrator.SPECULATIVE_PREFILL_MIN_TOKENS,
+): Boolean {
+    if (!deviceContext.localEngine.isLoaded) return false
+    if (estimateTokensForSpeculativePrefill(rawPrompt) < minPromptTokens) return false
+    if (deviceContext.battery.powerSaveMode) return false
+    val batteryPct = deviceContext.battery.levelPct
+    if (batteryPct in 0 until HybridQueryOrchestrator.SPECULATIVE_PREFILL_MIN_BATTERY_PCT && !deviceContext.battery.isCharging) {
+        return false
+    }
+    if (deviceContext.thermal.resolvedEffectiveStatus().severity >= ThermalStatus.MODERATE.severity) {
+        return false
+    }
+    if (deviceContext.memory.lowMemory || deviceContext.memory.availMemMb < minFreeRamMb) {
+        return false
+    }
+    return true
+}
+
+internal fun buildCoGenPrivatePrefacePrompt(rawPrompt: String): String = buildString {
+    appendLine(
+        "Hold the following private user request strictly on-device. " +
+            "Do not answer yet; await the verified live public facts that will be provided in the next message.",
+    )
+    appendLine("Rules:")
+    appendLine("- Keep all private names, identifiers, and figures accurate and strictly on-device.")
+    appendLine("- When the verified public facts arrive, incorporate their exact numbers, names, dates, and statuses.")
+    appendLine("- Do not claim you lack internet access or current data once the live facts are supplied.")
+    appendLine("- Keep the final response concise, accurate, and directly aligned with the user's requested format.")
+    appendLine()
+    appendLine("[USER PRIVATE REQUEST]")
+    append(rawPrompt.trim())
+}
+
+internal fun buildCoGenWarmFollowUpPrompt(retrievedFacts: List<RetrievedPublicFact>): String {
+    val lines = ArrayList<String>(8 + retrievedFacts.size * 3)
+    lines.add(
+        "Here are the verified live public facts retrieved online. " +
+            "Complete the user's private request from the previous message using ONLY these verified facts and that private context.",
+    )
+    lines.add("")
+    lines.add("[VERIFIED PUBLIC FACTS RETRIEVED ONLINE]")
+    if (retrievedFacts.isEmpty()) {
+        lines.add("(No external public facts retrieved.)")
+    } else {
+        for (idx in retrievedFacts.indices) {
+            val fact = retrievedFacts[idx]
+            val qClean = fact.query.trim()
+            val sClean = fact.summary.trim()
+            lines.add("${idx + 1}. Query: $qClean")
+            lines.add("   Fact: $sClean")
+            val cleanCites = fact.citations
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (cleanCites.isNotEmpty()) {
+                lines.add("   Sources: ${cleanCites.joinToString("; ")}")
+            }
+        }
+    }
+    lines.add("")
+    lines.add("[RESPONSE]")
+    return lines.joinToString("\n")
 }

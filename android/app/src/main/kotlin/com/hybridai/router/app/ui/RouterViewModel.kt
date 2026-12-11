@@ -1132,6 +1132,9 @@ class RouterViewModel(
                                 coGenPrivacyVerifiedClean = update.coGenPrivacyVerifiedClean,
                                 coGenGroundedSynthesisUsed = update.coGenGroundedSynthesisUsed,
                                 coGenQuasiIdentifiersDetected = update.coGenQuasiIdentifiersDetected,
+                                coGenSpeculativePrefillUsed = update.coGenSpeculativePrefillUsed,
+                                coGenSpeculativePrefillMs = update.coGenSpeculativePrefillMs,
+                                coGenSpeculativeOverlapSavedMs = update.coGenSpeculativeOverlapSavedMs,
                             )
                         } else {
                             turn
@@ -1312,6 +1315,9 @@ class RouterViewModel(
             coGenPrivacyVerifiedClean = update.coGenPrivacyVerifiedClean,
             coGenGroundedSynthesisUsed = update.coGenGroundedSynthesisUsed,
             coGenQuasiIdentifiersDetected = update.coGenQuasiIdentifiersDetected,
+            coGenSpeculativePrefillUsed = update.coGenSpeculativePrefillUsed,
+            coGenSpeculativePrefillMs = update.coGenSpeculativePrefillMs,
+            coGenSpeculativeOverlapSavedMs = update.coGenSpeculativeOverlapSavedMs,
         )
     }
 

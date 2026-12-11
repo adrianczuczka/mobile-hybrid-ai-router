@@ -34,11 +34,14 @@ interface LiteRtEngineHandle : Closeable {
         samplerTopP: Double,
         samplerTemperature: Double,
         maxOutputTokens: Int?,
+        initialMessages: List<String> = emptyList(),
+        prefillPrefaceOnInit: Boolean = false,
     ): LiteRtConversationHandle
 }
 
 interface LiteRtConversationHandle : Closeable {
     val isAlive: Boolean
+    val tokenCount: Int? get() = null
 
     fun sendMessageAsync(
         prompt: String,
@@ -99,14 +102,20 @@ class RealLiteRtRuntimeAdapter : LiteRtRuntimeAdapter {
             samplerTopP: Double,
             samplerTemperature: Double,
             maxOutputTokens: Int?,
+            initialMessages: List<String>,
+            prefillPrefaceOnInit: Boolean,
         ): LiteRtConversationHandle {
             val conversationConfig = ConversationConfig(
                 systemInstruction = systemPrompt?.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
+                initialMessages = initialMessages
+                    .filter { it.isNotBlank() }
+                    .map { Message.user(it) },
                 samplerConfig = SamplerConfig(
                     topK = samplerTopK,
                     topP = samplerTopP,
                     temperature = samplerTemperature,
                 ),
+                prefillPrefaceOnInit = prefillPrefaceOnInit,
                 maxOutputToken = maxOutputTokens?.takeIf { it > 0 },
             )
             return RealLiteRtConversationHandle(engine.createConversation(conversationConfig))
@@ -128,6 +137,13 @@ class RealLiteRtRuntimeAdapter : LiteRtRuntimeAdapter {
 
         override val isAlive: Boolean
             get() = !closed.get() && conversation.isAlive
+
+        override val tokenCount: Int?
+            get() = if (closed.get() || !conversation.isAlive) {
+                null
+            } else {
+                runCatching { conversation.getTokenCount() }.getOrNull()
+            }
 
         override fun sendMessageAsync(
             prompt: String,

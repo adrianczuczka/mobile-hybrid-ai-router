@@ -12,8 +12,10 @@ import com.hybridai.router.app.testutil.MainDispatcherRule
 import com.hybridai.router.app.testutil.TestRouterEngineLoader
 import com.hybridai.router.app.ui.RouterViewModel
 import com.hybridai.router.app.ui.RoutingBadgeKind
+import com.hybridai.router.core.BatteryContext
 import com.hybridai.router.core.CloudExecutionMode
 import com.hybridai.router.core.DeviceContext
+import com.hybridai.router.core.MemoryContext
 import com.hybridai.router.core.NetworkContext
 import com.hybridai.router.core.NetworkTransport
 import com.hybridai.router.core.PayloadAwareModelLoader
@@ -21,18 +23,24 @@ import com.hybridai.router.core.PayloadAwareRouterClassifier
 import com.hybridai.router.core.PolicyLevel
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.ReasonCode
+import com.hybridai.router.core.ThermalContext
+import com.hybridai.router.core.ThermalStatus
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LlmBackend
 import com.hybridai.router.ondevice.ModelManager
 import com.hybridai.router.ondevice.toLocalEngineContext
 import com.hybridai.router.telemetry.InferenceMetricsTracker
+import com.hybridai.router.telemetry.MonotonicClock
 import com.hybridai.router.telemetry.TelemetryExporter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -43,6 +51,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -52,6 +61,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -143,24 +153,26 @@ class CoGenSplitOrchestratorTest {
         contextProvider: () -> DeviceContext = { healthyContext() },
         v3Classifier: PayloadAwareRouterClassifier? = realV3Classifier,
         dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+        ioDispatcherOverride: kotlinx.coroutines.CoroutineDispatcher = dispatcher,
+        clockOverride: MonotonicClock = clock,
     ): HybridQueryOrchestrator {
         val cloudClient = CloudResearchClient(
             configProvider = { CloudBackendConfig(baseUrl = server.url("/").toString()) },
             okHttpClient = okHttp,
             sseReadTimeoutMs = 5_000L,
-            clock = clock,
+            clock = clockOverride,
         )
         return HybridQueryOrchestrator(
             routerEngine = TestRouterEngineLoader.engine,
             deviceContextProvider = contextProvider,
             localLlmEngine = localEngine,
             cloudClient = cloudClient,
-            metricsTracker = InferenceMetricsTracker(clock = clock, processPssMbReader = { 310 }),
+            metricsTracker = InferenceMetricsTracker(clock = clockOverride, processPssMbReader = { 310 }),
             telemetryExporter = telemetryExporter,
             sessionId = sessionId,
-            clock = clock,
+            clock = clockOverride,
             defaultDispatcher = dispatcher,
-            ioDispatcher = dispatcher,
+            ioDispatcher = ioDispatcherOverride,
             payloadAwareClassifier = v3Classifier,
         )
     }
@@ -180,6 +192,7 @@ class CoGenSplitOrchestratorTest {
             ),
         ),
         totalCostUsd: Double = 0.008046,
+        headersDelayMs: Long = 0L,
     ) {
         val citationsJson = citations.joinToString(",") { c ->
             """{"index":${c.index},"title":"${escapeJson(c.title)}","url":"${escapeJson(c.url)}","snippet":"${escapeJson(c.snippet)}","domain":"${escapeJson(c.domain)}","score":${c.score},"fetched":${c.fetched}}"""
@@ -198,13 +211,15 @@ class CoGenSplitOrchestratorTest {
             )
             append("\n\n")
         }
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .addHeader("Content-Type", "text/event-stream; charset=utf-8")
-                .addHeader("X-Request-ID", requestId)
-                .setBody(sse),
-        )
+        val response = MockResponse()
+            .setResponseCode(200)
+            .addHeader("Content-Type", "text/event-stream; charset=utf-8")
+            .addHeader("X-Request-ID", requestId)
+            .setBody(sse)
+        if (headersDelayMs > 0L) {
+            response.setHeadersDelay(headersDelayMs, TimeUnit.MILLISECONDS)
+        }
+        server.enqueue(response)
     }
 
     private fun escapeJson(raw: String): String = raw
@@ -725,6 +740,285 @@ class CoGenSplitOrchestratorTest {
         assertEquals(PolicyLevel.L3_CONNECTIVITY_GUARD, result.decision.policyLevelTriggered)
         assertFalse(result.decision.cloudAllowed)
         assertTrue(result.warnings.any { it.contains("offline", ignoreCase = true) })
+    }
+
+    @Test
+    fun speculativePrefill_overlappedParallelPrefillHidesLatencyAndKeepsZeroPiiOnCloud() = runBlocking {
+        val realClock = object : MonotonicClock {
+            override fun elapsedRealtimeNanos(): Long = System.nanoTime()
+        }
+        localEngine = FakeLocalLlmEngine(
+            initialState = EngineState.Ready("litert_lm", "qwen3-0.6b", LlmBackend.GPU),
+        ).apply {
+            enableSpeculativePrefill = true
+            prefillDelayMs = 90L
+            warmFollowUpTtftMs = 8.0
+            warmFollowUpTotalLatencyMs = 18.0
+        }
+        val orchestrator = newOrchestrator(
+            dispatcher = Dispatchers.Default,
+            ioDispatcherOverride = Dispatchers.IO,
+            clockOverride = realClock,
+        )
+        val cloudFact = "The European Central Bank deposit facility rate is 2.25% as of today."
+        enqueueCloudSuccess(
+            requestId = "turn_cogen_prefill_1",
+            answer = cloudFact,
+            headersDelayMs = 130L,
+        )
+        val groundedReply =
+            "Hi Claire, confirming our quarterly settlement to IBAN DE89 3704 0044 0532 0130 00. " +
+                "Today's European Central Bank deposit facility rate is 2.25%."
+        localEngine.enqueueTextResponse(
+            text = groundedReply,
+            ttftMs = 8.0,
+            totalLatencyMs = 18.0,
+        )
+
+        val result = orchestrator.executeQuery(
+            rawPrompt = singleFactMixedPrompt,
+            privacyMode = PrivacyMode.STRICT_LOCAL,
+            turnId = "turn_cogen_prefill",
+            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+        )
+
+        // Cloud still received strictly 0 PII / quasi-IDs
+        assertEquals(1, server.requestCount)
+        val reqBody = server.takeRequest().body.readUtf8()
+        for (secret in listOf("claire.bennett", "northstar-treasury", "DE89", "3704", "0532", "0130", "quarterly settlement")) {
+            assertFalse("Private detail '$secret' leaked to cloud: $reqBody", reqBody.contains(secret, ignoreCase = true))
+        }
+
+        // Speculative KV-cache prefill ran concurrently and overlapped with cloud RTT
+        assertEquals(1, localEngine.prefillCallCount)
+        assertEquals(0, localEngine.discardCallCount)
+        assertTrue(result.coGenSpeculativePrefillUsed)
+        val prefillMs = requireNotNull(result.coGenSpeculativePrefillMs)
+        val savedMs = requireNotNull(result.coGenSpeculativeOverlapSavedMs)
+        assertTrue("Expected prefillMs > 0, got $prefillMs", prefillMs > 0.0)
+        assertTrue("Expected overlapSavedMs > 0, got $savedMs", savedMs > 0.0)
+
+        // Reconciled totalLatencyMs reflects real overlapped wall time rather than sequential cloud + prefill sum
+        val cloudMs = requireNotNull(result.cloudLatencyMs)
+        val localMs = requireNotNull(result.localAttemptMs)
+        val metrics = requireNotNull(result.metrics)
+        val totalMs = metrics.totalLatencyMs
+        val naiveSequentialMs = metrics.routerLatencyMs + cloudMs + prefillMs + localMs
+        assertTrue(
+            "Expected overlapped totalLatencyMs ($totalMs) < naive sequential ($naiveSequentialMs)",
+            totalMs < naiveSequentialMs,
+        )
+
+        // Private context went ONLY into on-device preface; warm follow-up injected ONLY retrieved cloud facts
+        val preface = requireNotNull(localEngine.lastPrefillPreface)
+        val warmFollowUp = requireNotNull(localEngine.lastWarmFollowUp)
+        assertTrue(preface.contains("claire.bennett@northstar-treasury.example"))
+        assertTrue(preface.contains("DE89 3704 0044 0532 0130 00"))
+        assertTrue(warmFollowUp.contains("[VERIFIED PUBLIC FACTS RETRIEVED ONLINE]"))
+        assertTrue(warmFollowUp.contains(cloudFact))
+        assertFalse("Warm follow-up must not duplicate private email", warmFollowUp.contains("claire.bennett", ignoreCase = true))
+        assertFalse("Warm follow-up must not duplicate private IBAN", warmFollowUp.contains("DE89", ignoreCase = true))
+
+        // Final answer grounded and cited
+        assertEquals(ExecutionPath.CO_GEN_SPLIT, result.executionPath)
+        assertEquals(groundedReply, result.answer)
+        assertTrue(result.coGenGroundedSynthesisUsed)
+        assertEquals(1, result.citations.size)
+        assertEquals(true, result.coGenPrivacyVerifiedClean)
+    }
+
+    @Test
+    fun speculativePrefill_thermalModerateAndPowerSaveGuardrailsSkipPrefillAndSucceedCold() = runBlocking {
+        localEngine.enableSpeculativePrefill = true
+        localEngine.prefillDelayMs = 20L
+        val cloudFact = "The European Central Bank deposit facility rate is 2.25%."
+        val groundedReply =
+            "Hi Claire, confirming settlement to IBAN DE89 3704 0044 0532 0130 00; " +
+                "the European Central Bank deposit facility rate is 2.25%."
+
+        // Sub-case A: ThermalStatus.MODERATE skips speculative prefill, succeeds via cold path
+        val thermalContext = healthyContext().copy(
+            thermal = ThermalContext(status = ThermalStatus.MODERATE, headroom = 0.96),
+        )
+        enqueueCloudSuccess(requestId = "turn_cogen_thermal_1", answer = cloudFact)
+        localEngine.enqueueTextResponse(text = groundedReply)
+        val thermalResult = newOrchestrator(contextProvider = { thermalContext }).executeQuery(
+            rawPrompt = singleFactMixedPrompt,
+            privacyMode = PrivacyMode.STRICT_LOCAL,
+            turnId = "turn_cogen_thermal",
+            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+        )
+        assertEquals(ExecutionPath.CO_GEN_SPLIT, thermalResult.executionPath)
+        assertFalse(thermalResult.coGenSpeculativePrefillUsed)
+        assertNull(thermalResult.coGenSpeculativePrefillMs)
+        assertNull(thermalResult.coGenSpeculativeOverlapSavedMs)
+        assertEquals(0, localEngine.prefillCallCount)
+        assertTrue(thermalResult.coGenGroundedSynthesisUsed)
+        assertEquals(1, server.requestCount)
+        server.takeRequest()
+
+        // Sub-case B: powerSaveMode = true skips speculative prefill, succeeds via cold path
+        val powerSaveContext = healthyContext().copy(
+            battery = BatteryContext(levelPct = 65, isCharging = false, powerSaveMode = true),
+        )
+        enqueueCloudSuccess(requestId = "turn_cogen_ps_1", answer = cloudFact)
+        localEngine.enqueueTextResponse(text = groundedReply)
+        val powerSaveResult = newOrchestrator(contextProvider = { powerSaveContext }).executeQuery(
+            rawPrompt = singleFactMixedPrompt,
+            privacyMode = PrivacyMode.STRICT_LOCAL,
+            turnId = "turn_cogen_ps",
+            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+        )
+        assertEquals(ExecutionPath.CO_GEN_SPLIT, powerSaveResult.executionPath)
+        assertFalse(powerSaveResult.coGenSpeculativePrefillUsed)
+        assertNull(powerSaveResult.coGenSpeculativePrefillMs)
+        assertNull(powerSaveResult.coGenSpeculativeOverlapSavedMs)
+        assertEquals(0, localEngine.prefillCallCount)
+        assertTrue(powerSaveResult.coGenGroundedSynthesisUsed)
+
+        // Sub-case C: Direct guardrail boundary checks (battery, charging, low RAM)
+        val lowBatteryDischarging = healthyContext().copy(
+            battery = BatteryContext(levelPct = 15, isCharging = false, powerSaveMode = false),
+        )
+        val lowBatteryCharging = healthyContext().copy(
+            battery = BatteryContext(levelPct = 15, isCharging = true, powerSaveMode = false),
+        )
+        val lowRamContext = healthyContext().copy(
+            memory = MemoryContext(availMemMb = 400, totalMemMb = 8192, lowMemory = true),
+        )
+        assertFalse(shouldSpeculativelyPrefillPrivateContext(singleFactMixedPrompt, lowBatteryDischarging, minFreeRamMb = 1024))
+        assertTrue(shouldSpeculativelyPrefillPrivateContext(singleFactMixedPrompt, lowBatteryCharging, minFreeRamMb = 1024))
+        assertFalse(shouldSpeculativelyPrefillPrivateContext(singleFactMixedPrompt, lowRamContext, minFreeRamMb = 1024))
+    }
+
+    @Test
+    fun speculativePrefill_shortPromptBelowMinTokensSkipsPrefillAndSucceedsCold() = runBlocking {
+        localEngine.enableSpeculativePrefill = true
+        val shortMixedPrompt =
+            "Email bob@acme.example with today's European Central Bank deposit facility rate."
+        assertTrue(
+            "Expected short prompt < ${HybridQueryOrchestrator.SPECULATIVE_PREFILL_MIN_TOKENS} tokens, got ${estimateTokensForSpeculativePrefill(shortMixedPrompt)}",
+            estimateTokensForSpeculativePrefill(shortMixedPrompt) < HybridQueryOrchestrator.SPECULATIVE_PREFILL_MIN_TOKENS,
+        )
+
+        val cloudFact = "The European Central Bank deposit facility rate is 2.25%."
+        enqueueCloudSuccess(requestId = "turn_cogen_short_1", answer = cloudFact)
+        localEngine.enqueueTextResponse(
+            text = "Hi Bob, today's European Central Bank deposit facility rate is 2.25%.",
+        )
+
+        val result = newOrchestrator().executeQuery(
+            rawPrompt = shortMixedPrompt,
+            privacyMode = PrivacyMode.STRICT_LOCAL,
+            turnId = "turn_cogen_short",
+            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+        )
+
+        assertEquals(ExecutionPath.CO_GEN_SPLIT, result.executionPath)
+        assertEquals(0, localEngine.prefillCallCount)
+        assertFalse(result.coGenSpeculativePrefillUsed)
+        assertNull(result.coGenSpeculativePrefillMs)
+        assertNull(result.coGenSpeculativeOverlapSavedMs)
+        assertTrue(result.coGenGroundedSynthesisUsed)
+
+        assertEquals(1, server.requestCount)
+        val reqBody = server.takeRequest().body.readUtf8()
+        assertFalse("Email leaked to cloud: $reqBody", reqBody.contains("bob@acme.example", ignoreCase = true))
+    }
+
+    @Test
+    fun speculativePrefill_cloud503AndMidFlightCancellationDiscardSessionWithoutLeak() = runBlocking {
+        // Sub-case A: Cloud HTTP 503 discards prefilled session cleanly before local fallback
+        run {
+            localEngine = FakeLocalLlmEngine(
+                initialState = EngineState.Ready("litert_lm", "qwen3-0.6b", LlmBackend.GPU),
+                onAdvanceMs = { ms -> clock.advanceMs(ms) },
+            ).apply {
+                enableSpeculativePrefill = true
+                prefillDelayMs = 10L
+            }
+            val orchestrator = newOrchestrator(
+                dispatcher = Dispatchers.Default,
+                ioDispatcherOverride = Dispatchers.IO,
+            )
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(503)
+                    .setHeadersDelay(45, TimeUnit.MILLISECONDS)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":{"code":"SERVICE_UNAVAILABLE","message":"Search down","retryable":true,"request_id":"turn_503_prefill_1"}}"""),
+            )
+            val fallbackAnswer = "Drafted locally for Claire without live ECB rate."
+            localEngine.enqueueTextResponse(text = fallbackAnswer)
+
+            val result = orchestrator.executeQuery(
+                rawPrompt = singleFactMixedPrompt,
+                privacyMode = PrivacyMode.STRICT_LOCAL,
+                turnId = "turn_503_prefill",
+                routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+            )
+
+            assertEquals(ExecutionPath.LOCAL_FALLBACK, result.executionPath)
+            assertEquals(fallbackAnswer, result.answer)
+            assertFalse(result.coGenSpeculativePrefillUsed)
+            assertEquals(1, localEngine.prefillCallCount)
+            assertTrue(
+                "Expected prefilled session to be discarded on Cloud 503, discardCallCount=${localEngine.discardCallCount}",
+                localEngine.discardCallCount >= 1,
+            )
+            assertEquals(1, server.requestCount)
+            server.takeRequest()
+        }
+
+        // Sub-case B: Coroutine cancellation mid-flight during Cloud RTT discards prefilled session cleanly
+        run {
+            val prefillStarted = CountDownLatch(1)
+            localEngine = FakeLocalLlmEngine(
+                initialState = EngineState.Ready("litert_lm", "qwen3-0.6b", LlmBackend.GPU),
+            ).apply {
+                enableSpeculativePrefill = true
+                prefillDelayMs = 10L
+                onPrefillStarted = { prefillStarted.countDown() }
+            }
+            val orchestrator = newOrchestrator(
+                dispatcher = Dispatchers.Default,
+                ioDispatcherOverride = Dispatchers.IO,
+            )
+            // Slow cloud lookup so cancellation interrupts mid-flight
+            enqueueCloudSuccess(
+                requestId = "turn_cancel_prefill_1",
+                answer = "The European Central Bank deposit facility rate is 2.25%.",
+                headersDelayMs = 3_000L,
+            )
+
+            var caughtCancellation = false
+            val job = async(Dispatchers.Default) {
+                try {
+                    orchestrator.executeQuery(
+                        rawPrompt = singleFactMixedPrompt,
+                        privacyMode = PrivacyMode.STRICT_LOCAL,
+                        turnId = "turn_cancel_prefill",
+                        routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+                    )
+                } catch (ce: CancellationException) {
+                    caughtCancellation = true
+                    throw ce
+                }
+            }
+
+            assertTrue("Speculative prefill did not start", prefillStarted.await(5, TimeUnit.SECONDS))
+            // Give prefill a moment to complete (10ms) while cloud is still waiting (3000ms)
+            Thread.sleep(35L)
+            job.cancel()
+            withTimeout(5_000L) { job.join() }
+
+            assertTrue("Expected CancellationException to propagate", caughtCancellation)
+            assertEquals(1, localEngine.prefillCallCount)
+            assertTrue(
+                "Expected prefilled session to be discarded on mid-flight cancellation, discardCallCount=${localEngine.discardCallCount}",
+                localEngine.discardCallCount >= 1,
+            )
+        }
     }
 
     private fun kotlinx.coroutines.test.TestScope.awaitCondition(

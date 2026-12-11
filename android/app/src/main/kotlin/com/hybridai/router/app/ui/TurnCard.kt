@@ -178,6 +178,18 @@ fun TurnCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            if (turn.coGenSpeculativePrefillUsed) {
+                                val saved = String.format(
+                                    Locale.ROOT,
+                                    "%.0f",
+                                    (turn.coGenSpeculativeOverlapSavedMs ?: 0.0).coerceAtLeast(0.0),
+                                )
+                                Text(
+                                    text = "Parallel KV-cache prefill overlapped with cloud (${saved}ms hidden)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }
@@ -447,6 +459,25 @@ private fun RationaleBreakdownPanel(rationale: RationaleUi) {
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+
+        if (rationale.coGenSpeculativePrefillUsed) {
+            val prefill = String.format(
+                Locale.ROOT,
+                "%.0f",
+                (rationale.coGenSpeculativePrefillMs ?: 0.0).coerceAtLeast(0.0),
+            )
+            val saved = String.format(
+                Locale.ROOT,
+                "%.0f",
+                (rationale.coGenSpeculativeOverlapSavedMs ?: 0.0).coerceAtLeast(0.0),
+            )
+            Text(
+                text = "Speculative KV-cache prefill: ${prefill}ms (overlapped ${saved}ms with cloud)",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
 

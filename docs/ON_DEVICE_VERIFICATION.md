@@ -89,13 +89,15 @@ In the Android app's **Settings & Models** sheet:
 1. Ensure the **Demo Simulator** toggle is **OFF** so every recorded trace reflects genuine hardware sensors (never `[SIMULATED]`).
 2. Run a balanced set of prompts (e.g., 15–30 queries spanning local rewrites/summaries, static QA, live web freshness, complex multi-step research, PII prompts under `strict_local` and `redact_then_cloud`, and Airplane Mode / offline fallback).
 3. **Live Strategy A/B Testing (In-App 8-Strategy Switcher)**: Tap between the 8 strategy chips right above the chat feed (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First`, `Firebase-Style`, `Always Local`, `Always Cloud`) on the same tricky prompts (e.g., a pasted code block, a live-news question, or a 3-turn follow-up) and watch the Routing Badge, `Why?` panel (cloud tier `Direct LLM` vs. `Web Research`, KV-cache HIT/MISS, prewarm hint), TTFT, and cost change live. Every turn automatically tags `routing_strategy` in the exported JSONL trace!
-4. **Live `Co-Gen Split` Walkthrough (Private+Freshness Co-Generation)**:
+4. **Live `Co-Gen Split` & Parallel Speculative KV-Cache Prefill Walkthrough**:
    - Make sure a `.litertlm` model is loaded in **Settings & Models** AND the FastAPI backend is reachable via `adb reverse`.
-   - Select the **`Co-Gen Split`** strategy chip and tap the 1-tap **`Co-Gen Privacy Split`** sample chip (or enter a prompt mixing private details like an email, IBAN, or `$4.2M` deal amount with a live public fact such as today's ECB deposit rate or SFO FAA delays).
+   - Select the **`Co-Gen Split`** strategy chip and tap the 1-tap **`Co-Gen Privacy Split`** sample chip (or enter a `>= 32`-token prompt mixing private details like an email, IBAN, or `$4.2M` deal amount with a live public fact such as today's ECB deposit rate or SFO FAA delays).
    - Observe the **`Privacy Split · Hybrid`** badge and the auditable **Privacy Split Card** directly above the answer showing:
      - `🔒 Private context kept on-device · 🌐 Sent to cloud (XX% smaller) · Verified clean`
      - The exact minimal public sub-query string(s) sent over the wire (confirm zero PII or quasi-identifiers appear on the FastAPI backend logs!).
+     - **`Parallel KV-cache prefill overlapped with cloud (XX ms hidden)`** (when the prompt is `>= 32` tokens and the phone is cool, charged `>= 20%`, and not in Power Save mode) — tap **`Why?`** to inspect exact `Speculative KV-cache prefill: XX ms (overlapped XX ms with cloud)`.
      - The final response synthesized locally by LiteRT-LM with the cloud citations attached.
+   - Try toggling the **Demo Simulator → Thermal Moderate** or **Power Save** preset and re-running the same prompt: confirm speculative prefill is automatically skipped while Co-Gen Split still completes cleanly!
    - Try unloading the local model and submitting the same mixed prompt under `Co-Gen Split`: confirm it fails closed to **`Blocked`** (`BLOCKED_PRIVACY_NO_LOCAL`) with zero cloud requests!
 5. Optionally repeat a local subset with **Backend = GPU** vs **Backend = CPU** to capture real hardware acceleration ratios.
 6. Open **Settings & Models → Export Telemetry JSONL**. `TelemetryExporter` writes a privacy-safe JSONL file (zero raw prompts, zero PII redaction maps) into the app's `filesDir/exports/` directory.

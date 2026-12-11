@@ -67,6 +67,9 @@ data class RationaleUi(
     val coGenPrivacyVerifiedClean: Boolean? = null,
     val coGenGroundedSynthesisUsed: Boolean = false,
     val coGenQuasiIdentifiersDetected: List<String> = emptyList(),
+    val coGenSpeculativePrefillUsed: Boolean = false,
+    val coGenSpeculativePrefillMs: Double? = null,
+    val coGenSpeculativeOverlapSavedMs: Double? = null,
 )
 
 data class CitationUi(
@@ -98,6 +101,9 @@ data class ChatTurnUi(
     val coGenPrivacyVerifiedClean: Boolean? = null,
     val coGenGroundedSynthesisUsed: Boolean = false,
     val coGenQuasiIdentifiersDetected: List<String> = emptyList(),
+    val coGenSpeculativePrefillUsed: Boolean = false,
+    val coGenSpeculativePrefillMs: Double? = null,
+    val coGenSpeculativeOverlapSavedMs: Double? = null,
 )
 
 data class TelemetryHudUi(

@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class LiteRtLmEngine(
     private val runtimeAdapter: LiteRtRuntimeAdapter = RealLiteRtRuntimeAdapter(),
-    private val clockNanos: () -> Long = { SystemClock.elapsedRealtimeNanos() },
+    private val clockNanos: () -> Long = SystemClock::elapsedRealtimeNanos,
     private val cancelSettleTimeoutMs: Long = DEFAULT_CANCEL_SETTLE_TIMEOUT_MS,
 ) : LocalLlmEngine {
 
@@ -104,6 +104,66 @@ class LiteRtLmEngine(
         val fellBackFromGpu: Boolean,
     )
 
+    private data class CloseSnapshot(
+        val gen: ActiveGeneration?,
+        val prefill: ActivePrefilledSession?,
+        val handle: LiteRtEngineHandle?,
+        val needsTeardownBarrier: Boolean,
+    )
+
+    private inner class ActivePrefilledSession(
+        val conversation: LiteRtConversationHandle,
+        val ownerEngineHandle: LiteRtEngineHandle,
+        override val prefillLatencyMs: Double,
+        override val prefilledTokenCount: Int?,
+        val conversationClosed: AtomicBoolean = AtomicBoolean(false),
+    ) : PrefilledLocalSession {
+        private val sessionState = AtomicInteger(PREFILL_STATE_OPEN)
+        private val streamCallerReserved = AtomicBoolean(false)
+
+        override val isAlive: Boolean
+            get() = !isEngineClosed() &&
+                sessionState.get() == PREFILL_STATE_OPEN &&
+                !conversationClosed.get() &&
+                conversation.isAlive
+
+        fun isAlreadyClaimedOrClosed(): Boolean =
+            sessionState.get() != PREFILL_STATE_OPEN || conversationClosed.get()
+
+        fun tryReserveStreamCaller(): Boolean =
+            !isAlreadyClaimedOrClosed() && streamCallerReserved.compareAndSet(false, true)
+
+        fun tryClaimForGeneration(): Boolean =
+            sessionState.compareAndSet(PREFILL_STATE_OPEN, PREFILL_STATE_CLAIMED)
+
+        fun tryMarkClosedFromOpen(): Boolean =
+            sessionState.compareAndSet(PREFILL_STATE_OPEN, PREFILL_STATE_CLOSED)
+
+        /** Must run strictly on `litert-lm-engine`. Guarantees native `conversation.close()` runs at most once. */
+        fun closeConversationOnce() {
+            if (conversationClosed.compareAndSet(false, true)) {
+                runCatching { conversation.close() }
+            }
+        }
+
+        override fun completeAndStream(
+            followUpPrompt: String,
+            maxTokens: Int,
+        ): Flow<LocalStreamEvent> = streamFromPrefilledSession(
+            session = this,
+            followUpPrompt = followUpPrompt,
+            maxTokens = maxTokens,
+        )
+
+        override suspend fun discard() {
+            discardPrefilledSession(this)
+        }
+
+        override fun close() {
+            closePrefilledSessionBlocking(this)
+        }
+    }
+
     override val runtimeId: String = RUNTIME_ID
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -130,6 +190,7 @@ class LiteRtLmEngine(
     private var fellBackFromGpu: Boolean = false
     private var fallbackReason: String? = null
     private var activeGeneration: ActiveGeneration? = null
+    private var activePrefilledSession: ActivePrefilledSession? = null
     private var inFlightTeardowns: Int = 0
     private val pendingEngineTasks: MutableSet<() -> Unit> = LinkedHashSet()
 
@@ -377,7 +438,7 @@ class LiteRtLmEngine(
             }
 
             val hasExisting = synchronized(stateLock) {
-                activeGeneration != null || engineHandle != null
+                activeGeneration != null || activePrefilledSession != null || engineHandle != null
             }
             if (hasExisting) {
                 unloadLocked()
@@ -680,6 +741,7 @@ class LiteRtLmEngine(
             if (staleGen != null) {
                 cancelAndSettleLocked(staleGen)
             }
+            evictActivePrefilledSessionIfAny()
 
             // Re-snapshot under stateLock after settling staleGen (close() may have raced during settle!)
             val snap = synchronized(stateLock) {
@@ -796,96 +858,16 @@ class LiteRtLmEngine(
                         }
                     }
 
-                    try {
-                        conversation.sendMessageAsync(
-                            prompt = prompt,
-                            maxOutputTokens = maxTokens,
-                            onChunk = { chunk ->
-                                if (chunk.isNotEmpty() && !activeGen.terminalEmitted.get() && !activeGen.settled.isCompleted) {
-                                    firstTokenNanos.compareAndSet(-1L, clockNanos())
-                                    val idx = tokenCounter.incrementAndGet()
-                                    synchronized(fullText) {
-                                        fullText.append(chunk)
-                                    }
-                                    emitEvent(LocalStreamEvent.Token(text = chunk, tokenIndex = idx))
-                                }
-                            },
-                            onDone = {
-                                if (activeGen.terminalEmitted.compareAndSet(false, true)) {
-                                    val endNanos = clockNanos()
-                                    val count = tokenCounter.get()
-                                    val firstNs = firstTokenNanos.get().takeIf { it >= 0L }
-                                    val totalMs = ((endNanos - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
-                                    val ttftMs = firstNs?.let { ((it - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0) }
-                                    val decodeTps = computeDecodeTps(count, startNanos, firstNs, endNanos)
-                                    val textSnapshot = synchronized(fullText) { fullText.toString() }
-                                    emitEvent(
-                                        LocalStreamEvent.Completed(
-                                            fullText = textSnapshot,
-                                            tokenCount = count,
-                                            ttftMs = ttftMs,
-                                            totalLatencyMs = totalMs,
-                                            decodeTokensPerSec = decodeTps,
-                                            cancelled = activeGen.cancelRequested.get(),
-                                        ),
-                                    )
-                                    activeGen.markSettled()
-                                    activeGen.closeChannel()
-                                }
-                            },
-                            onError = { throwable ->
-                                if (activeGen.terminalEmitted.compareAndSet(false, true)) {
-                                    val endNanos = clockNanos()
-                                    val count = tokenCounter.get()
-                                    val firstNs = firstTokenNanos.get().takeIf { it >= 0L }
-                                    val totalMs = ((endNanos - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
-                                    val ttftMs = firstNs?.let { ((it - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0) }
-                                    val decodeTps = computeDecodeTps(count, startNanos, firstNs, endNanos)
-                                    val textSnapshot = synchronized(fullText) { fullText.toString() }
-                                    if (activeGen.cancelRequested.get()) {
-                                        emitEvent(
-                                            LocalStreamEvent.Completed(
-                                                fullText = textSnapshot,
-                                                tokenCount = count,
-                                                ttftMs = ttftMs,
-                                                totalLatencyMs = totalMs,
-                                                decodeTokensPerSec = decodeTps,
-                                                cancelled = true,
-                                            ),
-                                        )
-                                    } else {
-                                        emitEvent(
-                                            LocalStreamEvent.Error(
-                                                code = "GENERATION_FAILED",
-                                                message = throwable.message ?: throwable::class.java.simpleName,
-                                                recoverable = true,
-                                            ),
-                                        )
-                                    }
-                                    activeGen.markSettled()
-                                    activeGen.closeChannel()
-                                }
-                            },
-                        )
-                    } catch (exc: Throwable) {
-                        activeGen.markSettled()
-                        synchronized(stateLock) {
-                            if (activeGeneration === activeGen) {
-                                activeGeneration = null
-                                restoreReadyStateInsideLock()
-                            }
-                        }
-                        activeGen.closeConversationOnce()
-                        if (isEngineClosed()) {
-                            throw EngineShutdownException()
-                        }
-                        throw GenerationStartException(
-                            code = "SEND_MESSAGE_FAILED",
-                            message = exc.message ?: "Failed to dispatch prompt",
-                            cause = exc,
-                        )
-                    }
-
+                    dispatchMessageOnEngineThread(
+                        activeGen = activeGen,
+                        prompt = prompt,
+                        maxTokens = maxTokens,
+                        startNanos = startNanos,
+                        firstTokenNanos = firstTokenNanos,
+                        tokenCounter = tokenCounter,
+                        fullText = fullText,
+                        emitEvent = emitEvent,
+                    )
                     activeGen
                 }
             } catch (ce: CancellationException) {
@@ -908,6 +890,566 @@ class LiteRtLmEngine(
                     cause = t,
                 )
             }
+        }
+    }
+
+    override suspend fun preparePrefilledSession(
+        prefaceUserMessage: String,
+        systemPrompt: String?,
+        maxTokens: Int,
+    ): PrefilledLocalSession? {
+        if (prefaceUserMessage.isBlank() || maxTokens <= 0 || isEngineClosed()) {
+            return null
+        }
+
+        return lifecycleMutex.withLock {
+            val canStart = synchronized(stateLock) {
+                !engineClosed &&
+                    engineHandle != null &&
+                    loadedConfig != null &&
+                    activeBackend != null &&
+                    activeGeneration == null
+            }
+            if (!canStart) {
+                return@withLock null
+            }
+
+            evictActivePrefilledSessionIfAny()
+
+            val snap = synchronized(stateLock) {
+                if (engineClosed || activeGeneration != null) {
+                    return@withLock null
+                }
+                val h = engineHandle
+                val c = loadedConfig
+                val b = activeBackend
+                if (h == null || c == null || b == null) {
+                    return@withLock null
+                }
+                StartSnapshot(h, c, b, fellBackFromGpu)
+            }
+
+            try {
+                runOnEngineThread<ActivePrefilledSession?>(
+                    onCancelledAfterSuccess = { orphanSession ->
+                        if (orphanSession != null) {
+                            discardPrefilledSession(orphanSession)
+                        }
+                    },
+                ) { callerCancelled ->
+                    val currentHandle = synchronized(stateLock) {
+                        if (engineClosed) {
+                            throw EngineShutdownException()
+                        }
+                        val h = engineHandle
+                        if (h == null || h !== snap.handle || activeGeneration != null) {
+                            return@runOnEngineThread null
+                        }
+                        h
+                    }
+                    if (callerCancelled.get()) {
+                        throw CancellationException("Speculative prefill cancelled before conversation creation")
+                    }
+                    if (!currentHandle.isInitialized) {
+                        return@runOnEngineThread null
+                    }
+
+                    val prefillStartNanos = clockNanos()
+                    val conversation = currentHandle.createConversation(
+                        systemPrompt = systemPrompt,
+                        samplerTopK = snap.config.topK,
+                        samplerTopP = snap.config.topP,
+                        samplerTemperature = snap.config.temperature,
+                        maxOutputTokens = maxTokens,
+                        initialMessages = listOf(prefaceUserMessage),
+                        prefillPrefaceOnInit = true,
+                    )
+                    val prefillEndNanos = clockNanos()
+                    val prefillLatencyMs = ((prefillEndNanos - prefillStartNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
+                    val tokenCount = runCatching { conversation.tokenCount }.getOrNull()
+
+                    val session = ActivePrefilledSession(
+                        conversation = conversation,
+                        ownerEngineHandle = currentHandle,
+                        prefillLatencyMs = prefillLatencyMs,
+                        prefilledTokenCount = tokenCount,
+                    )
+
+                    var prevPrefill: ActivePrefilledSession? = null
+                    var cancelledDuringCreate = false
+                    val published = synchronized(stateLock) {
+                        when {
+                            engineClosed -> false
+                            callerCancelled.get() -> {
+                                cancelledDuringCreate = true
+                                false
+                            }
+                            engineHandle !== currentHandle || activeGeneration != null -> false
+                            else -> {
+                                prevPrefill = activePrefilledSession
+                                activePrefilledSession = session
+                                true
+                            }
+                        }
+                    }
+
+                    val prev = prevPrefill
+                    if (prev != null && prev.tryMarkClosedFromOpen()) {
+                        prev.closeConversationOnce()
+                    }
+                    if (!published) {
+                        session.tryMarkClosedFromOpen()
+                        session.closeConversationOnce()
+                        if (cancelledDuringCreate) {
+                            throw CancellationException("Speculative prefill cancelled during conversation creation")
+                        }
+                        return@runOnEngineThread null
+                    }
+                    session
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+
+    private fun streamFromPrefilledSession(
+        session: ActivePrefilledSession,
+        followUpPrompt: String,
+        maxTokens: Int,
+    ): Flow<LocalStreamEvent> = callbackFlow {
+        if (maxTokens <= 0) {
+            trySend(
+                LocalStreamEvent.Error(
+                    code = "INVALID_MAX_TOKENS",
+                    message = "maxTokens must be > 0, got $maxTokens.",
+                    recoverable = true,
+                ),
+            )
+            close()
+            return@callbackFlow
+        }
+
+        if (!session.tryReserveStreamCaller()) {
+            trySend(
+                LocalStreamEvent.Error(
+                    code = "SESSION_ALREADY_CONSUMED",
+                    message = "Prefilled local session has already been consumed or discarded.",
+                    recoverable = true,
+                ),
+            )
+            close()
+            return@callbackFlow
+        }
+
+        val startNanos = clockNanos()
+        val firstTokenNanos = AtomicLong(-1L)
+        val tokenCounter = AtomicInteger(0)
+        val fullText = StringBuilder()
+
+        val generation: ActiveGeneration = try {
+            startPrefilledGeneration(
+                session = session,
+                followUpPrompt = followUpPrompt,
+                maxTokens = maxTokens,
+                startNanos = startNanos,
+                firstTokenNanos = firstTokenNanos,
+                tokenCounter = tokenCounter,
+                fullText = fullText,
+                emitEvent = { event -> trySend(event) },
+                closeChannel = { close() },
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (exc: GenerationStartException) {
+            trySend(
+                LocalStreamEvent.Error(
+                    code = exc.code,
+                    message = exc.message ?: "Cannot start generation on prefilled session",
+                    recoverable = true,
+                ),
+            )
+            close()
+            return@callbackFlow
+        } catch (exc: Throwable) {
+            trySend(
+                LocalStreamEvent.Error(
+                    code = if (isEngineClosed() || !hasLoadedEngine()) "ENGINE_NOT_LOADED" else "SESSION_ALREADY_CONSUMED",
+                    message = exc.message ?: "Cannot start generation on prefilled session",
+                    recoverable = true,
+                ),
+            )
+            close()
+            return@callbackFlow
+        }
+
+        try {
+            awaitClose {
+                if (!generation.settled.isCompleted) {
+                    generation.cancelRequested.set(true)
+                    if (!generation.isCancelProcessInvoked && !isEngineClosed()) {
+                        runCatching {
+                            executor.execute {
+                                generation.invokeCancelProcessOnceOnEngineThread()
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                settleAndCloseGeneration(generation)
+            }
+        }
+    }.buffer(Channel.UNLIMITED)
+
+    private suspend fun startPrefilledGeneration(
+        session: ActivePrefilledSession,
+        followUpPrompt: String,
+        maxTokens: Int,
+        startNanos: Long,
+        firstTokenNanos: AtomicLong,
+        tokenCounter: AtomicInteger,
+        fullText: StringBuilder,
+        emitEvent: (LocalStreamEvent) -> Unit,
+        closeChannel: () -> Unit,
+    ): ActiveGeneration {
+        cancelActiveGeneration()
+
+        return lifecycleMutex.withLock {
+            val staleGen = synchronized(stateLock) {
+                if (engineClosed) {
+                    throw GenerationStartException("ENGINE_NOT_LOADED", "LiteRtLmEngine has already been closed.")
+                }
+                if (session.isAlreadyClaimedOrClosed()) {
+                    throw GenerationStartException(
+                        "SESSION_ALREADY_CONSUMED",
+                        "Prefilled local session has already been consumed or discarded.",
+                    )
+                }
+                if (engineHandle == null || engineHandle !== session.ownerEngineHandle || loadedConfig == null || activeBackend == null) {
+                    throw GenerationStartException("ENGINE_NOT_LOADED", "Local LLM engine is not loaded.")
+                }
+                activeGeneration
+            }
+            if (staleGen != null) {
+                cancelAndSettleLocked(staleGen)
+            }
+
+            val snap = synchronized(stateLock) {
+                if (engineClosed) {
+                    throw GenerationStartException("ENGINE_NOT_LOADED", "LiteRtLmEngine has already been closed.")
+                }
+                if (session.isAlreadyClaimedOrClosed()) {
+                    throw GenerationStartException(
+                        "SESSION_ALREADY_CONSUMED",
+                        "Prefilled local session has already been consumed or discarded.",
+                    )
+                }
+                val h = engineHandle
+                val c = loadedConfig
+                val b = activeBackend
+                if (h == null || h !== session.ownerEngineHandle || c == null || b == null) {
+                    throw GenerationStartException("ENGINE_NOT_LOADED", "Local LLM engine is not loaded.")
+                }
+                StartSnapshot(h, c, b, fellBackFromGpu)
+            }
+
+            try {
+                runOnEngineThread<ActiveGeneration>(
+                    onCancelledAfterSuccess = { startedGen ->
+                        cancelAndSettleLocked(startedGen)
+                    },
+                ) { callerCancelled ->
+                    val activeGen = ActiveGeneration(
+                        conversation = session.conversation,
+                        closeChannel = closeChannel,
+                        conversationClosed = session.conversationClosed,
+                    )
+                    var closeCancelledPrefill = false
+                    val claimAbort: Throwable? = synchronized(stateLock) {
+                        when {
+                            engineClosed -> EngineShutdownException()
+                            callerCancelled.get() -> {
+                                if (activePrefilledSession === session && session.tryMarkClosedFromOpen()) {
+                                    activePrefilledSession = null
+                                    closeCancelledPrefill = true
+                                }
+                                CancellationException("Prefilled generation cancelled before prompt dispatch")
+                            }
+                            engineHandle !== snap.handle || engineHandle !== session.ownerEngineHandle ->
+                                GenerationStartException("ENGINE_NOT_LOADED", "Local LLM engine is not loaded.")
+                            activePrefilledSession !== session || !session.tryClaimForGeneration() ->
+                                GenerationStartException(
+                                    "SESSION_ALREADY_CONSUMED",
+                                    "Prefilled local session has already been consumed or discarded.",
+                                )
+                            else -> {
+                                activePrefilledSession = null
+                                activeGeneration = activeGen
+                                _availability.value = EngineState.Generating(
+                                    runtime = runtimeId,
+                                    modelId = snap.config.modelId,
+                                    activeBackend = snap.backend,
+                                    fellBackFromGpu = snap.fellBackFromGpu,
+                                )
+                                null
+                            }
+                        }
+                    }
+                    if (closeCancelledPrefill) {
+                        session.closeConversationOnce()
+                    }
+                    if (claimAbort != null) {
+                        throw claimAbort
+                    }
+
+                    if (!session.conversation.isAlive) {
+                        activeGen.markSettled()
+                        synchronized(stateLock) {
+                            if (activeGeneration === activeGen) {
+                                activeGeneration = null
+                                restoreReadyStateInsideLock()
+                            }
+                        }
+                        activeGen.closeConversationOnce()
+                        throw GenerationStartException(
+                            "SESSION_ALREADY_CONSUMED",
+                            "Prefilled local session is no longer alive.",
+                        )
+                    }
+
+                    if (isEngineClosed() || activeGen.cancelRequested.get() || callerCancelled.get()) {
+                        activeGen.markSettled()
+                        synchronized(stateLock) {
+                            if (activeGeneration === activeGen) {
+                                activeGeneration = null
+                                restoreReadyStateInsideLock()
+                            }
+                        }
+                        activeGen.closeConversationOnce()
+                        when {
+                            isEngineClosed() -> throw EngineShutdownException()
+                            else -> throw CancellationException("Prefilled generation cancelled before prompt dispatch")
+                        }
+                    }
+
+                    dispatchMessageOnEngineThread(
+                        activeGen = activeGen,
+                        prompt = followUpPrompt,
+                        maxTokens = maxTokens,
+                        startNanos = startNanos,
+                        firstTokenNanos = firstTokenNanos,
+                        tokenCounter = tokenCounter,
+                        fullText = fullText,
+                        emitEvent = emitEvent,
+                    )
+                    activeGen
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (se: EngineShutdownException) {
+                throw GenerationStartException(
+                    "ENGINE_NOT_LOADED",
+                    se.message ?: "LiteRtLmEngine has already been closed.",
+                    se,
+                )
+            } catch (gse: GenerationStartException) {
+                throw gse
+            } catch (t: Throwable) {
+                if (isEngineClosed()) {
+                    throw GenerationStartException("ENGINE_NOT_LOADED", "LiteRtLmEngine has already been closed.", t)
+                }
+                throw GenerationStartException(
+                    code = "SEND_MESSAGE_FAILED",
+                    message = t.message ?: "Cannot start generation on prefilled session",
+                    cause = t,
+                )
+            }
+        }
+    }
+
+    /** Must run strictly on `litert-lm-engine` after [activeGen] has been published under [stateLock]. */
+    private fun dispatchMessageOnEngineThread(
+        activeGen: ActiveGeneration,
+        prompt: String,
+        maxTokens: Int,
+        startNanos: Long,
+        firstTokenNanos: AtomicLong,
+        tokenCounter: AtomicInteger,
+        fullText: StringBuilder,
+        emitEvent: (LocalStreamEvent) -> Unit,
+    ) {
+        try {
+            activeGen.conversation.sendMessageAsync(
+                prompt = prompt,
+                maxOutputTokens = maxTokens,
+                onChunk = { chunk ->
+                    if (chunk.isNotEmpty() && !activeGen.terminalEmitted.get() && !activeGen.settled.isCompleted) {
+                        firstTokenNanos.compareAndSet(-1L, clockNanos())
+                        val idx = tokenCounter.incrementAndGet()
+                        synchronized(fullText) {
+                            fullText.append(chunk)
+                        }
+                        emitEvent(LocalStreamEvent.Token(text = chunk, tokenIndex = idx))
+                    }
+                },
+                onDone = {
+                    if (activeGen.terminalEmitted.compareAndSet(false, true)) {
+                        val endNanos = clockNanos()
+                        val count = tokenCounter.get()
+                        val firstNs = firstTokenNanos.get().takeIf { it >= 0L }
+                        val totalMs = ((endNanos - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
+                        val ttftMs = firstNs?.let { ((it - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0) }
+                        val decodeTps = computeDecodeTps(count, startNanos, firstNs, endNanos)
+                        val textSnapshot = synchronized(fullText) { fullText.toString() }
+                        emitEvent(
+                            LocalStreamEvent.Completed(
+                                fullText = textSnapshot,
+                                tokenCount = count,
+                                ttftMs = ttftMs,
+                                totalLatencyMs = totalMs,
+                                decodeTokensPerSec = decodeTps,
+                                cancelled = activeGen.cancelRequested.get(),
+                            ),
+                        )
+                        activeGen.markSettled()
+                        activeGen.closeChannel()
+                    }
+                },
+                onError = { throwable ->
+                    if (activeGen.terminalEmitted.compareAndSet(false, true)) {
+                        val endNanos = clockNanos()
+                        val count = tokenCounter.get()
+                        val firstNs = firstTokenNanos.get().takeIf { it >= 0L }
+                        val totalMs = ((endNanos - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0)
+                        val ttftMs = firstNs?.let { ((it - startNanos) / NANOS_PER_MS).coerceAtLeast(0.0) }
+                        val decodeTps = computeDecodeTps(count, startNanos, firstNs, endNanos)
+                        val textSnapshot = synchronized(fullText) { fullText.toString() }
+                        if (activeGen.cancelRequested.get()) {
+                            emitEvent(
+                                LocalStreamEvent.Completed(
+                                    fullText = textSnapshot,
+                                    tokenCount = count,
+                                    ttftMs = ttftMs,
+                                    totalLatencyMs = totalMs,
+                                    decodeTokensPerSec = decodeTps,
+                                    cancelled = true,
+                                ),
+                            )
+                        } else {
+                            emitEvent(
+                                LocalStreamEvent.Error(
+                                    code = "GENERATION_FAILED",
+                                    message = throwable.message ?: throwable::class.java.simpleName,
+                                    recoverable = true,
+                                ),
+                            )
+                        }
+                        activeGen.markSettled()
+                        activeGen.closeChannel()
+                    }
+                },
+            )
+        } catch (exc: Throwable) {
+            activeGen.markSettled()
+            synchronized(stateLock) {
+                if (activeGeneration === activeGen) {
+                    activeGeneration = null
+                    restoreReadyStateInsideLock()
+                }
+            }
+            activeGen.closeConversationOnce()
+            if (isEngineClosed()) {
+                throw EngineShutdownException()
+            }
+            throw GenerationStartException(
+                code = "SEND_MESSAGE_FAILED",
+                message = exc.message ?: "Failed to dispatch prompt",
+                cause = exc,
+            )
+        }
+    }
+
+    private suspend fun evictActivePrefilledSessionIfAny() {
+        val hasPrefill = synchronized(stateLock) { activePrefilledSession != null }
+        if (!hasPrefill) return
+        runNonCancellableOnEngineThreadIfOpen(trackAsTeardown = true) {
+            val stale = synchronized(stateLock) {
+                val s = activePrefilledSession
+                activePrefilledSession = null
+                s
+            }
+            if (stale != null && stale.tryMarkClosedFromOpen()) {
+                stale.closeConversationOnce()
+            }
+        }
+    }
+
+    private suspend fun discardPrefilledSession(session: ActivePrefilledSession) {
+        if (session.isAlreadyClaimedOrClosed()) return
+        val ran = runNonCancellableOnEngineThreadIfOpen(trackAsTeardown = true) {
+            val won = synchronized(stateLock) {
+                if (activePrefilledSession === session) {
+                    activePrefilledSession = null
+                }
+                session.tryMarkClosedFromOpen()
+            }
+            if (won) {
+                session.closeConversationOnce()
+            }
+        }
+        if (!ran) {
+            session.tryMarkClosedFromOpen()
+        }
+    }
+
+    private fun closePrefilledSessionBlocking(session: ActivePrefilledSession) {
+        if (session.isAlreadyClaimedOrClosed()) return
+        val onEngineThread = Thread.currentThread() === engineThread
+        val closeOnEngine: () -> Unit = {
+            val won = synchronized(stateLock) {
+                if (activePrefilledSession === session) {
+                    activePrefilledSession = null
+                }
+                session.tryMarkClosedFromOpen()
+            }
+            if (won) {
+                session.closeConversationOnce()
+            }
+        }
+        if (onEngineThread) {
+            closeOnEngine()
+            return
+        }
+        val accepted = synchronized(stateLock) {
+            if (engineClosed) {
+                false
+            } else {
+                inFlightTeardowns++
+                true
+            }
+        }
+        if (!accepted) {
+            session.tryMarkClosedFromOpen()
+            return
+        }
+        try {
+            val future = executor.submit {
+                try {
+                    closeOnEngine()
+                } finally {
+                    synchronized(stateLock) { inFlightTeardowns-- }
+                }
+            }
+            runCatching {
+                future.get(cancelSettleTimeoutMs.coerceAtLeast(1_000L), TimeUnit.MILLISECONDS)
+            }
+        } catch (_: RejectedExecutionException) {
+            synchronized(stateLock) { inFlightTeardowns-- }
+            session.tryMarkClosedFromOpen()
         }
     }
 
@@ -1012,29 +1554,35 @@ class LiteRtLmEngine(
             runCatching { gen.closeChannel() }
         }
 
-        // Atomically clear activeGeneration + claim engineHandle + close both inside litert-lm-engine
-        // with trackAsTeardown = true (inFlightTeardowns++). Zero gap with concurrent close()!
+        // Atomically clear activeGeneration + activePrefilledSession + claim engineHandle + close in strict order
+        // inside litert-lm-engine with trackAsTeardown = true (inFlightTeardowns++). Zero gap with concurrent close()!
         val ranOnEngine = runNonCancellableOnEngineThreadIfOpen(trackAsTeardown = true) {
-            val (genToClose, handleToClose) = synchronized(stateLock) {
+            val snapshot = synchronized(stateLock) {
                 val g = if (gen != null && activeGeneration === gen) {
                     activeGeneration = null
                     gen
                 } else {
                     null
                 }
+                val p = activePrefilledSession
+                activePrefilledSession = null
                 val h = engineHandle
                 clearLoadedStateInsideLock()
                 _availability.value = EngineState.Unloaded
-                g to h
+                CloseSnapshot(gen = g, prefill = p, handle = h, needsTeardownBarrier = false)
             }
-            genToClose?.closeConversationOnce()
-            if (handleToClose != null) {
-                runCatching { handleToClose.close() }
+            snapshot.gen?.closeConversationOnce()
+            val prefillToClose = snapshot.prefill
+            if (prefillToClose != null && prefillToClose.tryMarkClosedFromOpen()) {
+                prefillToClose.closeConversationOnce()
+            }
+            if (snapshot.handle != null) {
+                runCatching { snapshot.handle.close() }
             }
         }
         if (!ranOnEngine) {
-            // close() already set engineClosed = true, took activeGeneration + engineHandle under stateLock,
-            // closed them in strict order on litert-lm-engine, and set _availability = Unloaded.
+            // close() already set engineClosed = true, took activeGeneration + activePrefilledSession + engineHandle
+            // under stateLock, closed them in strict order on litert-lm-engine, and set _availability = Unloaded.
             synchronized(stateLock) {
                 if (!engineClosed) {
                     _availability.value = EngineState.Unloaded
@@ -1044,17 +1592,19 @@ class LiteRtLmEngine(
     }
 
     override fun close() {
-        val (gen, handle, needsTeardownBarrier) = synchronized(stateLock) {
+        val (gen, prefill, handle, needsTeardownBarrier) = synchronized(stateLock) {
             if (engineClosed) {
                 return
             }
             engineClosed = true
             val g = activeGeneration
             activeGeneration = null
+            val p = activePrefilledSession
+            activePrefilledSession = null
             val h = engineHandle
             clearLoadedStateInsideLock()
             _availability.value = EngineState.Unloaded
-            Triple(g, h, inFlightTeardowns > 0)
+            CloseSnapshot(gen = g, prefill = p, handle = h, needsTeardownBarrier = inFlightTeardowns > 0)
         }
 
         val executorWaitMs = cancelSettleTimeoutMs.coerceAtLeast(1_000L)
@@ -1086,10 +1636,13 @@ class LiteRtLmEngine(
                 runCatching { gen.closeChannel() }
             }
 
-            if (gen != null || handle != null || needsTeardownBarrier) {
+            if (gen != null || prefill != null || handle != null || needsTeardownBarrier) {
                 val closeResources: () -> Unit = {
                     if (gen != null) {
                         gen.closeConversationOnce()
+                    }
+                    if (prefill != null && prefill.tryMarkClosedFromOpen()) {
+                        prefill.closeConversationOnce()
                     }
                     if (handle != null) {
                         runCatching { handle.close() }
@@ -1140,6 +1693,9 @@ class LiteRtLmEngine(
         private const val TASK_PENDING: Int = 0
         private const val TASK_RUNNING: Int = 1
         private const val TASK_ABORTED: Int = 2
+        private const val PREFILL_STATE_OPEN: Int = 0
+        private const val PREFILL_STATE_CLAIMED: Int = 1
+        private const val PREFILL_STATE_CLOSED: Int = 2
         private const val NANOS_PER_MS: Double = 1_000_000.0
         private const val NANOS_PER_SEC: Double = 1_000_000_000.0
     }

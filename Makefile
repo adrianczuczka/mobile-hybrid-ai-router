@@ -1,4 +1,4 @@
-.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-cogen lab-test clean-artifacts
+.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-cogen lab-dual-view lab-pupa lab-test clean-artifacts
 
 PYTHON := .venv/bin/python
 PYTEST := .venv/bin/pytest
@@ -7,19 +7,21 @@ MYPY := .venv/bin/mypy
 
 help:
 	@echo "mobile-hybrid-ai-router — Unified Developer Targets"
-	@echo "  make setup        Create .venv via uv and install router_core, backend, evals, research_lab"
-	@echo "  make lint         Run ruff + mypy across router_core, backend, and evals"
-	@echo "  make test         Run offline Python unit, integration, and zero-leakage tests"
-	@echo "  make train        Retrain ML router artifact strictly on router_train_val.jsonl"
-	@echo "  make conformance  Regenerate shared/conformance/golden_routing_cases.json"
-	@echo "  make eval         Run 150-prompt comparative benchmark & render Pareto plots"
-	@echo "  make lab          Run Mobile System-One Research Lab (H0-H6 + Wave-2 Co-Gen + Ledger)"
-	@echo "  make lab-cogen    Run 64-Prompt Adversarial Sub-Query Co-Gen Stress Eval & Dashboard"
-	@echo "  make lab-test     Run ruff, mypy & pytest on research_lab/"
-	@echo "  make android-test Run all 4 Android Gradle unit/Robolectric/parity suites"
-	@echo "  make android-apk  Assemble Android debug APK (:app:assembleDebug)"
-	@echo "  make e2e          Run full 4-tier offline opaque-box E2E test suite"
-	@echo "  make backend-dev  Start local FastAPI cloud research agent on :8000"
+	@echo "  make setup         Create .venv via uv and install router_core, backend, evals, research_lab"
+	@echo "  make lint          Run ruff + mypy across router_core, backend, and evals"
+	@echo "  make test          Run offline Python unit, integration, and zero-leakage tests"
+	@echo "  make train         Retrain ML router artifact strictly on router_train_val.jsonl"
+	@echo "  make conformance   Regenerate shared/conformance/golden_routing_cases.json"
+	@echo "  make eval          Run 150-prompt comparative benchmark & render Pareto plots"
+	@echo "  make lab           Run Mobile System-One Research Lab (H0-H6 + Wave-2 Co-Gen + Ledger)"
+	@echo "  make lab-cogen     Run 64-Prompt Adversarial Sub-Query Co-Gen Stress Eval & Dashboard"
+	@echo "  make lab-dual-view Run 80-Prompt Dual-View Blinded Non-Interference Co-Gen Eval & Dashboard"
+	@echo "  make lab-pupa      Run Official WildChat PUPA (652) + BM150 Open-Vocab Privacy Gate Eval"
+	@echo "  make lab-test      Run ruff, mypy & pytest on research_lab/"
+	@echo "  make android-test  Run all 4 Android Gradle unit/Robolectric/parity suites"
+	@echo "  make android-apk   Assemble Android debug APK (:app:assembleDebug)"
+	@echo "  make e2e           Run full 4-tier offline opaque-box E2E test suite"
+	@echo "  make backend-dev   Start local FastAPI cloud research agent on :8000"
 
 setup:
 	uv venv .venv --python 3.12
@@ -47,6 +49,12 @@ lab:
 
 lab-cogen:
 	$(PYTHON) -m system_one_lab.adversarial_cogen_eval
+
+lab-dual-view:
+	$(PYTHON) -m system_one_lab.dual_view_cogen
+
+lab-pupa:
+	$(PYTHON) -m system_one_lab.pupa_external_eval
 
 lab-test:
 	$(RUFF) check research_lab/src research_lab/tests

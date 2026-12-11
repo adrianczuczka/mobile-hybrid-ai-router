@@ -96,6 +96,23 @@ sealed interface LocalStreamEvent {
 }
 
 /**
+ * Handle to a speculatively prefilled on-device KV-cache conversation session.
+ * Callers MUST either consume via [completeAndStream] or explicitly [discard]/[close] (idempotent).
+ */
+interface PrefilledLocalSession : Closeable {
+    val prefillLatencyMs: Double
+    val prefilledTokenCount: Int?
+    val isAlive: Boolean
+
+    fun completeAndStream(
+        followUpPrompt: String,
+        maxTokens: Int = 512,
+    ): Flow<LocalStreamEvent>
+
+    suspend fun discard()
+}
+
+/**
  * Pluggable on-device LLM inference interface (F4 seam).
  *
  * Primary implementation is [LiteRtLmEngine] backed by Google AI Edge LiteRT-LM (`0.18.0`);
@@ -113,6 +130,12 @@ interface LocalLlmEngine : Closeable {
         systemPrompt: String? = null,
         maxTokens: Int = 512,
     ): Flow<LocalStreamEvent>
+
+    suspend fun preparePrefilledSession(
+        prefaceUserMessage: String,
+        systemPrompt: String? = null,
+        maxTokens: Int = 512,
+    ): PrefilledLocalSession? = null
 
     suspend fun cancelActiveGeneration()
 

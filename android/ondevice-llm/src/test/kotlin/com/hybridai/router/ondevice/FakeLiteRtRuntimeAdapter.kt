@@ -9,6 +9,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Test-only runtime double strictly inside `src/test/` for verifying [LiteRtLmEngine] lifecycle,
@@ -27,6 +28,9 @@ class FakeLiteRtRuntimeAdapter(
     var onBeforeCreateConversation: (() -> Unit)? = null,
     var onAfterCreateConversation: (() -> Unit)? = null,
     var onBeforeEngineClose: (() -> Unit)? = null,
+    var tokenCountProvider: (List<String>) -> Int? = { msgs ->
+        if (msgs.isEmpty()) 0 else msgs.sumOf { (it.length + 3) / 4 }.coerceAtLeast(1)
+    },
 ) : LiteRtRuntimeAdapter {
 
     val events: MutableList<String> = Collections.synchronizedList(ArrayList())
@@ -38,6 +42,14 @@ class FakeLiteRtRuntimeAdapter(
     val conversationCloseCount = AtomicInteger(0)
     val cancelProcessCount = AtomicInteger(0)
     val doubleCloseViolations = AtomicInteger(0)
+    val sendMessageCount = AtomicInteger(0)
+    val closedConversationAccessViolations = AtomicInteger(0)
+
+    val lastCreateSystemPrompt = AtomicReference<String?>(null)
+    val lastCreateInitialMessages = AtomicReference<List<String>>(emptyList())
+    val lastCreatePrefillPrefaceOnInit = AtomicBoolean(false)
+    val lastSentPrompt = AtomicReference<String?>(null)
+    val lastSentConversationId = AtomicInteger(0)
 
     val streamStartedLatch = CountDownLatch(1)
     val streamBlockedLatch = CountDownLatch(1)
@@ -87,13 +99,21 @@ class FakeLiteRtRuntimeAdapter(
             samplerTopP: Double,
             samplerTemperature: Double,
             maxOutputTokens: Int?,
+            initialMessages: List<String>,
+            prefillPrefaceOnInit: Boolean,
         ): LiteRtConversationHandle {
             recordThread()
             onBeforeCreateConversation?.invoke()
+            lastCreateSystemPrompt.set(systemPrompt)
+            lastCreateInitialMessages.set(initialMessages.toList())
+            lastCreatePrefillPrefaceOnInit.set(prefillPrefaceOnInit)
             val convId = conversationCreateCount.incrementAndGet()
             events.add("createConversation(${backend.name})")
             onAfterCreateConversation?.invoke()
-            return FakeConversationHandle(convId)
+            return FakeConversationHandle(
+                convId = convId,
+                prefilledTokenEstimate = tokenCountProvider(initialMessages),
+            )
         }
 
         override fun close() {
@@ -110,6 +130,7 @@ class FakeLiteRtRuntimeAdapter(
 
     private inner class FakeConversationHandle(
         private val convId: Int,
+        private val prefilledTokenEstimate: Int?,
     ) : LiteRtConversationHandle {
         private val closed = AtomicBoolean(false)
         private val cancelled = AtomicBoolean(false)
@@ -117,6 +138,12 @@ class FakeLiteRtRuntimeAdapter(
 
         override val isAlive: Boolean
             get() = !closed.get()
+
+        override val tokenCount: Int?
+            get() {
+                recordThread()
+                return if (closed.get()) null else prefilledTokenEstimate
+            }
 
         override fun sendMessageAsync(
             prompt: String,
@@ -126,6 +153,13 @@ class FakeLiteRtRuntimeAdapter(
             onError: (Throwable) -> Unit,
         ) {
             recordThread()
+            if (closed.get()) {
+                closedConversationAccessViolations.incrementAndGet()
+                throw IllegalStateException("Attempted sendMessageAsync on closed conversation #$convId")
+            }
+            sendMessageCount.incrementAndGet()
+            lastSentPrompt.set(prompt)
+            lastSentConversationId.set(convId)
             events.add("sendMessageAsync")
             if (raceDoneAndError) {
                 val barrier = CyclicBarrier(2)
