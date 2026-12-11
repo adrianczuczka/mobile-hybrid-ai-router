@@ -300,7 +300,10 @@ private fun StrategySelectorRow(
                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
             )
         }
-        if (selectedStrategy == RoutingStrategy.V3_FULL_STACK && sessionCacheTurnCount > 0) {
+        if ((selectedStrategy == RoutingStrategy.V3_FULL_STACK ||
+                selectedStrategy == RoutingStrategy.CO_GEN_SPLIT) &&
+            sessionCacheTurnCount > 0
+        ) {
             AssistChip(
                 onClick = onResetSessionCache,
                 label = {
@@ -318,6 +321,7 @@ private val STRATEGY_CHIP_ITEMS: List<Pair<RoutingStrategy, String>> = listOf(
     RoutingStrategy.V1_STATIC_ML to "v1 Static ML",
     RoutingStrategy.V2_EXPECTED_UTILITY to "v2 Utility",
     RoutingStrategy.V3_FULL_STACK to "v3 Full Stack",
+    RoutingStrategy.CO_GEN_SPLIT to "Co-Gen Split",
     RoutingStrategy.LOCAL_FIRST_CASCADE to "Local-First",
     RoutingStrategy.AVAILABILITY_HYBRID to "Firebase-Style",
     RoutingStrategy.ALWAYS_LOCAL to "Always Local",
@@ -407,4 +411,5 @@ private val SAMPLE_PROMPTS: List<Pair<String, String>> = listOf(
     "Local Summarize" to "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
     "Cloud Web Research" to "Compare Google Cloud Spanner, CockroachDB, and Amazon Aurora DSQL for globally distributed financial workloads with citations.",
     "Privacy PII Check" to "Look up today's gold price and IRS filing dates for secret.user@example.org with SSN 123-45-6789.",
+    "Co-Gen Privacy Split" to "Draft a concise reply to claire.bennett@northstar-treasury.example confirming our quarterly settlement to IBAN DE89 3704 0044 0532 0130 00, and include today's European Central Bank deposit facility rate.",
 )

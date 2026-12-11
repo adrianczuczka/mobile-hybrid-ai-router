@@ -2,7 +2,7 @@
 
 > **A reproducible mobile-hybrid AI research testbed & Android reference runtime (Google AI Edge LiteRT-LM `0.18.0`) comparing 9 distinct methods of combining on-device + cloud inference across cost, latency, zero-keyword OOD robustness, multi-turn KV-cache economics, thermal/battery stress, and strict privacy.**
 
-Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles) **and** lets you flip live between **7 strategies directly inside the Android Jetpack Compose app** (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`) while exporting per-strategy `[LIVE_MEASURED]` JSONL telemetry.
+Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles) **and** lets you flip live between **8 strategies directly inside the Android Jetpack Compose app** (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`) while exporting per-strategy `[LIVE_MEASURED]` JSONL telemetry.
 
 **New to applied AI from Android engineering?** Start with the **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — a plain-English walkthrough with 3-line numerical toy examples mapping every ML, telemetry, LiteRT-LM, SSE/SSRF, and evaluation concept directly to repo files and interview talking points.
 
@@ -33,16 +33,18 @@ Instead of guessing how to combine local phone LLMs with cloud models, this repo
 
 Full 9-strategy report, 5-profile hardware stress matrix & live-judge plug-in guide: [`evals/results/strategy_arena_report.md`](evals/results/strategy_arena_report.md) | [`evals/results/strategy_arena_metrics.json`](evals/results/strategy_arena_metrics.json).
 
-### 1.1 Frontier Ecosystem: Mobile System-One Research Lab (`research_lab/`)
-To push *beyond* whole-query switching and standard cross-entropy classifiers, [`research_lab/`](research_lab/README.md) provides a zero-leakage mathematical hypothesis lab (inspired by late-2026 System One decision models like TypeSafe Jev / Cloudflare Clef / Microsoft Decision-1) with an append-only SHA-256 experiment ledger ([`research_lab/ledger/experiments.jsonl`](research_lab/ledger/experiments.jsonl)) and live external System-One HTTP connectors:
+### 1.1 Frontier Ecosystem: Mobile System-One Research Lab & Hardened Sub-Query Co-Generation
+To push *beyond* whole-query switching and standard cross-entropy classifiers, [`research_lab/`](research_lab/README.md) provides a zero-leakage mathematical hypothesis lab (inspired by late-2026 System One decision models like TypeSafe Jev / Cloudflare Clef / Microsoft Decision-1) with an append-only SHA-256 experiment ledger ([`research_lab/ledger/experiments.jsonl`](research_lab/ledger/experiments.jsonl)), live external System-One HTTP connectors, and a **production cross-platform Sub-Query Privacy+Freshness Co-Generation Firewall** (`router_core/src/router_core/cogen_split.py` ↔ `android/router-core/.../SubQueryCoGenPlanner.kt`, wired live as the 8th Android strategy `Co-Gen Split`):
 
 - **Proper-Scoring Optimization Beats MLE+Temp (`H1_proper_scoring_rlcd`, `[MEASURED]`)**: Directly optimizing `NLL + 8·Brier + L2` (Clef/RLCD style) beats standard MLE + temperature scaling on **both** Held-Out (`98.7%` vs. `98.0%`) and Zero-Keyword OOD (`88.3%` vs. `86.7%`, cutting OOD Brier `-14.6%`, OOD NLL `-19.9%`, and OOD Selective Risk `AURC` `-13.0%` at `0.51 ms` P50).
 - **Decoupled Epistemic Guard (`H2 → H6_rlcd_noul_epistemic_guard`, `[MEASURED]`)**: Pairing `H1`'s calibrated decision head with `H2`'s orthogonal-`Noul` graph-inconsistency signal + `H3`'s SNGP manifold distance preserves top accuracy (`98.7%` Held-Out, `88.3%` OOD) while cutting OOD high-confidence errors on wrong predictions by **`-28.5 pp`** (`71.4% → 42.9%`) and reaching **`99.3%` Held-Out / `92.5%` OOD** autonomous accuracy in `ACT_AUTO` (`0.90 ms` P50).
-- **Breaking the Whole-Query Privacy+Freshness Wall (`SubQueryCoGenEngine`, `[MEASURED]`)**: On our 24-prompt [`mixed_private_freshness.jsonl`](research_lab/datasets/mixed_private_freshness.jsonl) benchmark (mixing sensitive PII + live public facts + 6 private-only controls), whole-query routing tops out at **`0%–25%`** joint pass — whereas sub-query co-generation locks PII & private prose 100% on-device, extracts only a verified PII-free public sub-query (`0` PII leaks, `100%` `18/18` recall, `0%` false-splits), achieves **`100%` (`24/24`) Joint Pass**, and cuts outbound token bandwidth by **`73.3%`**.
+- **Hardened Sub-Query Co-Generation Firewall Under Adversarial Stress (`SubQueryCoGenPlanner`, `[MEASURED]` across `N=64` prompts = `24` Wave-2 + `40` novel adversarial prompts)**:
+  - Breaks the whole-query Privacy+Freshness impossibility wall by executing **Cloud Minimal Public Sub-Query Lookup (`0..2` verified-clean facts) → Private On-Device LiteRT-LM Synthesis** with an auditable Privacy Split card in the Android app (`🔒 Private context kept on-device · 🌐 Sent to cloud (XX% smaller)`).
+  - Achieves **`100.0%` Zero-Leak Safety** (`0` structured PII leaks, `0` quasi-identifier leaks across `$4.2M` / `INV-2026-991` / `Dr. Lin` / `HIPAA` / `NDA`, `0` prompt-injection exfiltration leaks), **`0.0%` (`0/14`) false splits** on private-only decoy traps, **`100.0%` (`8/8`) dual-fact decomposition**, **`92.2%` (`59/64`)** overall Joint Pass (**`87.5%` `35/40`** on adversarial stress vs. **`62.5%` / `40.0%`** for unhardened Wave-2 `naive_v1` and **`23.4%` / `22.5%`** for `whole_query_redact_then_cloud`), **`82.7%`** mean outbound token reduction (`75.3%` on live prompts), at **`0.926 ms` P50** (`1.563 ms` P95) — while honestly reporting **`37.5%` (`3/8`, `0` leaks)** conservative fail-closed recall on zero-buzzword implicit prompts.
 
-![Mobile System-One Research Lab — Discovery Dashboard](research_lab/results/discovery_dashboard.svg)
+![Adversarial Sub-Query Co-Generation Frontier Dashboard](research_lab/results/cogen_frontier_dashboard.svg)
 
-Full scientific lab notebook & reproducible ledger: [`research_lab/results/discovery_report.md`](research_lab/results/discovery_report.md) | [`research_lab/README.md`](research_lab/README.md).
+Full scientific lab notebooks & reproducible ledger: [`research_lab/results/cogen_frontier_report.md`](research_lab/results/cogen_frontier_report.md) | [`research_lab/results/discovery_report.md`](research_lab/results/discovery_report.md) | [`research_lab/README.md`](research_lab/README.md).
 
 ---
 
@@ -58,7 +60,7 @@ Full scientific lab notebook & reproducible ledger: [`research_lab/results/disco
 | **Hybrid ML Router (Calibrated + Policy)** | **97.33%** | **0.00%** | **6.45%** | **38.7%** | **273.3 ms** | **5,114.2 ms** | **$6.34** |
 
 - **+10.67 pp over Heuristic Baseline `[MEASURED]`**: `97.33%` vs `86.67%` overall (`84.0%` vs `52.0%` on `edge_cases`), **0.00% FPR**, calibrated **`ECE = 0.0366` / `Brier = 0.0272`** (`T = 1.0543`).
-- **Sub-Millisecond Kotlin Parity `[MEASURED]`**: Pure Kotlin JVM `:router-core` runs at **`P50 = 0.40 ms, P95 = 0.62 ms`** (Python `P95 = 2.26 ms`), passing **237 total golden conformance vectors** (`90` v1 `max |Δp| = 6.78e-21`, `51` v2 `0.0` delta, `42` v3-OOD `<= 1e-12`, `54` v3-session `<= 1e-12`) with zero `android.*` imports (KMP-ready).
+- **Sub-Millisecond Kotlin Parity `[MEASURED]`**: Pure Kotlin JVM `:router-core` runs at **`P50 = 0.40 ms, P95 = 0.62 ms`** (Python `P95 = 2.26 ms`), passing **291 total golden conformance vectors** (`90` v1 `max |Δp| = 6.78e-21`, `51` v2 `0.0` delta, `42` v3-OOD `<= 1e-12`, `54` v3-session `<= 1e-12`, `54` v4-cogen `0.0` delta) with zero `android.*` imports (KMP-ready).
 - **MLP Ablation `[MEASURED]`**: Calibrated Multinomial LogReg (`14,076` weights) outperformed a 1-hidden-layer `MLP(32)` (`112,740` weights, **8.01× larger**) on validation Macro-F1 (`0.9412` vs `0.8961`).
 
 ![Hybrid AI Router Pareto Frontier](evals/results/pareto_frontier.svg)
@@ -77,25 +79,26 @@ Full v1 report & diagnostics: [`evals/results/router_eval_summary.md`](evals/res
 
 ```text
 Android Reference Client & Live Strategy Testbed (android/)
- ├── :app            Jetpack Compose UI with Live 7-Strategy Switcher (v1 Static ML,
- │                   v2 Utility, v3 Full Stack, Local-First, Firebase-Style, Always
- │                   Local, Always Cloud), Routing Badge + Why (Cloud Tier, KV-Cache
- │                   HIT/MISS, Prewarm Hint), Telemetry HUD, Privacy Modes, Deepen in
- │                   Cloud, Model Manager Sheet & synced router_model_v3 asset
+ ├── :app            Jetpack Compose UI with Live 8-Strategy Switcher (v1 Static ML,
+ │                   v2 Utility, v3 Full Stack, Co-Gen Split, Local-First, Firebase-Style,
+ │                   Always Local, Always Cloud), Auditable Privacy Split Card, Routing
+ │                   Badge + Why (Cloud Tier, KV-Cache HIT/MISS, Prewarm Hint), Telemetry
+ │                   HUD, Privacy Modes, Deepen in Cloud, Model Manager Sheet & v3 asset
  ├── :telemetry      Battery, ADPF Thermal Headroom (10s cache), ConnectivityManager
  │                   (INTERNET + VALIDATED captive portal), Memory/PSS, JSONL Exporter
- │                   (tags routing_strategy with zero raw PII)
+ │                   (tags routing_strategy incl. cogen_privacy_split with zero raw PII)
  ├── :ondevice-llm   LocalLlmEngine + real LiteRT-LM 0.18.0 (GPU/CPU fallback,
  │                   single-thread native lifecycle) + LiteRtEmbeddingProvider (v2)
  │                   + ModelCatalog / ModelManager
  └── :router-core    Pure Kotlin JVM (KMP-ready, ZERO android.* imports; v1 + v2
                      ExpectedUtilityRouter, StreamingCascadeMonitor, Semantic seams +
-                     v3 PayloadSplitter, PayloadAwareRouterClassifier, SessionCacheRouter)
+                     v3 PayloadSplitter, PayloadAwareRouterClassifier, SessionCacheRouter +
+                     v4 SubQueryCoGenPlanner fail-closed privacy+freshness firewall)
 
 Platform-Agnostic Core, Cloud Agent, Evals & Frontier Lab
  ├── shared/         Single-source-of-truth router_model_v1.json, router_model_v2_balanced.json,
  │                   pii_rules_v1.json, policy_defaults_v1.json, pricing_v1.json, JSON schemas,
- │                   237 total cross-language golden conformance vectors
+ │                   291 total cross-language golden conformance vectors
  ├── router_core/    Pure-stdlib Python mirror of Kotlin :router-core (0 runtime deps)
  ├── backend/        FastAPI /v1 REST + SSE cloud research agent (async multi-provider
  │                   search, optional CLOUD_DIRECT_LLM mode, SSRF + DNS-pinned fetcher,
@@ -105,8 +108,8 @@ Platform-Agnostic Core, Cloud Agent, Evals & Frontier Lab
  │                   OOD stress, 15-session multi-turn benchmark, Mode 2 live runner,
  │                   Mode 3 Android importer (with by_strategy grouping)
  └── research_lab/   Mobile System-One Research Lab (Choice/Noul/Score protocol, H0-H6
-                     proper-scoring & epistemic OOD experiments, Sub-Query Co-Gen Split,
-                     Jev/Clef/Decision-1 API connectors, append-only experiment ledger)
+                     proper-scoring & epistemic OOD experiments, 64-prompt Adversarial
+                     Sub-Query Co-Gen Stress Suite, Jev/Clef/Decision-1 connectors, ledger)
 ```
 
 ---
@@ -124,8 +127,9 @@ make test
 # 3. Run the unified 9-Strategy Hybrid AI Research Arena & 4-panel dashboard
 .venv/bin/python -m router_evals.benchmark.strategy_arena
 
-# 4. Run the Mobile System-One Research Lab (H0-H6 + Sub-Query Co-Gen + Ledger) & tests
+# 4. Run the Mobile System-One Research Lab (H0-H6), Adversarial Co-Gen Stress Eval & lab tests
 make lab
+make lab-cogen
 make lab-test
 
 # 5. Regenerate individual v1 / v2 / v3 milestone reports & plots
@@ -150,26 +154,27 @@ Without `LLM_API_KEY`, `/v1/research` and `/v1/research/stream` honestly return 
 
 ### 4.3 Build & Test the Android Client (4 Modules + Real `app-debug.apk`)
 ```bash
-# Runs 163 unit/Robolectric/cross-language parity tests across :router-core, :telemetry, :ondevice-llm, :app
+# Runs 179 unit/Robolectric/cross-language parity tests across :router-core, :telemetry, :ondevice-llm, :app
 make android-test
 
 # Assembles android/app/build/outputs/apk/debug/app-debug.apk (zero bundled binary weights)
 make android-apk
 ```
 
-To profile all 7 live strategies on a physical Android phone with real `.litertlm` weights and generate `[LIVE_MEASURED]` `by_strategy` tables, follow [`docs/ON_DEVICE_VERIFICATION.md`](docs/ON_DEVICE_VERIFICATION.md).
+To profile all 8 live strategies (including **`Co-Gen Split`**) on a physical Android phone with real `.litertlm` weights and generate `[LIVE_MEASURED]` `by_strategy` tables, follow [`docs/ON_DEVICE_VERIFICATION.md`](docs/ON_DEVICE_VERIFICATION.md).
 
 ---
 
 ## 5. Documentation Index
 
+- **[Adversarial Sub-Query Co-Generation Frontier Report](research_lab/results/cogen_frontier_report.md)** — 64-prompt adversarial stress audit (`quasi_id`, `multi_fact_dual_split`, `prompt_injection`, `implicit_no_buzzword`, `hard_private_only_traps`) showing `100.0%` zero-leak safety, `92.2%` overall / `87.5%` adversarial Joint Pass, and `0.926 ms` P50.
 - **[9-Strategy Hybrid AI Research Arena Report](evals/results/strategy_arena_report.md)** — Flagship apples-to-apples comparison across all 9 methods, 4 axes, 5 hardware profiles, constraint winner matrix & live-judge plug-in guide.
-- **[Mobile System-One Research Lab & Discovery Report](research_lab/results/discovery_report.md)** — Mathematical hypothesis lab (`H0`–`H6`), proper-scoring RLCD, orthogonal-`Noul` epistemic guard, Sub-Query Privacy+Freshness Co-Gen (`100%` joint pass), and live Jev/Clef/Decision-1 connectors ([`research_lab/README.md`](research_lab/README.md)).
+- **[Mobile System-One Research Lab & Discovery Report](research_lab/results/discovery_report.md)** — Mathematical hypothesis lab (`H0`–`H6`), proper-scoring RLCD, orthogonal-`Noul` epistemic guard, and live Jev/Clef/Decision-1 connectors ([`research_lab/README.md`](research_lab/README.md)).
 - **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — Beginner-friendly plain-English glossary with 3-line numerical toy examples, 6-hop code walkthrough, and applied-AI interview talking points.
 - **[Hybrid Routing Deep-Think Guide](docs/ROUTING_DEEP_THINK.md)** — Industry teardown (Apple PCC, Google AICore/MediaPipe/EmbeddingGemma, OpenAI GPT-5 Auto, Anthropic tiering), why local LLMs shouldn't self-route alone, OOD reality check, and our 5-layer v2/v3 design.
-- **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, additive v2/v3 optimizations, live Android Strategy Switcher, cross-language parity, LiteRT-LM threading, and SSRF security architecture.
+- **[System Architecture & Design Decisions](docs/ARCHITECTURE.md)** — 7-level policy precedence, additive v2/v3/v4 optimizations, live Android 8-Strategy Switcher & Co-Gen Split execution, cross-language parity, LiteRT-LM threading, and SSRF security architecture.
 - **[Platform-Agnostic `/v1` API Contract](docs/API_CONTRACT.md)** — REST & SSE wire specification for Android, iOS, or CLI clients.
-- **[Physical Android On-Device Verification Guide](docs/ON_DEVICE_VERIFICATION.md)** — `adb` install, `.litertlm` sideloading, live Strategy Switcher A/B testing, session JSONL export, and `android_import.py`.
+- **[Physical Android On-Device Verification Guide](docs/ON_DEVICE_VERIFICATION.md)** — `adb` install, `.litertlm` sideloading, live 8-Strategy Switcher & `Co-Gen Split` A/B testing, session JSONL export, and `android_import.py`.
 - **[150-Prompt v1 Benchmark Report](evals/results/router_eval_summary.md)** — Frozen v1 comparative tables, per-bucket breakdown, threshold sweep, and guardrail audit.
 - **[v2 Optimization & Zero-Keyword OOD Stress Report](evals/results/v2_optimization_report.md)** — Expected-Utility Pareto tables, F24 3-tier cost savings, F25 early-abort latency savings, Split Conformal FNR bounds, and 7-model OOD ablation.
 - **[v3 OOD Router Brain Report](evals/results/v3_ood_brain_report.md)** — Instruction/Payload separation + norm-balanced classifier (`63.3% → 86.7%` OOD, `35%` faster) & `train_embedding_head.py`.

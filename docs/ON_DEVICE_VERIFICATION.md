@@ -88,9 +88,17 @@ In the Android app's **Settings & Models** sheet:
 
 1. Ensure the **Demo Simulator** toggle is **OFF** so every recorded trace reflects genuine hardware sensors (never `[SIMULATED]`).
 2. Run a balanced set of prompts (e.g., 15–30 queries spanning local rewrites/summaries, static QA, live web freshness, complex multi-step research, PII prompts under `strict_local` and `redact_then_cloud`, and Airplane Mode / offline fallback).
-3. **Live Strategy A/B Testing (In-App Strategy Switcher)**: Tap between the 7 strategy chips right above the chat feed (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Local-First`, `Firebase-Style`, `Always Local`, `Always Cloud`) on the same tricky prompts (e.g., a pasted code block, a live-news question, or a 3-turn follow-up) and watch the Routing Badge, `Why?` panel (cloud tier `Direct LLM` vs. `Web Research`, KV-cache HIT/MISS, prewarm hint), TTFT, and cost change live. Every turn automatically tags `routing_strategy` in the exported JSONL trace!
-4. Optionally repeat a local subset with **Backend = GPU** vs **Backend = CPU** to capture real hardware acceleration ratios.
-5. Open **Settings & Models → Export Telemetry JSONL**. `TelemetryExporter` writes a privacy-safe JSONL file (zero raw prompts, zero PII redaction maps) into the app's `filesDir/exports/` directory.
+3. **Live Strategy A/B Testing (In-App 8-Strategy Switcher)**: Tap between the 8 strategy chips right above the chat feed (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First`, `Firebase-Style`, `Always Local`, `Always Cloud`) on the same tricky prompts (e.g., a pasted code block, a live-news question, or a 3-turn follow-up) and watch the Routing Badge, `Why?` panel (cloud tier `Direct LLM` vs. `Web Research`, KV-cache HIT/MISS, prewarm hint), TTFT, and cost change live. Every turn automatically tags `routing_strategy` in the exported JSONL trace!
+4. **Live `Co-Gen Split` Walkthrough (Private+Freshness Co-Generation)**:
+   - Make sure a `.litertlm` model is loaded in **Settings & Models** AND the FastAPI backend is reachable via `adb reverse`.
+   - Select the **`Co-Gen Split`** strategy chip and tap the 1-tap **`Co-Gen Privacy Split`** sample chip (or enter a prompt mixing private details like an email, IBAN, or `$4.2M` deal amount with a live public fact such as today's ECB deposit rate or SFO FAA delays).
+   - Observe the **`Privacy Split · Hybrid`** badge and the auditable **Privacy Split Card** directly above the answer showing:
+     - `🔒 Private context kept on-device · 🌐 Sent to cloud (XX% smaller) · Verified clean`
+     - The exact minimal public sub-query string(s) sent over the wire (confirm zero PII or quasi-identifiers appear on the FastAPI backend logs!).
+     - The final response synthesized locally by LiteRT-LM with the cloud citations attached.
+   - Try unloading the local model and submitting the same mixed prompt under `Co-Gen Split`: confirm it fails closed to **`Blocked`** (`BLOCKED_PRIVACY_NO_LOCAL`) with zero cloud requests!
+5. Optionally repeat a local subset with **Backend = GPU** vs **Backend = CPU** to capture real hardware acceleration ratios.
+6. Open **Settings & Models → Export Telemetry JSONL**. `TelemetryExporter` writes a privacy-safe JSONL file (zero raw prompts, zero PII redaction maps) into the app's `filesDir/exports/` directory.
 
 ---
 
@@ -115,7 +123,7 @@ Run the Mode 3 importer (`evals/src/router_evals/benchmark/android_import.py`) t
 ```
 
 This generates:
-- `evals/results/android_live/android_telemetry_summary.json` (`[LIVE_MEASURED]` P50/P95 router latency, TTFT, total latency, decode tok/s, PSS memory MB, grouped by `LOCAL` vs `CLOUD`, `GPU` vs `CPU`, and `by_strategy` across the in-app Strategy Switcher modes)
+- `evals/results/android_live/android_telemetry_summary.json` (`[LIVE_MEASURED]` P50/P95 router latency, TTFT, total latency, decode tok/s, PSS memory MB, grouped by `LOCAL` vs `CLOUD`, `GPU` vs `CPU`, and `by_strategy` across the in-app Strategy Switcher modes including `cogen_privacy_split`)
 - `evals/results/android_live/android_telemetry_summary.md` (including a `By Routing Strategy ([LIVE_MEASURED])` comparison table ready to compare directly against `evals/results/strategy_arena_report.md` and `evals/results/router_eval_summary.md`)
 
 ---
@@ -123,9 +131,9 @@ This generates:
 ## 7. Real Hardware Metrics Checklist
 
 When comparing physical-device `[LIVE_MEASURED]` traces against `[MODELED FROM PROFILE]` projections:
-- **Router Overhead**: Verify Kotlin `:router-core` P95 remains `< 5 ms` on-device (measured `< 0.7 ms` on JVM).
-- **Strategy Comparison (`by_strategy`)**: Compare real phone TTFT, local/cloud split, and cost across `v3_full_stack_session_aware`, `v2_utility_3tier_early_abort`, `v1_static_ml`, `local_first_early_abort_cascade`, and `availability_hybrid` (Firebase-style).
+- **Router Overhead**: Verify Kotlin `:router-core` P95 remains `< 5 ms` on-device (measured `< 0.7 ms` on JVM for v1/v3 and `~1.25 ms` average for `SubQueryCoGenPlanner`).
+- **Strategy Comparison (`by_strategy`)**: Compare real phone TTFT, local/cloud split, and cost across `v3_full_stack_session_aware`, `cogen_privacy_split`, `v2_utility_3tier_early_abort`, `v1_static_ml`, `local_first_early_abort_cascade`, and `availability_hybrid` (Firebase-style).
 - **TTFT (Monotonic)**: Compare local prefill TTFT (LiteRT-LM GPU vs CPU) against cloud SSE first-`delta` TTFT.
 - **Decode Throughput (`decode_tps`)**: Check GPU vs CPU tokens/second and thermal drift as `PowerManager.getThermalHeadroom(10)` climbs past `0.85` (`LIGHT`) and `0.95` (`MODERATE`).
 - **Memory Footprint (`process_pss_mb`)**: Monitor PSS before and after model load via `Debug.MemoryInfo.totalPss` (verified safe on Android 14+ where `TRIM_MEMORY_RUNNING_*` is deprecated).
-- **Privacy Integrity**: Confirm exported JSONL files contain zero raw prompt text and zero raw PII values.
+- **Privacy Integrity**: Confirm exported JSONL files contain zero raw prompt text and zero raw PII values (and zero raw PII/quasi-IDs appear in FastAPI logs under `cogen_privacy_split`).

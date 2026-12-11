@@ -1,4 +1,4 @@
-.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-test clean-artifacts
+.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-cogen lab-test clean-artifacts
 
 PYTHON := .venv/bin/python
 PYTEST := .venv/bin/pytest
@@ -13,7 +13,8 @@ help:
 	@echo "  make train        Retrain ML router artifact strictly on router_train_val.jsonl"
 	@echo "  make conformance  Regenerate shared/conformance/golden_routing_cases.json"
 	@echo "  make eval         Run 150-prompt comparative benchmark & render Pareto plots"
-	@echo "  make lab          Run Mobile System-One Research Lab (H0-H6 + Sub-Query Co-Gen + Ledger)"
+	@echo "  make lab          Run Mobile System-One Research Lab (H0-H6 + Wave-2 Co-Gen + Ledger)"
+	@echo "  make lab-cogen    Run 64-Prompt Adversarial Sub-Query Co-Gen Stress Eval & Dashboard"
 	@echo "  make lab-test     Run ruff, mypy & pytest on research_lab/"
 	@echo "  make android-test Run all 4 Android Gradle unit/Robolectric/parity suites"
 	@echo "  make android-apk  Assemble Android debug APK (:app:assembleDebug)"
@@ -43,6 +44,9 @@ eval:
 
 lab:
 	$(PYTHON) -m system_one_lab.experiment_runner
+
+lab-cogen:
+	$(PYTHON) -m system_one_lab.adversarial_cogen_eval
 
 lab-test:
 	$(RUFF) check research_lab/src research_lab/tests

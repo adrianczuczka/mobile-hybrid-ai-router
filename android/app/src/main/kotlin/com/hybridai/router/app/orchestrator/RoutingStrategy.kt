@@ -46,6 +46,11 @@ enum class RoutingStrategy(
         displayLabel = "Always Cloud",
         description = "Cloud web research on all eligible queries (honors PII & offline locks)",
     ),
+    CO_GEN_SPLIT(
+        wireValue = "cogen_privacy_split",
+        displayLabel = "Co-Gen Split",
+        description = "Private+Freshness split: minimal public fact in cloud, private synthesis on-device",
+    ),
     ;
 
     companion object {

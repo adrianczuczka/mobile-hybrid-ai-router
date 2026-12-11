@@ -1127,6 +1127,11 @@ class RouterViewModel(
                                 errorMessage = update.errorMessage,
                                 warnings = update.warnings,
                                 privacyModeUsed = update.decision.privacyMode,
+                                coGenPublicSubQueries = update.coGenPublicSubQueries,
+                                coGenTokenReductionPct = update.coGenTokenReductionPct,
+                                coGenPrivacyVerifiedClean = update.coGenPrivacyVerifiedClean,
+                                coGenGroundedSynthesisUsed = update.coGenGroundedSynthesisUsed,
+                                coGenQuasiIdentifiersDetected = update.coGenQuasiIdentifiersDetected,
                             )
                         } else {
                             turn
@@ -1233,6 +1238,7 @@ class RouterViewModel(
             ExecutionPath.REJECTED_INVALID_INPUT,
             -> RoutingBadgeKind.BLOCKED
 
+            ExecutionPath.CO_GEN_SPLIT -> RoutingBadgeKind.CO_GEN_SPLIT
             ExecutionPath.USER_DEEPENED -> RoutingBadgeKind.USER_DEEPENED
             ExecutionPath.CASCADED_TO_CLOUD -> RoutingBadgeKind.CASCADED
             ExecutionPath.LOCAL_FALLBACK -> RoutingBadgeKind.LOCAL_FALLBACK
@@ -1265,7 +1271,9 @@ class RouterViewModel(
     private fun buildRationaleUi(update: QueryExecutionUpdate): RationaleUi {
         val decision = update.decision
         val metrics = update.metrics
-        val piiRedacted = decision.piiScan.hasPii && decision.privacyMode != PrivacyMode.ALLOW_CLOUD
+        val piiRedacted = decision.piiScan.hasPii &&
+            decision.privacyMode != PrivacyMode.ALLOW_CLOUD &&
+            update.executionPath != ExecutionPath.CO_GEN_SPLIT
         return RationaleUi(
             primaryReason = decision.primaryReason.wireValue,
             reasonCodes = decision.reasonCodes.map { it.wireValue },
@@ -1299,6 +1307,11 @@ class RouterViewModel(
             cloudExecutionMode = update.cloudExecutionMode,
             cacheHitExpected = update.cacheHitExpected,
             prewarmHint = update.prewarmHint,
+            coGenPublicSubQueries = update.coGenPublicSubQueries,
+            coGenTokenReductionPct = update.coGenTokenReductionPct,
+            coGenPrivacyVerifiedClean = update.coGenPrivacyVerifiedClean,
+            coGenGroundedSynthesisUsed = update.coGenGroundedSynthesisUsed,
+            coGenQuasiIdentifiersDetected = update.coGenQuasiIdentifiersDetected,
         )
     }
 

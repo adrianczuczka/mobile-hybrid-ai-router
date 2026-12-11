@@ -20,6 +20,7 @@ enum class RoutingBadgeKind(val label: String) {
     ROUTING("Routing..."),
     LOCAL("Local"),
     CLOUD("Cloud Research"),
+    CO_GEN_SPLIT("Privacy Split · Hybrid"),
     CASCADED("Cascaded -> Cloud"),
     USER_DEEPENED("Deepened in Cloud"),
     OFFLINE_LOCAL("Offline · Local"),
@@ -61,6 +62,11 @@ data class RationaleUi(
     val cloudExecutionMode: CloudExecutionMode? = null,
     val cacheHitExpected: Boolean? = null,
     val prewarmHint: PrewarmHint? = null,
+    val coGenPublicSubQueries: List<String> = emptyList(),
+    val coGenTokenReductionPct: Double? = null,
+    val coGenPrivacyVerifiedClean: Boolean? = null,
+    val coGenGroundedSynthesisUsed: Boolean = false,
+    val coGenQuasiIdentifiersDetected: List<String> = emptyList(),
 )
 
 data class CitationUi(
@@ -87,6 +93,11 @@ data class ChatTurnUi(
     val errorMessage: String? = null,
     val warnings: List<String> = emptyList(),
     val privacyModeUsed: PrivacyMode = PrivacyMode.STRICT_LOCAL,
+    val coGenPublicSubQueries: List<String> = emptyList(),
+    val coGenTokenReductionPct: Double? = null,
+    val coGenPrivacyVerifiedClean: Boolean? = null,
+    val coGenGroundedSynthesisUsed: Boolean = false,
+    val coGenQuasiIdentifiersDetected: List<String> = emptyList(),
 )
 
 data class TelemetryHudUi(

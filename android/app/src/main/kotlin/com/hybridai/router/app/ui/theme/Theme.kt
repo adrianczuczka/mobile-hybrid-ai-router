@@ -84,6 +84,12 @@ fun badgeColorsFor(kind: RoutingBadgeKind): BadgeColors {
             BadgeColors(Color(0xFFDBEAFE), Color(0xFF1E3A8A))
         }
 
+        RoutingBadgeKind.CO_GEN_SPLIT -> if (dark) {
+            BadgeColors(Color(0xFF1E325C), Color(0xFF5EEAD4))
+        } else {
+            BadgeColors(Color(0xFFE0E7FF), Color(0xFF115E59))
+        }
+
         RoutingBadgeKind.CASCADED -> if (dark) {
             BadgeColors(Color(0xFF4C2882), Color(0xFFE9D5FF))
         } else {

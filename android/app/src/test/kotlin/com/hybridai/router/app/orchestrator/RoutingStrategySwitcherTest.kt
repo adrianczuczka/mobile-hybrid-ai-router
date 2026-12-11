@@ -190,7 +190,7 @@ class RoutingStrategySwitcherTest {
     @Test
     fun routingStrategyEnumWireValuesAndAppSettingsStorePersistCleanly() {
         assertEquals(RoutingStrategy.V1_STATIC_ML, RoutingStrategy.DEFAULT)
-        assertEquals(7, RoutingStrategy.entries.size)
+        assertEquals(8, RoutingStrategy.entries.size)
         for (strategy in RoutingStrategy.entries) {
             assertEquals(strategy, RoutingStrategy.fromWireValue(strategy.wireValue))
         }

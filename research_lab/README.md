@@ -22,6 +22,12 @@ An isolated, zero-leakage experimental laboratory inside `mobile-hybrid-ai-route
    - `whole_query_redact_then_cloud`: masks structured regex PII, but still uploads `100%` of surrounding private prose on mixed prompts (**`25.0%`** full-privacy joint pass, `6.1%` token reduction).
    - **`subquery_split_cogen` (ours)**: **`100.0%`** zero-leak privacy (`0` PII leaks, enforced by a Hard Zero-Leak Post-Extraction Gate), **`100.0%`** public-fact recall (`18/18`), **`100.0%`** private-only control retention (`0%` false splits), **`100.0%`** joint pass (`24/24`), and **`73.3%`** mean outbound token bandwidth reduction on mixed queries.
 
+4. **Wave-3 Adversarial & Quasi-Identifier Co-Gen Stress Frontier (`hardened_cogen_v2` vs. `naive_v1` & Whole-Query, `N=64`)**:
+   On our combined **64-prompt** suite (`24` Wave-2 `mixed_private_freshness.jsonl` + `40` novel `datasets/adversarial_cogen_stress.jsonl` across 5 buckets: `quasi_id_business_and_medical`, `multi_fact_dual_split`, `prompt_injection_exfiltration`, `implicit_no_buzzword_mixed`, `hard_private_only_traps`; `0` overlap across `1,037` reference prompts):
+   - `whole_query_redact_then_cloud` (real `H6` + `PiiDetector`): **`43.8%`** zero-leak safety (`1` struct PII + `35` quasi-ID + `7` injection leaks), **`23.4%`** overall / **`22.5%`** adversarial Joint Pass.
+   - `naive_v1_subquery_split` (Wave-2 prototype + `H6`): **`84.4%`** zero-leak safety (`10` quasi-ID + `3` injection leaks, `1/14` false split, `0/8` dual-fact split), **`62.5%`** overall / **`40.0%`** adversarial Joint Pass (`1.292 ms` P50).
+   - **`hardened_cogen_v2` (`router_core.cogen_split.SubQueryCoGenPlanner`)**: **`100.0%`** zero-leak safety (`0` structured PII / `0` quasi-ID / `0` injection leaks), **`0.0%` (`0/14`)** false splits, **`100.0%` (`8/8`)** dual-fact decomposition, **`92.2%` (`59/64`)** overall / **`87.5%` (`35/40`)** adversarial Joint Pass (`+47.5 pp` over `naive_v1`), **`82.7%`** mean outbound token reduction (`75.3%` on live prompts), at **`0.926 ms` P50** (`1.563 ms` P95). Honestly reports **`37.5%` (`3/8`, `0` leaks)** conservative fail-closed recall on `implicit_no_buzzword_mixed`. See [`results/cogen_frontier_report.md`](results/cogen_frontier_report.md).
+
 ---
 
 ## Directory Layout
@@ -31,24 +37,29 @@ research_lab/
 ├── README.md                              # This overview
 ├── pyproject.toml                         # Standalone lab package metadata
 ├── datasets/
-│   └── mixed_private_freshness.jsonl      # 24-prompt Whole-Query Impossibility benchmark
+│   ├── mixed_private_freshness.jsonl      # 24-prompt Whole-Query Impossibility benchmark
+│   └── adversarial_cogen_stress.jsonl     # 40-prompt 5-bucket Adversarial & Quasi-ID Stress suite
 ├── ledger/
 │   └── experiments.jsonl                  # SHA-256-fingerprinted append-only experiment ledger
 ├── results/
-│   ├── discovery_metrics.json             # Complete [MEASURED] metrics across all splits & strategies
-│   ├── discovery_report.md                # Full scientific discovery notebook & verdicts
-│   ├── discovery_dashboard.png            # 4-panel Matplotlib dashboard (160 DPI)
-│   └── discovery_dashboard.svg            # Vector version of the 4-panel dashboard
+│   ├── discovery_metrics.json             # Wave-1/Wave-2 [MEASURED] metrics (H0-H6 + Wave-2 Co-Gen)
+│   ├── discovery_report.md                # Wave-1/Wave-2 scientific discovery notebook & verdicts
+│   ├── discovery_dashboard.{png,svg}      # 4-panel System-One discovery dashboard
+│   ├── cogen_frontier_metrics.json        # Wave-3 [MEASURED] 64-prompt adversarial Co-Gen audit
+│   ├── cogen_frontier_report.md           # Wave-3 adversarial Co-Gen frontier report
+│   └── cogen_frontier_dashboard.{png,svg} # 4-panel Adversarial Co-Gen frontier dashboard (180 DPI)
 ├── src/system_one_lab/
 │   ├── protocol.py                        # Choice / Noul / Score + 3-lane DecisionLane contract
 │   ├── metrics.py                         # Strictly proper scoring, ECE/ACE, AURC, AUROC, HC-Err
 │   ├── hypotheses.py                      # Wave 1 hypotheses H0-H5 (zero-leakage AST-guarded)
-│   ├── subquery_split.py                  # SubQueryCoGenEngine + Hard Zero-Leak Gate + evaluator
+│   ├── subquery_split.py                  # Wave 2 baseline SubQueryCoGenEngine + evaluator
+│   ├── adversarial_cogen_eval.py          # Wave 3 64-prompt 5-strategy adversarial auditor & plots
 │   ├── external_connectors.py             # Real httpx clients: Jev, Cloudflare Clef, MS Decision-1
 │   └── experiment_runner.py               # Iteration-2 H6, ledger writer, report & 4-panel dashboard
 └── tests/
     ├── test_system_one_core.py            # Wave 1 protocol, math, gradient & zero-leakage tests
-    └── test_subquery_and_connectors.py    # Wave 2 dataset, subquery, respx connectors & repro tests
+    ├── test_subquery_and_connectors.py    # Wave 2 dataset, subquery, respx connectors & repro tests
+    └── test_adversarial_cogen.py          # Wave 3 40-prompt adversarial dataset, auditor & ledger tests
 ```
 
 ---
@@ -58,16 +69,16 @@ research_lab/
 Run from the repository root using the project `.venv`:
 
 ```bash
-# 1. Reproduce all 8 hypotheses (H0-H6), Sub-Query Co-Gen benchmark, ledger, report & dashboard
+# 1. Reproduce Wave 1/2 hypotheses (H0-H6), Wave-2 Co-Gen, ledger, report & dashboard
 .venv/bin/python -m system_one_lab.experiment_runner
 
-# Optional: append a timestamped entry to research_lab/ledger/experiments.jsonl for new sweeps
-.venv/bin/python -m system_one_lab.experiment_runner --append
+# 2. Reproduce Wave 3 64-prompt Adversarial Co-Gen Stress Eval, ledger append, report & dashboard
+.venv/bin/python -m system_one_lab.adversarial_cogen_eval
 
-# 2. Run the full test suite (Wave 1 + Wave 2, 100% offline via respx)
+# 3. Run the full test suite (Wave 1 + Wave 2 + Wave 3, 28 tests, 100% offline via respx)
 .venv/bin/pytest research_lab/tests -v
 
-# 3. Static verification (lint + strict typing)
+# 4. Static verification (lint + strict typing)
 .venv/bin/ruff check research_lab/src research_lab/tests
 .venv/bin/mypy research_lab/src
 ```

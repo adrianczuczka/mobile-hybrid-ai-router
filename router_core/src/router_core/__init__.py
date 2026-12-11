@@ -2,6 +2,21 @@
 
 from router_core.cascade import CascadeEvaluator
 from router_core.classifier import MlRouterClassifier
+from router_core.cogen_split import (
+    QUASI_IDENTIFIER_ORDER,
+    CoGenAction,
+    CoGenPlan,
+    PrivacyAuditResult,
+    PublicSubQuery,
+    QuasiIdentifierCategory,
+    RetrievedPublicFact,
+    SubQueryCoGenPlanner,
+    SynthesisGroundingResult,
+    audit_public_subquery,
+    build_local_synthesis_prompt,
+    detect_quasi_identifiers,
+    verify_local_synthesis_grounding,
+)
 from router_core.cost import CostLatencyEstimator
 from router_core.engine import HybridRouterEngine
 from router_core.features import (
@@ -130,6 +145,8 @@ __all__ = [
     "CascadeEvaluator",
     "CascadeSignal",
     "CloudExecutionMode",
+    "CoGenAction",
+    "CoGenPlan",
     "ConversationSessionState",
     "CostEstimate",
     "CostLatencyEstimator",
@@ -167,8 +184,13 @@ __all__ = [
     "PrefixCascadeAction",
     "PrefixCascadeUpdate",
     "PrewarmHint",
+    "PrivacyAuditResult",
     "PrivacyMode",
+    "PublicSubQuery",
+    "QUASI_IDENTIFIER_ORDER",
+    "QuasiIdentifierCategory",
     "ReasonCode",
+    "RetrievedPublicFact",
     "RouteDecision",
     "RouteTarget",
     "RouterClassifier",
@@ -182,6 +204,8 @@ __all__ = [
     "StreamingCascadeConfig",
     "StreamingCascadeMonitor",
     "StreamingCascadeSignal",
+    "SubQueryCoGenPlanner",
+    "SynthesisGroundingResult",
     "ThermalContext",
     "ThermalState",
     "ThermalStatus",
@@ -193,8 +217,11 @@ __all__ = [
     "V3_ARCHITECTURE",
     "V3_DENSE_FEATURE_NAMES",
     "advance_session_state",
+    "audit_public_subquery",
+    "build_local_synthesis_prompt",
     "cosine_similarity",
     "detect_contextual_followup",
+    "detect_quasi_identifiers",
     "estimate_tokens",
     "extract_char_wb_ngrams",
     "extract_dense_features",
@@ -219,5 +246,6 @@ __all__ = [
     "stamp_model_sha256_json",
     "tokenize_words",
     "trim_portable",
+    "verify_local_synthesis_grounding",
     "verify_model_sha256_text",
 ]

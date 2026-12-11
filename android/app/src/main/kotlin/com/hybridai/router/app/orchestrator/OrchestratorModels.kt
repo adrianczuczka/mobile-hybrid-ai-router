@@ -13,6 +13,7 @@ import com.hybridai.router.telemetry.InferenceMetrics
 enum class ExecutionPath(val wireValue: String) {
     LOCAL("LOCAL"),
     CLOUD("CLOUD"),
+    CO_GEN_SPLIT("CO_GEN_SPLIT"),
     LOCAL_CASCADE_ACCEPTED("LOCAL_CASCADE_ACCEPTED"),
     CASCADED_TO_CLOUD("CASCADED_TO_CLOUD"),
     LOCAL_FALLBACK("LOCAL_FALLBACK"),
@@ -67,4 +68,9 @@ data class QueryExecutionUpdate(
     val cloudExecutionMode: CloudExecutionMode? = null,
     val cacheHitExpected: Boolean? = null,
     val prewarmHint: PrewarmHint? = null,
+    val coGenPublicSubQueries: List<String> = emptyList(),
+    val coGenTokenReductionPct: Double? = null,
+    val coGenPrivacyVerifiedClean: Boolean? = null,
+    val coGenGroundedSynthesisUsed: Boolean = false,
+    val coGenQuasiIdentifiersDetected: List<String> = emptyList(),
 )

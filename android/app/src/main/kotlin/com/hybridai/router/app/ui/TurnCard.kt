@@ -137,6 +137,51 @@ fun TurnCard(
                     }
                 }
 
+                if (turn.coGenPublicSubQueries.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val pctText = turn.coGenTokenReductionPct?.let { pct ->
+                                String.format(Locale.ROOT, " (%.0f%% smaller)", pct)
+                            } ?: ""
+                            val verifiedSuffix = if (turn.coGenPrivacyVerifiedClean == true) {
+                                " · Verified clean"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = "\uD83D\uDD12 Private context kept on-device · \uD83C\uDF10 Sent to cloud$pctText$verifiedSuffix",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            turn.coGenPublicSubQueries.forEach { sq ->
+                                Text(
+                                    text = "• \"$sq\"",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            if (turn.coGenGroundedSynthesisUsed) {
+                                Text(
+                                    text = "On-device synthesis grounded in live cloud facts",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (turn.answer.isNotBlank()) {
                     SelectionContainer {
                         Text(
@@ -388,6 +433,28 @@ private fun RationaleBreakdownPanel(rationale: RationaleUi) {
                 text = "PII: ${rationale.piiCategories.joinToString(", ")}$suffix",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (rationale.coGenPublicSubQueries.isNotEmpty()) {
+            val count = rationale.coGenPublicSubQueries.size
+            val noun = if (count == 1) "sub-query" else "sub-queries"
+            val pctSuffix = rationale.coGenTokenReductionPct?.let { pct ->
+                String.format(Locale.ROOT, " · %.0f%% smaller", pct)
+            } ?: ""
+            Text(
+                text = "Co-Gen Split: $count verified public $noun$pctSuffix",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
+
+        if (rationale.coGenQuasiIdentifiersDetected.isNotEmpty()) {
+            Text(
+                text = "Quasi-IDs kept on-device: ${rationale.coGenQuasiIdentifiersDetected.joinToString(", ")}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
