@@ -1901,21 +1901,18 @@ class HybridQueryOrchestrator(
                         ),
                     )
 
+                    val ephemeralReqId = "ephemeral_${UUID.randomUUID().toString().replace("-", "").take(12)}"
                     val request = ResearchRequestDto(
-                        requestId = "${turnId}_cogen_${idx + 1}",
+                        requestId = ephemeralReqId,
                         query = sq.query,
-                        privacyMode = decision.privacyMode,
+                        privacyMode = PrivacyMode.REDACT_THEN_CLOUD, // constant wire value (never reveals local strict_local toggle)
                         piiRedacted = false,
                         redactedCategories = emptyList(),
                         maxSources = maxSources,
                         searchDepth = searchDepth,
                         enableWebSearch = true,
-                        deviceContext = effectiveContext,
-                        routeContext = RouteContextDto(
-                            pCloud = decision.mlPrediction?.pCloud,
-                            routeSource = RouteSourceDto.ML_CLOUD,
-                            cascadeReason = "CO_GEN_PUBLIC_SUBQUERY",
-                        ),
+                        deviceContext = null, // ZERO device fingerprinting (no battery %, RAM MB, kbps, or modelId)
+                        routeContext = null, // ZERO side-channel (no CO_GEN_PUBLIC_SUBQUERY label or private p_cloud)
                     )
 
                     val lookupStage = StageMetricsRecorder(clock)

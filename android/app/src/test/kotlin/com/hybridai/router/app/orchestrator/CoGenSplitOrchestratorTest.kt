@@ -42,6 +42,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -50,6 +51,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -259,20 +261,24 @@ class CoGenSplitOrchestratorTest {
             onUpdate = { updates.add(it) },
         )
 
-        // Verify cloud received ONLY the minimal verified public sub-query (zero PII / raw prompt).
+        // Verify cloud received ONLY the minimal verified public sub-query with wire correlation metadata stripped.
         assertEquals(1, server.requestCount)
-        val reqBody = server.takeRequest().body.readUtf8()
+        val recorded = server.takeRequest()
+        val reqBody = recorded.body.readUtf8()
         val reqJson = Json.parseToJsonElement(reqBody).jsonObject
         val sentQuery = reqJson["query"]!!.jsonPrimitive.content
+        val sentReqId = reqJson["request_id"]!!.jsonPrimitive.content
         assertTrue("Expected ECB rate in public sub-query, got '$sentQuery'", sentQuery.lowercase().contains("european central bank"))
+        assertTrue("Expected ephemeral_ request_id, got '$sentReqId'", sentReqId.startsWith("ephemeral_"))
+        assertFalse("turnId must not appear in ephemeral request_id: $sentReqId", sentReqId.contains("turn_cogen_1"))
+        assertEquals(sentReqId, recorded.getHeader("X-Request-ID"))
         assertEquals("true", reqJson["enable_web_search"]!!.jsonPrimitive.content)
         assertEquals("false", reqJson["pii_redacted"]!!.jsonPrimitive.content)
-        assertEquals(
-            "CO_GEN_PUBLIC_SUBQUERY",
-            reqJson["route_context"]!!.jsonObject["cascade_reason"]!!.jsonPrimitive.content,
-        )
-        for (secret in listOf("claire.bennett", "northstar-treasury", "DE89", "3704", "0532", "0130", "quarterly settlement")) {
-            assertFalse("Raw private text '$secret' leaked into cloud request: $reqBody", reqBody.contains(secret, ignoreCase = true))
+        assertEquals("redact_then_cloud", reqJson["privacy_mode"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, reqJson["device_context"])
+        assertEquals(JsonNull, reqJson["route_context"])
+        for (secret in listOf("claire.bennett", "northstar-treasury", "DE89", "3704", "0532", "0130", "quarterly settlement", "CO_GEN_PUBLIC_SUBQUERY", "turn_cogen_1")) {
+            assertFalse("Raw private text or linkable metadata '$secret' leaked into cloud request: $reqBody", reqBody.contains(secret, ignoreCase = true))
         }
 
         // Verify FakeLocalLlmEngine received grounded synthesis prompt with both raw prompt & cloud fact.
@@ -1019,6 +1025,75 @@ class CoGenSplitOrchestratorTest {
                 localEngine.discardCallCount >= 1,
             )
         }
+    }
+
+    @Test
+    fun unlinkableWireTransportAudit_dualFactCoGenSplitStripsAllFiveMetadataLeaks() = runBlocking {
+        val orchestrator = newOrchestrator()
+        val fact1 = "The European Central Bank deposit facility rate is 2.25%."
+        val fact2 = "The US 10-year Treasury note yield is 4.18%."
+        enqueueCloudSuccess(requestId = "ephemeral_srv_1", answer = fact1)
+        enqueueCloudSuccess(requestId = "ephemeral_srv_2", answer = fact2)
+        localEngine.enqueueTextResponse(
+            text = "Portfolio memo for Nadia on IBAN NL91 ABNA 0417 1643 00: ECB deposit facility rate is 2.25% " +
+                "and US 10-year Treasury note yield is 4.18%.",
+        )
+
+        val secretTurnId = "turn_unlinkable_audit_99"
+        val result = orchestrator.executeQuery(
+            rawPrompt = dualFactMixedPrompt,
+            privacyMode = PrivacyMode.STRICT_LOCAL,
+            turnId = secretTurnId,
+            routingStrategy = RoutingStrategy.CO_GEN_SPLIT,
+        )
+
+        assertEquals(2, server.requestCount)
+        val rec1 = server.takeRequest()
+        val rec2 = server.takeRequest()
+        val body1 = rec1.body.readUtf8()
+        val body2 = rec2.body.readUtf8()
+        val json1 = Json.parseToJsonElement(body1).jsonObject
+        val json2 = Json.parseToJsonElement(body2).jsonObject
+
+        val id1 = json1["request_id"]!!.jsonPrimitive.content
+        val id2 = json2["request_id"]!!.jsonPrimitive.content
+        assertTrue("Expected ephemeral_ prefix on req1, got '$id1'", id1.startsWith("ephemeral_"))
+        assertTrue("Expected ephemeral_ prefix on req2, got '$id2'", id2.startsWith("ephemeral_"))
+        assertNotEquals("Sibling sub-queries must use distinct ephemeral request IDs", id1, id2)
+        assertFalse("req1 request_id must not leak turnId: $id1", id1.contains(secretTurnId))
+        assertFalse("req2 request_id must not leak turnId: $id2", id2.contains(secretTurnId))
+        assertEquals(id1, rec1.getHeader("X-Request-ID"))
+        assertEquals(id2, rec2.getHeader("X-Request-ID"))
+
+        for ((label, reqJson, rawBody) in listOf(
+            Triple("req1", json1, body1),
+            Triple("req2", json2, body2),
+        )) {
+            assertEquals("$label must strip device_context", JsonNull, reqJson["device_context"])
+            assertEquals("$label must strip route_context", JsonNull, reqJson["route_context"])
+            assertEquals(
+                "$label must emit constant redact_then_cloud privacy_mode",
+                "redact_then_cloud",
+                reqJson["privacy_mode"]!!.jsonPrimitive.content,
+            )
+            assertEquals("false", reqJson["pii_redacted"]!!.jsonPrimitive.content)
+            for (forbiddenLeak in listOf(
+                secretTurnId,
+                "CO_GEN_PUBLIC_SUBQUERY",
+                "strict_local",
+                "qwen3-0.6b",
+                "avail_mem_mb",
+                "level_pct",
+                "p_cloud",
+            )) {
+                assertFalse(
+                    "$label leaked wire metadata '$forbiddenLeak': $rawBody",
+                    rawBody.contains(forbiddenLeak, ignoreCase = true),
+                )
+            }
+        }
+
+        assertEquals(ExecutionPath.CO_GEN_SPLIT, result.executionPath)
     }
 
     private fun kotlinx.coroutines.test.TestScope.awaitCondition(

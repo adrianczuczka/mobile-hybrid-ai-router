@@ -94,7 +94,7 @@ In the Android app's **Settings & Models** sheet:
    - Select the **`Co-Gen Split`** strategy chip and tap the 1-tap **`Co-Gen Privacy Split`** sample chip (or enter a `>= 32`-token prompt mixing private details like an email, IBAN, or `$4.2M` deal amount with a live public fact such as today's ECB deposit rate or SFO FAA delays).
    - Observe the **`Privacy Split · Hybrid`** badge and the auditable **Privacy Split Card** directly above the answer showing:
      - `🔒 Private context kept on-device · 🌐 Sent to cloud (XX% smaller) · Verified clean`
-     - The exact minimal public sub-query string(s) sent over the wire (confirm zero PII or quasi-identifiers appear on the FastAPI backend logs!).
+     - The exact minimal public sub-query string(s) sent over the wire — confirm zero PII or quasi-identifiers appear on the FastAPI backend logs, and that each call uses an independent `ephemeral_<12 hex>` `request_id` / `X-Request-ID` with `device_context: null`, `route_context: null`, and constant `privacy_mode: redact_then_cloud`.
      - **`Parallel KV-cache prefill overlapped with cloud (XX ms hidden)`** (when the prompt is `>= 32` tokens and the phone is cool, charged `>= 20%`, and not in Power Save mode) — tap **`Why?`** to inspect exact `Speculative KV-cache prefill: XX ms (overlapped XX ms with cloud)`.
      - The final response synthesized locally by LiteRT-LM with the cloud citations attached.
    - Try toggling the **Demo Simulator → Thermal Moderate** or **Power Save** preset and re-running the same prompt: confirm speculative prefill is automatically skipped while Co-Gen Split still completes cleanly!

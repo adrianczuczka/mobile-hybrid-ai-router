@@ -25,6 +25,8 @@ from router_core.types import (
 _EXISTING_PLACEHOLDER_RE = re.compile(r"\[REDACTED_([A-Z_]+)_([0-9]{1,9})\]", re.ASCII)
 _PII_CATEGORY_BY_VALUE: dict[str, PiiCategory] = {c.value: c for c in PiiCategory}
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
+_HEX_STRIP_TABLE = str.maketrans("", "", "0123456789abcdefABCDEF")
+_ASCII_DIGIT_RE = re.compile(r"[0-9]", re.ASCII)
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +204,26 @@ def validate_ipv4(raw: str) -> bool:
 
 
 def _valid_ipv6_group(group: str) -> bool:
-    return 1 <= len(group) <= 4 and all(ch in _HEX_CHARS for ch in group)
+    return 1 <= len(group) <= 4 and not group.translate(_HEX_STRIP_TABLE)
+
+
+def _count_valid_ipv6_groups(segment: str) -> int:
+    """Count colon-separated valid 1..4-char hex groups without allocating split lists (-1 if invalid)."""
+    if not segment:
+        return 0
+    count = 0
+    start = 0
+    seg_len = len(segment)
+    while True:
+        colon = segment.find(":", start)
+        end = seg_len if colon == -1 else colon
+        grp_len = end - start
+        if grp_len < 1 or grp_len > 4 or segment[start:end].translate(_HEX_STRIP_TABLE):
+            return -1
+        count += 1
+        if colon == -1:
+            return count
+        start = colon + 1
 
 
 def validate_ipv6(raw: str) -> bool:
@@ -217,38 +238,36 @@ def validate_ipv6(raw: str) -> bool:
             left, right = raw.split("::")
             if "." in left or not right:
                 return False
-            right_segs = right.split(":")
-            if not validate_ipv4(right_segs[-1]):
+            last_colon = right.rfind(":")
+            ipv4_tail = right if last_colon == -1 else right[last_colon + 1 :]
+            if not validate_ipv4(ipv4_tail):
                 return False
-            left_parts = left.split(":") if left else []
-            right_hex_parts = right_segs[:-1]
-            if len(left_parts) + len(right_hex_parts) > 5:
+            left_count = _count_valid_ipv6_groups(left)
+            if left_count < 0:
                 return False
-            return all(_valid_ipv6_group(p) for p in left_parts) and all(
-                _valid_ipv6_group(p) for p in right_hex_parts
-            )
-        parts = raw.split(":")
-        if len(parts) != 7 or not validate_ipv4(parts[-1]):
+            right_hex_seg = "" if last_colon == -1 else right[:last_colon]
+            if last_colon == 0:
+                return False
+            right_count = _count_valid_ipv6_groups(right_hex_seg)
+            return right_count >= 0 and (left_count + right_count) <= 5
+        last_colon = raw.rfind(":")
+        if last_colon <= 0 or not validate_ipv4(raw[last_colon + 1 :]):
             return False
-        return all(_valid_ipv6_group(p) for p in parts[:-1])
+        return _count_valid_ipv6_groups(raw[:last_colon]) == 6
     if double_colon_count == 1:
-        left, right = raw.split("::")
-        left_parts = left.split(":") if left else []
-        right_parts = right.split(":") if right else []
-        total_groups = len(left_parts) + len(right_parts)
+        dc_idx = raw.find("::")
+        left_count = _count_valid_ipv6_groups(raw[:dc_idx])
+        if left_count < 0:
+            return False
+        right_count = _count_valid_ipv6_groups(raw[dc_idx + 2 :])
+        if right_count < 0:
+            return False
+        total_groups = left_count + right_count
         if total_groups == 0 or total_groups > 7:
             return False
-        if not (
-            all(_valid_ipv6_group(p) for p in left_parts)
-            and all(_valid_ipv6_group(p) for p in right_parts)
-        ):
-            return False
         # Reject 2-group-or-fewer compressed forms with zero ASCII digits (e.g. cafe::babe, dead::beef, a::b)
-        return total_groups > 2 or any("0" <= ch <= "9" for ch in raw)
-    parts = raw.split(":")
-    if len(parts) != 8:
-        return False
-    return all(_valid_ipv6_group(p) for p in parts)
+        return total_groups > 2 or _ASCII_DIGIT_RE.search(raw) is not None
+    return _count_valid_ipv6_groups(raw) == 8
 
 
 def validate_phone(raw: str) -> bool:
@@ -272,13 +291,13 @@ def validate_email_extra(raw: str) -> bool:
     return not (local.startswith(".") or local.endswith("."))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _CompiledRule:
     spec: PiiRuleSpec
     regex: re.Pattern[str]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _CandidateSpan:
     start: int
     end: int
