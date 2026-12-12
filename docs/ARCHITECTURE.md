@@ -111,6 +111,7 @@ All v2 capabilities are strictly additive/opt-in — preserving v1 `RouteDecisio
 
 ## 3. Related Documentation
 
+- [Wave 6 Real `Qwen3-0.6B-Q4_K_M` Empirical Co-Gen Synthesis & Capability Routing Audit](../research_lab/results/real_slm_audit_report.md)
 - [Official WildChat PUPA Stress Test & `< 1 ms` Open-Vocab Privacy Gate Report](../research_lab/results/pupa_external_report.md)
 - [Dual-View Blinded Neuro-Symbolic Co-Generation Report](../research_lab/results/dual_view_cogen_report.md)
 - [Adversarial Sub-Query Co-Generation Frontier Report](../research_lab/results/cogen_frontier_report.md)

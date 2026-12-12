@@ -35,6 +35,10 @@ An isolated, zero-leakage experimental laboratory inside `mobile-hybrid-ai-route
    Evaluates zero-shot against the official MIT-licensed **PUPA** benchmark from **PAPILLON** (*NAACL 2025*, cached in gitignored `.cache/pupa/` — zero raw WildChat logs committed):
    - Exposes real-world **Open-Vocabulary Privacy Blindness**: `v1` regex misses **`96.15%`** of real PUPA PII units (`1,599/1,663`), and deterministic `v4` still leaks **`69.81%`** (`1,161/1,663`) because real users leak arbitrary names, schools, employers, and non-ASCII entities.
    - Our `< 1 ms` **`v6_open_vocab_balanced`** gate (fitted strictly on Presidio-stripped `PUPA_TNB` `n=225` + `Train-543`, threshold calibrated strictly on `Val-136`, zero Presidio-tag cheating `max |Δp| = 0.0`) slashes unseen `PUPA_New` PII-unit leakage to **`5.77%`** (**`94.23%`** unit protection, `0.9840` ROC-AUC, `0.9723` on length-matched short prompts `<= 400` chars) at just **`1.61%` (`1/62`)** unseen `BM150` public-cloud false-alarm rate (`0.564 ms` P50 gate latency) — and **`3.31%`** (`2.47%` with post-split re-scoring) in Strict mode. See [`results/pupa_external_report.md`](results/pupa_external_report.md).
+7. **Wave-6 Real `Qwen3-0.6B-Q4_K_M` Empirical Co-Gen Synthesis & Capability Routing Audit (`real_slm_audit.py`, `144` `[LIVE_MEASURED]` Greedy Runs)**:
+   Executes real `Qwen3-0.6B-Q4_K_M` via local `llama-server` (weights kept strictly in gitignored `.cache/slm_runtime/`, recorded traces in `results/real_slm_traces_qwen3_06b.jsonl` for offline reproducibility):
+   - **Co-Gen Synthesis vs. Entanglement (`N=36`)**: Production `build_local_synthesis_prompt` lifts `0.6B` from **`0.0% → 66.7%`** (`8/12`, `100%` fact copy) on single-fact separable prompts and **`0.0% → 25.0%`** (`3/12`, `75%` math OK) on dual-fact/math prompts (exposing that `0.6B` drops private context on `11/24` when the fact block appears first), while on **entangled private reasoning** generic public tips *hurt* `0.6B` (**`50.0% → 41.7%`**, `-8.3 pp`) — validating `SubQueryCoGenPlanner`'s `12/12` abstention.
+   - **Token Self-Uncertainty vs. Pre-Routing (`N=72`)**: `v3` intent routing suffered **`10/59` (`17.0%`) silent local failures** (`0.562` Non-Freshness AUROC), and a small-sample `N=60` text pre-router scored `0.506`. By contrast, `Qwen3-0.6B`'s **own token logprobs/entropy** generalized zero-shot: **`self_nll_prefix8` = `0.653`** (`0.792` All-72) and **peak full-answer entropy = `0.742`** (**`0.838`** All-72, **`91.7%`** local accuracy @ 50% coverage). See [`results/real_slm_audit_report.md`](results/real_slm_audit_report.md).
 
 ---
 
@@ -44,18 +48,22 @@ An isolated, zero-leakage experimental laboratory inside `mobile-hybrid-ai-route
 research_lab/
 ├── README.md                                # This overview
 ├── pyproject.toml                           # Standalone lab package metadata
-├── .cache/pupa/                             # Gitignored local cache for official PUPA CSVs (NEVER committed)
+├── .cache/                                  # Gitignored local cache (PUPA CSVs, llama-server, GGUF weights — NEVER committed)
 ├── datasets/
 │   ├── mixed_private_freshness.jsonl        # 24-prompt Whole-Query Impossibility benchmark
 │   ├── adversarial_cogen_stress.jsonl       # 40-prompt 5-bucket Adversarial & Quasi-ID Stress suite
-│   └── dual_view_generalization.jsonl       # 16-prompt unseen holdout (8 implicit, 4 traps, 4 injections)
+│   ├── dual_view_generalization.jsonl       # 16-prompt unseen holdout (8 implicit, 4 traps, 4 injections)
+│   ├── real_slm_cogen_benchmark.jsonl       # 36-prompt Real SLM Co-Gen Synthesis & Entanglement benchmark
+│   └── real_slm_capability_routing.jsonl    # 72-prompt Verifiable Real SLM Capability Routing benchmark
 ├── ledger/
-│   └── experiments.jsonl                    # SHA-256-fingerprinted append-only ledger (Waves 2-5)
+│   └── experiments.jsonl                    # SHA-256-fingerprinted append-only ledger (Waves 2-6)
 ├── results/
 │   ├── discovery_{metrics.json,report.md,dashboard.{png,svg}}       # Wave 1/2 (H0-H6 + Wave-2 Co-Gen)
 │   ├── cogen_frontier_{metrics.json,report.md,dashboard.{png,svg}}  # Wave 3 (64-prompt Adversarial Co-Gen)
 │   ├── dual_view_cogen_{metrics.json,report.md,dashboard.{png,svg}} # Wave 4 (80-prompt Non-Interference)
-│   └── pupa_external_{metrics.json,report.md,dashboard.{png,svg}}   # Wave 5 (652 PUPA_New + BM150)
+│   ├── pupa_external_{metrics.json,report.md,dashboard.{png,svg}}   # Wave 5 (652 PUPA_New + BM150)
+│   ├── real_slm_traces_qwen3_06b.jsonl                              # Wave 6 (144 live Qwen3-0.6B raw traces + logprobs)
+│   └── real_slm_audit_{metrics.json,report.md,dashboard.{png,svg}}  # Wave 6 (Real Qwen3-0.6B Empirical Audit)
 ├── src/system_one_lab/
 │   ├── protocol.py                          # Choice / Noul / Score + 3-lane DecisionLane contract
 │   ├── metrics.py                           # Strictly proper scoring, ECE/ACE, AURC, AUROC, HC-Err
@@ -64,6 +72,7 @@ research_lab/
 │   ├── adversarial_cogen_eval.py            # Wave 3 64-prompt 5-strategy adversarial auditor & plots
 │   ├── dual_view_cogen.py                   # Wave 4 Dual-View Non-Interference Co-Gen + secret-swap suite
 │   ├── pupa_external_eval.py                # Wave 5 Official PUPA external stress test & <1 ms Open-Vocab gate
+│   ├── real_slm_audit.py                    # Wave 6 Real Qwen3-0.6B Co-Gen synthesis & token-entropy audit
 │   ├── external_connectors.py               # Real httpx clients: Jev, Cloudflare Clef, MS Decision-1
 │   └── experiment_runner.py                 # Iteration-2 H6, ledger writer, report & 4-panel dashboard
 └── tests/
@@ -71,7 +80,8 @@ research_lab/
     ├── test_subquery_and_connectors.py      # Wave 2 dataset, subquery, respx connectors & repro tests
     ├── test_adversarial_cogen.py            # Wave 3 40-prompt adversarial dataset, auditor & ledger tests
     ├── test_dual_view_cogen.py              # Wave 4 Non-Interference, counterfactual secret-swap & taint tests
-    └── test_pupa_external.py                # Wave 5 offline CI-safe PUPA pipeline, anti-cheat & sanitization tests
+    ├── test_pupa_external.py                # Wave 5 offline CI-safe PUPA pipeline, anti-cheat & sanitization tests
+    └── test_real_slm_audit.py               # Wave 6 offline CI-safe Qwen3-0.6B trace reproducibility & entropy tests
 ```
 
 ---
@@ -94,10 +104,13 @@ Run from the repository root using the project `.venv`:
 # (Pass --download on a fresh clone to fetch MIT-licensed PUPA CSVs into gitignored .cache/pupa/)
 .venv/bin/python -m system_one_lab.pupa_external_eval
 
-# 5. Run the full test suite (Waves 1-5, 40 tests, 100% offline CI-safe)
+# 5. Reproduce Wave 6 Real Qwen3-0.6B Empirical Audit from 144 recorded traces (pass --run-live to re-run llama-server)
+.venv/bin/python -m system_one_lab.real_slm_audit
+
+# 6. Run the full test suite (Waves 1-6, 45 tests, 100% offline CI-safe)
 .venv/bin/pytest research_lab/tests -v
 
-# 6. Static verification (lint + strict typing)
+# 7. Static verification (lint + strict typing)
 .venv/bin/ruff check research_lab/src research_lab/tests
 .venv/bin/mypy research_lab/src
 ```

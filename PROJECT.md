@@ -429,4 +429,18 @@ mobile-hybrid-ai-router/
 
 - **Combined Full Uncontended Verification Gate**: `ruff` 0 errors, `mypy` 0 errors across **68 source files**, **`261/261`** core Python tests, **`40/40`** `research_lab` tests, **`188/188`** Android tests (`router-core` 31 + `telemetry` 29 + `ondevice-llm` 49 + `app` 79, **0 Kotlin compiler warnings**) + fresh `app-debug.apk`, and **`295/295`** offline E2E tests (**`784/784` total tests passing**, **291 total Py↔Kt golden parity vectors**).
 
+---
+
+## 14. Wave 6 — Real `Qwen3-0.6B-Q4_K_M` Empirical Co-Gen Synthesis & Capability Audit + Stateless Android Wire Hygiene
+
+> Replaces synthetic routing assumptions with **`144` `[LIVE_MEASURED]` greedy generations** of real **`Qwen3-0.6B-Q4_K_M`** (matching Android `ModelCatalog`'s `qwen3-0.6b` tier via local `llama-server`, weights kept strictly in gitignored `research_lab/.cache/slm_runtime/`), paired with stripping 5 real app-layer wire correlation fields from Android `Co-Gen Split` outbound sub-queries.
+
+| Track | Scope & Artifacts | Status |
+|---|---|---|
+| **Android Wire Hygiene & `pii.py` GC Fix (`6c3ae3f`)** | Stripped 5 wire correlation vectors from `HybridQueryOrchestrator.runCoGenSplit(...)` (independent `ephemeral_<12 hex>` `request_id`/`X-Request-ID`, `device_context = null`, `route_context = null`, constant `privacy_mode = redact_then_cloud`), added `unlinkableWireTransportAudit_dualFactCoGenSplitStripsAllFiveMetadataLeaks` (`80/80` `:app`, `189/189` Android tests), and eliminated per-span generator/`__dict__` GC allocations in `router_core/src/router_core/pii.py` | DONE |
+| **Wave 6 — Real `Qwen3-0.6B-Q4_K_M` Empirical Audit (`research_lab/`)** | `datasets/real_slm_cogen_benchmark.jsonl` (36 prompts = 3×12: `single_fact_separable`, `dual_fact_and_math`, `entangled_private_reasoning`), `datasets/real_slm_capability_routing.jsonl` (72 prompts = 6×12 verifiable buckets), `0` exact overlap across all 6 prior datasets, `real_slm_audit.py` (`make lab-slm`), `144` recorded traces (`results/real_slm_traces_qwen3_06b.jsonl`, mean `24.74 tok/s`), `results/real_slm_audit_{metrics.json,report.md,dashboard.{svg,png}}`, idempotent Wave-6 ledger append (`wave6_real_slm_empirical_audit`), offline CI-safe `test_real_slm_audit.py` (5 tests). Key `[LIVE_MEASURED]` findings: (1) production `build_local_synthesis_prompt` lifts `0.6B` **`0.0% → 66.7%`** single-fact (`100%` fact copy) and **`0.0% → 25.0%`** dual-fact/math (`75%` math OK, dropping private IDs on 7/12), while generic cloud tips *hurt* entangled private reasoning (**`50.0% → 41.7%`**, `-8.3 pp`, validating `12/12` abstention); (2) `v3` intent router suffered **`10/59` (`17.0%`) silent local failures** (`0.562` NF-60 AUROC), whereas `0.6B`'s own token uncertainty generalized zero-shot (`self_nll_prefix8 = 0.653` / `0.792`, peak full-answer entropy = **`0.742` NF-60 / `0.838` All-72**, **`91.7%`** local acc @ 50% coverage) | DONE |
+
+- **Combined Full Uncontended Verification Gate**: `ruff` 0 errors, `mypy` 0 errors across **69 source files**, **`261/261`** core Python tests, **`45/45`** `research_lab` tests, **`189/189`** Android tests (`router-core` 31 + `telemetry` 29 + `ondevice-llm` 49 + `app` 80, **0 Kotlin compiler warnings**) + fresh `app-debug.apk`, and **`295/295`** offline E2E tests (**`790/790` total tests passing**, **291 total Py↔Kt golden parity vectors**).
+
+
 

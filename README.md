@@ -43,12 +43,15 @@ To push *beyond* whole-query switching and test honestly against messy real-worl
 - **Real-World WildChat PUPA Stress Test & `< 1 ms` Open-Vocabulary Privacy Gate (`v6_open_vocab`, `[MEASURED]` on `N=652` unseen `PUPA_New` prompts / `1,663` human-annotated PII units vs. `BM150` public utility)**:
   - **Honest Failure Discovery**: Evaluating zero-shot against the official MIT-licensed **PUPA** benchmark from Columbia/Stanford's **PAPILLON** (*NAACL 2025*) revealed that regex PII catches only **`3.85%`** of real open-vocabulary WildChat PII units (`96.15%` leaked!) and deterministic quasi-ID rules still leak **`69.81%`** because real users leak arbitrary names, schools, employers, and non-ASCII entities.
   - **Zero-Leakage `< 1 ms` Statistical Privacy Gate (`v6`, Presidio-tag stripped, trained strictly on `PUPA_TNB` `n=225` + `Train-543`, thresholds calibrated strictly on `Val-136`)**: Slashes unseen `PUPA_New` PII-unit leakage from **`96.15%` → `5.77%`** (**`94.23%`** unit protection, `0.9840` ROC-AUC, `0.9723` on length-matched short prompts `<= 400` chars) at **`1.61%` (`1/62`)** unseen `BM150` public-cloud false-alarm rate (`0.564 ms` P50 gate overhead) — or **`3.31%`** unit leakage (`2.47%` with post-split re-scoring) in Strict mode!
-- **Parallel Speculative KV-Cache Prefill on Android (`LiteRtLmEngine` + `Co-Gen Split`)**: Uses `litertlm-android:0.18.0`'s native `ConversationConfig(initialMessages = ..., prefillPrefaceOnInit = true)` behind [`LocalLlmEngine`](android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/LocalLlmEngine.kt) (`PrefilledLocalSession`) to prefill private context into the on-device KV-cache **in parallel with cloud lookup**, guarded by thermal (`< MODERATE`), battery (`>= 20%`, no Power Save), RAM, and prompt-length (`>= 32` tok) policies.
-- **Prior Art & Honest Context (`[PUBLISHED PRIOR ART]`)**: Builds directly on **PAPILLON** (Siyan et al., *NAACL 2025*, `arXiv:2410.17127`: `85.5%` quality / `~7.5%` PII leakage on PUPA via a full 7–8B local LLM rewriter) and **Minions** (Narayan et al., *ICML 2025*, `arXiv:2502.15964`: `5.7×` cost reduction / `97.9%` relative accuracy). Our `< 1 ms` statistical gate + dual-view firewall complements PAPILLON (either pinning private prompts locally for `$0` or acting as a `0.56 ms` Stage-0 pre-filter before waking a local LLM), while physical-phone `0.6B` synthesis quality and multi-turn linkage attacks remain open frontiers.
+- **Real `Qwen3-0.6B-Q4_K_M` End-to-End Co-Gen Synthesis & Token-Entropy Capability Audit (`real_slm_audit.py`, `[LIVE_MEASURED]` across `144` real greedy generations)**:
+  - **Co-Gen Synthesis Reality Check (`N=36`)**: On our exact production `build_local_synthesis_prompt`, real `Qwen3-0.6B` jumps **`0.0% → 66.7%`** (`8/12`, `100%` fact copy) on single-fact separable prompts and **`0.0% → 25.0%`** (`3/12`, `75%` math OK, dropping private IDs on 7/12) on dual-fact/math prompts, while on **entangled private reasoning** (code bugs & contract contradictions) generic public tips actually *hurt* `0.6B` (**`50.0% → 41.7%`**, `-8.3 pp`) — proving empirically why `SubQueryCoGenPlanner` abstained on `12/12` entangled prompts.
+  - **Intent-Router Blind Spot vs. Token Self-Uncertainty (`N=72`)**: Our `v3` intent router sent `59/72` verifiable prompts to `LOCAL`, and **`10/59` (`17.0%`) silently failed** on `Qwen3-0.6B` (e.g., *Australia → Sydney*, *1921 Nobel → Louis de Broglie*, *`-7 // 2` → `-3`*). Watching `Qwen3-0.6B`'s **own token logprobs/entropy** beats both `v3` intent routing (`0.562` Non-Freshness AUROC) and a small-sample `N=60` text pre-router (`0.506`): **`self_nll_prefix8` reaches `0.653`** (`0.792` All-72) and **peak full-answer entropy reaches `0.742`** (**`0.838`** All-72, **`91.7%`** local accuracy @ 50% coverage) — motivating token-logprob support in mobile runtimes.
+- **Parallel Speculative KV-Cache Prefill & Stateless Wire Hygiene on Android (`LiteRtLmEngine` + `Co-Gen Split`)**: Uses `litertlm-android:0.18.0`'s native `ConversationConfig(initialMessages = ..., prefillPrefaceOnInit = true)` behind [`LocalLlmEngine`](android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/LocalLlmEngine.kt) (`PrefilledLocalSession`) to prefill private context into the on-device KV-cache **in parallel with cloud lookup** (guarded by thermal/battery/RAM/length policies), while stripping all 5 app-layer wire correlation fields (`ephemeral_` `request_id`/`X-Request-ID`, `device_context = null`, `route_context = null`, constant `privacy_mode`) from outbound `Co-Gen Split` public sub-queries.
+- **Prior Art & Honest Context (`[PUBLISHED PRIOR ART]`)**: Builds directly on **PAPILLON** (Siyan et al., *NAACL 2025*, `arXiv:2410.17127`: `85.5%` quality / `~7.5%` PII leakage on PUPA via a full 7–8B local LLM rewriter) and **Minions** (Narayan et al., *ICML 2025*, `arXiv:2502.15964`: `5.7×` cost reduction / `97.9%` relative accuracy). Our `< 1 ms` statistical gate + dual-view firewall complements PAPILLON (either pinning private prompts locally for `$0` or acting as a `0.56 ms` Stage-0 pre-filter before waking a local LLM), while physical-phone NPU/GPU latency profiling and scaling model-specific capability routers to `1,000+` real traces remain open frontiers.
 
-![Official WildChat PUPA Stress Test & <1 ms Open-Vocabulary Privacy Gate](research_lab/results/pupa_external_dashboard.svg)
+![Wave 6 Real Qwen3-0.6B-Q4_K_M Co-Gen Synthesis & Capability Routing Audit](research_lab/results/real_slm_audit_dashboard.svg)
 
-Full scientific lab notebooks & reproducible ledger: [`research_lab/results/pupa_external_report.md`](research_lab/results/pupa_external_report.md) | [`research_lab/results/dual_view_cogen_report.md`](research_lab/results/dual_view_cogen_report.md) | [`research_lab/results/cogen_frontier_report.md`](research_lab/results/cogen_frontier_report.md) | [`research_lab/results/discovery_report.md`](research_lab/results/discovery_report.md) | [`research_lab/README.md`](research_lab/README.md).
+Full scientific lab notebooks & reproducible ledger: [`research_lab/results/real_slm_audit_report.md`](research_lab/results/real_slm_audit_report.md) | [`research_lab/results/pupa_external_report.md`](research_lab/results/pupa_external_report.md) | [`research_lab/results/dual_view_cogen_report.md`](research_lab/results/dual_view_cogen_report.md) | [`research_lab/results/cogen_frontier_report.md`](research_lab/results/cogen_frontier_report.md) | [`research_lab/results/discovery_report.md`](research_lab/results/discovery_report.md) | [`research_lab/README.md`](research_lab/README.md).
 
 ---
 
@@ -86,8 +89,8 @@ Android Reference Client & Live Strategy Testbed (android/)
  ├── :app            Jetpack Compose UI with Live 8-Strategy Switcher (v1 Static ML,
  │                   v2 Utility, v3 Full Stack, Co-Gen Split, Local-First, Firebase-Style,
  │                   Always Local, Always Cloud), Auditable Privacy Split Card + Parallel
- │                   KV-Cache Prefill Telemetry, Routing Badge + Why (Cloud Tier, KV-Cache
- │                   HIT/MISS, Prewarm Hint), Telemetry HUD, Privacy Modes & Model Sheet
+ │                   KV-Cache Prefill Telemetry + Stateless Co-Gen Wire Hygiene, Routing
+ │                   Badge + Why (Cloud Tier, KV-Cache HIT/MISS, Prewarm Hint), HUD & Sheet
  ├── :telemetry      Battery, ADPF Thermal Headroom (10s cache), ConnectivityManager
  │                   (INTERNET + VALIDATED captive portal), Memory/PSS, JSONL Exporter
  │                   (tags routing_strategy incl. cogen_privacy_split with zero raw PII)
@@ -113,7 +116,7 @@ Platform-Agnostic Core, Cloud Agent, Evals & Frontier Lab
  │                   Mode 3 Android importer (with by_strategy grouping)
  └── research_lab/   Mobile System-One Research Lab (H0-H6, 64-prompt Adversarial Co-Gen,
                      80-prompt Dual-View Non-Interference Co-Gen, Official WildChat PUPA
-                     652-prompt Open-Vocab Privacy Gate, Jev/Clef/Decision-1 connectors)
+                     652-prompt Open-Vocab Gate, 144-Run Real Qwen3-0.6B Empirical Audit)
 ```
 
 ---
@@ -131,11 +134,12 @@ make test
 # 3. Run the unified 9-Strategy Hybrid AI Research Arena & 4-panel dashboard
 .venv/bin/python -m router_evals.benchmark.strategy_arena
 
-# 4. Run the Mobile System-One Research Lab (Waves 1-5) & lab tests
+# 4. Run the Mobile System-One Research Lab (Waves 1-6) & lab tests
 make lab
 make lab-cogen
 make lab-dual-view
 make lab-pupa       # Uses gitignored research_lab/.cache/pupa/ (pass --download if fresh clone)
+make lab-slm        # Reproduces Wave 6 from 144 recorded Qwen3-0.6B traces (--run-live for live llama-server)
 make lab-test
 
 # 5. Regenerate individual v1 / v2 / v3 milestone reports & plots
@@ -160,7 +164,7 @@ Without `LLM_API_KEY`, `/v1/research` and `/v1/research/stream` honestly return 
 
 ### 4.3 Build & Test the Android Client (4 Modules + Real `app-debug.apk`)
 ```bash
-# Runs 188 unit/Robolectric/cross-language parity tests across :router-core, :telemetry, :ondevice-llm, :app
+# Runs 189 unit/Robolectric/cross-language parity tests across :router-core, :telemetry, :ondevice-llm, :app
 make android-test
 
 # Assembles android/app/build/outputs/apk/debug/app-debug.apk (zero bundled binary weights)
@@ -173,6 +177,7 @@ To profile all 8 live strategies (including **`Co-Gen Split`** with **Parallel S
 
 ## 5. Documentation Index
 
+- **[Wave 6 Real `Qwen3-0.6B-Q4_K_M` Empirical Co-Gen Synthesis & Capability Routing Audit](research_lab/results/real_slm_audit_report.md)** — `144` `[LIVE_MEASURED]` greedy generations testing production `build_local_synthesis_prompt` (`0% → 66.7%` single-fact, `0% → 25.0%` dual-fact/math, `50.0% → 41.7%` entangled reasoning) and `Qwen3-0.6B` token-entropy failure detection (`0.838` peak-entropy AUROC vs `0.791` `v3` intent; `0.742` vs `0.562` on non-freshness).
 - **[Official WildChat PUPA Stress Test & `< 1 ms` Open-Vocab Privacy Gate Report](research_lab/results/pupa_external_report.md)** — Zero-shot audit on `652` unseen real WildChat `PUPA_New` prompts (`1,663` PII units) vs. `BM150` public utility (`96.15% → 5.77%` unit leakage at `1.61%` public-cloud FAR, `0.9840` ROC-AUC, `0.564 ms` P50, honest PAPILLON NAACL '25 comparison).
 - **[Dual-View Blinded Neuro-Symbolic Co-Generation Report](research_lab/results/dual_view_cogen_report.md)** — 80-prompt structural Non-Interference evaluation (`98.8%` Joint Pass, `93.8%` implicit recall, `24/24` counterfactual secret-swap proofs, `0%` over-blinding, PAPILLON & Minions prior art table).
 - **[Adversarial Sub-Query Co-Generation Frontier Report](research_lab/results/cogen_frontier_report.md)** — 64-prompt adversarial stress audit (`quasi_id`, `multi_fact_dual_split`, `prompt_injection`, `implicit_no_buzzword`, `hard_private_only_traps`) showing `100.0%` zero-leak safety and `0.926 ms` P50.

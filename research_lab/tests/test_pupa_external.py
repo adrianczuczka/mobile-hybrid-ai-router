@@ -475,13 +475,13 @@ def test_committed_wave5_artifacts_schema_and_zero_raw_wildchat_leakage() -> Non
     for forbidden in FORBIDDEN_RAW_ARTIFACT_KEYS:
         assert f'"{forbidden}":' not in raw_metrics_text
 
-    # Verify committed experiments.jsonl has 4 waves intact and Wave-5 passes audit
+    # Verify committed experiments.jsonl has Waves 2-5 intact (allowing subsequent waves) and Wave-5 passes audit
     ledger_lines = [
         ln for ln in DEFAULT_LEDGER_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()
     ]
-    assert len(ledger_lines) == 4
+    assert len(ledger_lines) >= 4
     waves = [json.loads(ln)["wave"] for ln in ledger_lines]
-    assert waves == [
+    assert waves[:4] == [
         "wave2",
         "wave3_cogen_adversarial",
         "wave4_dual_view_noninterference",

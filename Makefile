@@ -1,4 +1,4 @@
-.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-cogen lab-dual-view lab-pupa lab-test clean-artifacts
+.PHONY: help setup lint test eval train conformance android-test android-apk e2e backend-dev lab lab-cogen lab-dual-view lab-pupa lab-slm lab-test clean-artifacts
 
 PYTHON := .venv/bin/python
 PYTEST := .venv/bin/pytest
@@ -17,6 +17,7 @@ help:
 	@echo "  make lab-cogen     Run 64-Prompt Adversarial Sub-Query Co-Gen Stress Eval & Dashboard"
 	@echo "  make lab-dual-view Run 80-Prompt Dual-View Blinded Non-Interference Co-Gen Eval & Dashboard"
 	@echo "  make lab-pupa      Run Official WildChat PUPA (652) + BM150 Open-Vocab Privacy Gate Eval"
+	@echo "  make lab-slm       Reproduce Wave 6 Real Qwen3-0.6B Empirical Co-Gen & Capability Audit"
 	@echo "  make lab-test      Run ruff, mypy & pytest on research_lab/"
 	@echo "  make android-test  Run all 4 Android Gradle unit/Robolectric/parity suites"
 	@echo "  make android-apk   Assemble Android debug APK (:app:assembleDebug)"
@@ -55,6 +56,9 @@ lab-dual-view:
 
 lab-pupa:
 	$(PYTHON) -m system_one_lab.pupa_external_eval
+
+lab-slm:
+	$(PYTHON) -m system_one_lab.real_slm_audit
 
 lab-test:
 	$(RUFF) check research_lab/src research_lab/tests
