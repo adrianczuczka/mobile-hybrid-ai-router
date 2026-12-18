@@ -266,7 +266,8 @@ class ModelManagerTest {
         val cacheDir = tempFolder.newFolder("cache_sideload")
         val payload = "sideloaded-litertlm-weights".toByteArray()
         val validFile = File(tempFolder.root, "custom_gemma.litertlm").apply { writeBytes(payload) }
-        val wrongExtFile = File(tempFolder.root, "wrong.gguf").apply { writeBytes(payload) }
+        val validGgufFile = File(tempFolder.root, "offline_first.gguf").apply { writeBytes(payload) }
+        val wrongExtFile = File(tempFolder.root, "wrong.bin").apply { writeBytes(payload) }
 
         val manager = ModelManager(modelsDir = modelsDir, warmCacheDir = cacheDir, availableRamMbProvider = { 4096 })
 
@@ -274,8 +275,9 @@ class ModelManagerTest {
         val traversalErr = runCatching { manager.resolveSafeModelFile("../escape.litertlm") }.exceptionOrNull()
         assertTrue(traversalErr is InvalidModelFileException)
 
-        // Wrong extension rejected
+        // Wrong extension rejected; .gguf accepted for llama.cpp JNI
         assertTrue(manager.registerSideloadedModel("wrong", wrongExtFile).exceptionOrNull() is InvalidModelFileException)
+        assertTrue(manager.registerSideloadedModel("offline-first-gguf", validGgufFile, sha256(payload)).isSuccess)
 
         // Wrong SHA rejected
         assertTrue(

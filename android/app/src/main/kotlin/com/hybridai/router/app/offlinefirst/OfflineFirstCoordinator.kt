@@ -112,7 +112,7 @@ class OfflineFirstCoordinator(
             prefix8Entropy = prefix8Entropy,
         )
         val gateOutcome = OfflinePrivacyGate.gatePendingChecks(
-            checks = draft.pendingChecks,
+            pendingChecks = draft.pendingChecks,
             userPrompt = userPrompt,
         )
         val storedChecks = SqliteOfflineDraftQueueStore.buildStoredChecks(
@@ -178,7 +178,7 @@ class OfflineFirstCoordinator(
         // Defense-in-depth: re-run fail-closed privacy gate immediately before any network call.
         onStage("Auditing pending checks with fail-closed Privacy Firewall...")
         val gateOutcome = OfflinePrivacyGate.gatePendingChecks(
-            checks = existing.draft.pendingChecks,
+            pendingChecks = existing.draft.pendingChecks,
             userPrompt = existing.userPrompt,
         )
         val allowedById = gateOutcome.allowedChecks.associateBy { it.id }
