@@ -1,6 +1,12 @@
 package com.hybridai.router.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -16,16 +23,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -33,20 +46,36 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.core.PrivacyMode
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,36 +84,111 @@ fun HybridRouterScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val dark = isSystemInDarkTheme()
+    var controlsExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val showScrollToBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible < total - 1
+        }
+    }
+
+    LaunchedEffect(uiState.turns.size) {
+        if (uiState.turns.isNotEmpty()) {
+            listState.animateScrollToItem(uiState.turns.lastIndex)
+        }
+    }
+
+    val onlineDotColor = when {
+        uiState.telemetryHud.isSimulatedOverride -> MaterialTheme.colorScheme.error
+        uiState.telemetryHud.isOnline -> if (dark) Color(0xFF5CE0CE) else Color(0xFF0D7668)
+        else -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier.clickable(enabled = !uiState.telemetryHud.isLocalLoaded) {
+                            viewModel.setSettingsSheetOpen(true)
+                        },
+                    ) {
                         Text(
-                            text = "Hybrid AI Router",
+                            text = "Hybrid AI",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
+                        val subtitle = when {
+                            !uiState.isRouterReady -> "Warming router..."
+                            uiState.telemetryHud.isLocalLoaded ->
+                                "${uiState.routingStrategy.displayLabel} · Model ready"
+                            else -> "${uiState.routingStrategy.displayLabel} · Tap to load model"
+                        }
                         Text(
-                            text = if (uiState.isRouterReady) {
-                                "On-device ML router ready · ${uiState.routingStrategy.displayLabel}"
-                            } else {
-                                "Warming router model..."
-                            },
+                            text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (uiState.telemetryHud.isLocalLoaded) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.refreshTelemetry() }) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Refresh telemetry",
-                        )
+                    // Compact live Online/Offline status pill that toggles Controls & Telemetry
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { controlsExpanded = !controlsExpanded },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(onlineDotColor),
+                            )
+                            Text(
+                                text = when {
+                                    uiState.telemetryHud.isSimulatedOverride ->
+                                        uiState.telemetryHud.overridePreset.displayLabel
+                                    uiState.telemetryHud.isOnline -> "Online"
+                                    else -> "Offline"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Icon(
+                                imageVector = if (controlsExpanded) {
+                                    Icons.Filled.KeyboardArrowUp
+                                } else {
+                                    Icons.Filled.KeyboardArrowDown
+                                },
+                                contentDescription = "Toggle controls and telemetry",
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
+
                     IconButton(onClick = { viewModel.setSettingsSheetOpen(true) }) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
@@ -98,6 +202,11 @@ fun HybridRouterScreen(
             PromptInputBar(
                 promptInput = uiState.promptInput,
                 isQueryRunning = uiState.isQueryRunning,
+                placeholderText = if (uiState.routingStrategy == RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
+                    "Ask anything – works offline"
+                } else {
+                    "Ask on-device or cloud research..."
+                },
                 onPromptChanged = viewModel::onPromptChanged,
                 onSubmit = { viewModel.submitPrompt() },
                 onCancel = viewModel::cancelActiveQuery,
@@ -109,35 +218,48 @@ fun HybridRouterScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            TelemetryHudBar(
-                hud = uiState.telemetryHud,
-                onSelectPreset = viewModel::setTelemetryOverridePreset,
-            )
-
-            PrivacyModeRow(
-                selectedMode = uiState.privacyMode,
-                onSelectMode = viewModel::setPrivacyMode,
-            )
-
-            StrategySelectorRow(
-                selectedStrategy = uiState.routingStrategy,
-                sessionCacheTurnCount = uiState.sessionCacheTurnCount,
-                onSelectStrategy = viewModel::setRoutingStrategy,
-                onResetSessionCache = viewModel::resetSessionCache,
-            )
+            // Progressive-disclosure Controls & Telemetry drawer (collapsed by default for clean chat)
+            AnimatedVisibility(visible = controlsExpanded || uiState.telemetryHud.isSimulatedOverride) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        TelemetryHudBar(
+                            hud = uiState.telemetryHud,
+                            onSelectPreset = viewModel::setTelemetryOverridePreset,
+                        )
+                        StrategySelectorRow(
+                            selectedStrategy = uiState.routingStrategy,
+                            sessionCacheTurnCount = uiState.sessionCacheTurnCount,
+                            onSelectStrategy = viewModel::setRoutingStrategy,
+                            onResetSessionCache = viewModel::resetSessionCache,
+                        )
+                        PrivacyModeRow(
+                            selectedMode = uiState.privacyMode,
+                            onSelectMode = viewModel::setPrivacyMode,
+                        )
+                    }
+                }
+            }
 
             if (uiState.privacyMode == PrivacyMode.ALLOW_CLOUD) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Warning,
@@ -159,12 +281,12 @@ fun HybridRouterScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -177,7 +299,7 @@ fun HybridRouterScreen(
                         if (uiState.bannerMessage != null) {
                             IconButton(
                                 onClick = viewModel::dismissBanner,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
@@ -190,37 +312,72 @@ fun HybridRouterScreen(
                 }
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-            if (uiState.turns.isEmpty()) {
-                EmptyRouterState(
-                    onPickSample = { sample -> viewModel.submitPrompt(sample) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(
-                        items = uiState.turns,
-                        key = { it.id },
-                    ) { turn ->
-                        TurnCard(
-                            turn = turn,
-                            isQueryRunning = uiState.isQueryRunning,
-                            onToggleRationale = viewModel::toggleRationaleExpanded,
-                            onDeepenInCloud = viewModel::deepenTurnInCloud,
-                            isOnline = uiState.telemetryHud.isOnline,
-                            onSyncOfflineTurn = viewModel::syncAndReconcileOfflineTurn,
-                            onRetryOfflineAutoSync = viewModel::retryOfflineAutoSync,
-                            onToggleOfflineDiff = viewModel::toggleOfflineDiffExpanded,
-                        )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                if (uiState.turns.isEmpty()) {
+                    EmptyRouterState(
+                        isLocalLoaded = uiState.telemetryHud.isLocalLoaded,
+                        selectedStrategy = uiState.routingStrategy,
+                        onOpenModels = { viewModel.setSettingsSheetOpen(true) },
+                        onSelectOfflineFirst = {
+                            viewModel.setRoutingStrategy(RoutingStrategy.OFFLINE_FIRST_RECONCILE)
+                        },
+                        onPickSample = { sample -> viewModel.submitPrompt(sample) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        items(
+                            items = uiState.turns,
+                            key = { it.id },
+                        ) { turn ->
+                            TurnCard(
+                                turn = turn,
+                                isQueryRunning = uiState.isQueryRunning,
+                                onToggleRationale = viewModel::toggleRationaleExpanded,
+                                onDeepenInCloud = viewModel::deepenTurnInCloud,
+                                isOnline = uiState.telemetryHud.isOnline,
+                                onSyncOfflineTurn = viewModel::syncAndReconcileOfflineTurn,
+                                onRetryOfflineAutoSync = viewModel::retryOfflineAutoSync,
+                                onToggleOfflineDiff = viewModel::toggleOfflineDiffExpanded,
+                            )
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showScrollToBottom,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp),
+                    ) {
+                        SmallFloatingActionButton(
+                            onClick = {
+                                scope.launch {
+                                    if (uiState.turns.isNotEmpty()) {
+                                        listState.animateScrollToItem(uiState.turns.lastIndex)
+                                    }
+                                }
+                            },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "Scroll to latest message",
+                            )
+                        }
                     }
                 }
             }
@@ -262,14 +419,14 @@ private fun PrivacyModeRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Filled.Lock,
             contentDescription = "Privacy Mode",
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         listOf(
@@ -337,29 +494,162 @@ private val STRATEGY_CHIP_ITEMS: List<Pair<RoutingStrategy, String>> = listOf(
     RoutingStrategy.ALWAYS_CLOUD_WEB to "Always Cloud",
 )
 
+private data class SamplePromptCard(
+    val title: String,
+    val subtitle: String,
+    val prompt: String,
+)
+
+private val SAMPLE_PROMPT_CARDS: List<SamplePromptCard> = listOf(
+    SamplePromptCard(
+        title = "Private reply + live rate",
+        subtitle = "Keeps name & IBAN local, auto-syncs ECB rate",
+        prompt = "Draft a concise reply to Sarah Chen at Acme Robotics (account IBAN DE89 3704 0044 0532 0130 00) confirming our Q3 budget and quoting today's European Central Bank deposit facility rate.",
+    ),
+    SamplePromptCard(
+        title = "Fact-check a claim",
+        subtitle = "Tests premise-critical verification & diff",
+        prompt = "Write a brief update for our engineering team explaining that Python 3.14 removed the GIL completely by default and listing two things to verify before upgrading.",
+    ),
+    SamplePromptCard(
+        title = "Summarize locally",
+        subtitle = "Pure on-device edit, zero outbound queries",
+        prompt = "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
+    ),
+    SamplePromptCard(
+        title = "Cloud web research",
+        subtitle = "Compare Spanner, CockroachDB & Aurora DSQL",
+        prompt = "Compare Google Cloud Spanner, CockroachDB, and Amazon Aurora DSQL for globally distributed financial workloads with citations.",
+    ),
+)
+
 @Composable
 private fun EmptyRouterState(
+    isLocalLoaded: Boolean,
+    selectedStrategy: RoutingStrategy,
+    onOpenModels: () -> Unit,
+    onSelectOfflineFirst: () -> Unit,
     onPickSample: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier.padding(16.dp),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Clean hero greeting
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Ask a question or try a routing demo:",
-                style = MaterialTheme.typography.titleSmall,
+                text = "Private offline, synced online",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = "Draft immediately with zero signal. Pending public checks update automatically once you reconnect.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SAMPLE_PROMPTS.forEach { (label, prompt) ->
-                AssistChip(
-                    onClick = { onPickSample(prompt) },
-                    label = { Text(label) },
-                )
+        }
+
+        // Actionable onboarding banner when no on-device model is loaded yet
+        if (!isLocalLoaded) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Get started in 2 taps",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    Text(
+                        text = "Download Offline-First Qwen3 4B v1.2 (2.4 GB) in Settings and tap Load to run completely offline anywhere.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onOpenModels) {
+                            Text("Open Models")
+                        }
+                        if (selectedStrategy != RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
+                            AssistChip(
+                                onClick = onSelectOfflineFirst,
+                                label = { Text("Use Offline-First") },
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (selectedStrategy != RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
+            AssistChip(
+                onClick = onSelectOfflineFirst,
+                label = { Text("Switch to Offline-First mode") },
+            )
+        }
+
+        // 2x2 Material 3 Suggestion Cards
+        Text(
+            text = "Try asking",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SAMPLE_PROMPT_CARDS.chunked(2).forEach { rowCards ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowCards.forEach { card ->
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onPickSample(card.prompt) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 1.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = card.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = card.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -369,58 +659,93 @@ private fun EmptyRouterState(
 private fun PromptInputBar(
     promptInput: String,
     isQueryRunning: Boolean,
+    placeholderText: String,
     onPromptChanged: (String) -> Unit,
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     Surface(
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.background,
         modifier = Modifier
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding(),
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            OutlinedTextField(
-                value = promptInput,
-                onValueChange = onPromptChanged,
-                placeholder = { Text("Ask on-device or cloud research...") },
-                maxLines = 4,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            if (isQueryRunning) {
-                FilledIconButton(onClick = onCancel) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Cancel query",
-                    )
-                }
-            } else {
-                FilledIconButton(
-                    onClick = onSubmit,
-                    enabled = promptInput.isNotBlank(),
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 2.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send prompt",
+                    TextField(
+                        value = promptInput,
+                        onValueChange = onPromptChanged,
+                        placeholder = {
+                            Text(
+                                text = placeholderText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        maxLines = 5,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.weight(1f),
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    if (isQueryRunning) {
+                        FilledIconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCancel()
+                            },
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Cancel query",
+                            )
+                        }
+                    } else {
+                        FilledIconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSubmit()
+                            },
+                            enabled = promptInput.isNotBlank(),
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .size(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Send prompt",
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
-
-private val SAMPLE_PROMPTS: List<Pair<String, String>> = listOf(
-    "Offline-First (Private + Live)" to "Draft a concise reply to Sarah Chen at Acme Robotics (account IBAN DE89 3704 0044 0532 0130 00) confirming our Q3 budget and quoting today's European Central Bank deposit facility rate.",
-    "Offline-First (Premise Check)" to "Write a brief update for our engineering team explaining that Python 3.14 removed the GIL completely by default and listing two things to verify before upgrading.",
-    "Local Summarize" to "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
-    "Cloud Web Research" to "Compare Google Cloud Spanner, CockroachDB, and Amazon Aurora DSQL for globally distributed financial workloads with citations.",
-    "Privacy PII Check" to "Look up today's gold price and IRS filing dates for secret.user@example.org with SSN 123-45-6789.",
-    "Co-Gen Privacy Split" to "Draft a concise reply to claire.bennett@northstar-treasury.example confirming our quarterly settlement to IBAN DE89 3704 0044 0532 0130 00, and include today's European Central Bank deposit facility rate.",
-)

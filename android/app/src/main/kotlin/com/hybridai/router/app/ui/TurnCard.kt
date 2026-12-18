@@ -1,8 +1,14 @@
 package com.hybridai.router.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,19 +16,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,26 +40,38 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.hybridai.router.app.ui.theme.badgeColorsFor
 import com.hybridai.router.core.CloudExecutionMode
 import com.hybridai.router.core.RoutingTarget
+import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 
+private val INLINE_CHECK_RE = Regex("""\{\{check:([A-Za-z0-9_-]+)\}\}""")
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TurnCard(
     turn: ChatTurnUi,
@@ -63,7 +85,19 @@ fun TurnCard(
     onToggleOfflineDiff: (String) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     val badgeColors = badgeColorsFor(turn.badge)
+    val dark = isSystemInDarkTheme()
+    var copiedFeedback by remember(turn.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copiedFeedback) {
+        if (copiedFeedback) {
+            delay(1_800L)
+            copiedFeedback = false
+        }
+    }
+
     val showDeepenButton = turn.canDeepenInCloud &&
         !turn.isStreaming &&
         !isQueryRunning &&
@@ -75,49 +109,61 @@ fun TurnCard(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // User prompt bubble
-        Surface(
+        // Right-aligned M3 user prompt bubble
+        Box(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            Text(
-                text = turn.prompt,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            Surface(
+                modifier = Modifier.widthIn(max = 320.dp),
+                shape = RoundedCornerShape(
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = 20.dp,
+                    bottomEnd = 6.dp,
+                ),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    text = turn.prompt,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
         }
 
-        // Assistant response + routing badge + expandable rationale card
-        ElevatedCard(
+        // Clean tonal assistant response card
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 1.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // Header: semantic routing badge + compact latency/cost metrics
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(999.dp),
                         color = badgeColors.container,
                     ) {
                         Text(
                             text = turn.badge.label,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = badgeColors.content,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
 
@@ -132,33 +178,35 @@ fun TurnCard(
                     }
                 }
 
-                if (turn.isStreaming && !turn.streamingStage.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
+                // Expressive linear progress bar while drafting or streaming
+                if (turn.isStreaming) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp)),
                         )
-                        Text(
-                            text = turn.streamingStage,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        if (!turn.streamingStage.isNullOrBlank()) {
+                            Text(
+                                text = turn.streamingStage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
 
                 if (turn.coGenPublicSubQueries.isNotEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             val pctText = turn.coGenTokenReductionPct?.let { pct ->
@@ -169,12 +217,23 @@ fun TurnCard(
                             } else {
                                 ""
                             }
-                            Text(
-                                text = "\uD83D\uDD12 Private context kept on-device · \uD83C\uDF10 Sent to cloud$pctText$verifiedSuffix",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Privacy split",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "Private context local · Public lookup$pctText$verifiedSuffix",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
                             turn.coGenPublicSubQueries.forEach { sq ->
                                 Text(
                                     text = "• \"$sq\"",
@@ -206,16 +265,23 @@ fun TurnCard(
                     }
                 }
 
+                // Assistant answer text with styled inline {{check:c1}} pills
                 if (turn.answer.isNotBlank()) {
+                    val pillBg = if (dark) Color(0xFF533900) else Color(0xFFFFF0C2)
+                    val pillFg = if (dark) Color(0xFFFFDFA0) else Color(0xFF6B4700)
+                    val formattedAnswer = remember(turn.answer, dark) {
+                        formatDraftWithStyledChecks(turn.answer, pillBg, pillFg)
+                    }
                     SelectionContainer {
                         Text(
-                            text = turn.answer,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = formattedAnswer,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
 
+                // Progressive-disclosure Offline-First status, Privacy Firewall & Diff card
                 turn.offlineFirst?.let { offline ->
                     OfflineFirstPanel(
                         turnId = turn.id,
@@ -233,13 +299,13 @@ fun TurnCard(
                 if (!turn.errorMessage.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
                     ) {
                         Row(
-                            modifier = Modifier.padding(8.dp),
+                            modifier = Modifier.padding(10.dp),
                             verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Warning,
@@ -260,49 +326,47 @@ fun TurnCard(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         turn.warnings.forEach { warning ->
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
                             ) {
                                 Text(
-                                    text = "Note: $warning",
+                                    text = warning,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
                             }
                         }
                     }
                 }
 
+                // Compact source citation pills
                 if (turn.citations.isNotEmpty()) {
-                    HorizontalDivider()
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Sources (${turn.citations.size})",
+                            text = "Sources",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        turn.citations.forEach { citation ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { openSafeCitationUrl(uriHandler, citation.url) }
-                                    .padding(vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = "[${citation.index}] ${citation.title}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textDecoration = TextDecoration.Underline,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (citation.domain.isNotBlank()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            turn.citations.forEach { citation ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.clickable {
+                                        openSafeCitationUrl(uriHandler, citation.url)
+                                    },
+                                ) {
                                     Text(
-                                        text = citation.domain,
+                                        text = "[${citation.index}] ${citation.domain.ifBlank { citation.title }}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     )
                                 }
                             }
@@ -310,35 +374,59 @@ fun TurnCard(
                     }
                 }
 
+                // Subtle action footer: Copy, Why?, Deepen in Cloud
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (turn.rationale != null) {
-                        TextButton(onClick = { onToggleRationale(turn.id) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = "Why routed here",
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Why?",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Icon(
-                                imageVector = if (turn.isRationaleExpanded) {
-                                    Icons.Filled.KeyboardArrowUp
-                                } else {
-                                    Icons.Filled.KeyboardArrowDown
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (turn.answer.isNotBlank() && !turn.isStreaming) {
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(turn.answer))
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    copiedFeedback = true
                                 },
-                                contentDescription = if (turn.isRationaleExpanded) "Collapse" else "Expand",
-                                modifier = Modifier.size(16.dp),
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedFeedback) Icons.Filled.Check else Icons.Filled.Share,
+                                    contentDescription = "Copy answer",
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (copiedFeedback) "Copied" else "Copy",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(1.dp))
+                        if (turn.rationale != null) {
+                            TextButton(onClick = { onToggleRationale(turn.id) }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = "Why routed here",
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Why?",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Icon(
+                                    imageVector = if (turn.isRationaleExpanded) {
+                                        Icons.Filled.KeyboardArrowUp
+                                    } else {
+                                        Icons.Filled.KeyboardArrowDown
+                                    },
+                                    contentDescription = if (turn.isRationaleExpanded) "Collapse" else "Expand",
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                     }
 
                     if (showDeepenButton) {
@@ -351,12 +439,44 @@ fun TurnCard(
                     }
                 }
 
-                if (turn.isRationaleExpanded && turn.rationale != null) {
-                    HorizontalDivider()
-                    RationaleBreakdownPanel(rationale = turn.rationale)
+                AnimatedVisibility(visible = turn.isRationaleExpanded && turn.rationale != null) {
+                    turn.rationale?.let { rat ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            RationaleBreakdownPanel(rationale = rat)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+private fun formatDraftWithStyledChecks(
+    text: String,
+    pillBg: Color,
+    pillFg: Color,
+): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    for (match in INLINE_CHECK_RE.findAll(text)) {
+        if (match.range.first > cursor) {
+            append(text.substring(cursor, match.range.first))
+        }
+        val checkId = match.groupValues[1]
+        withStyle(
+            SpanStyle(
+                background = pillBg,
+                color = pillFg,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+            ),
+        ) {
+            append(" [pending: $checkId] ")
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
     }
 }
 
@@ -372,159 +492,130 @@ private fun OfflineFirstPanel(
     onSyncWithOverride: (Map<String, String>) -> Unit,
     onToggleDiff: () -> Unit,
 ) {
+    val dark = isSystemInDarkTheme()
     var showOverrideDialog by remember(turnId) { mutableStateOf(false) }
+    var showFirewallDetails by remember(turnId, offline.isReconciled) {
+        mutableStateOf(!offline.isReconciled && offline.checks.isNotEmpty())
+    }
     val firstCheck = offline.checks.firstOrNull()
-    var overrideText by remember(turnId, firstCheck?.id) {
-        mutableStateOf("")
+    var overrideText by remember(turnId, firstCheck?.id) { mutableStateOf("") }
+
+    val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
+    val statusDotColor = when {
+        offline.isSyncing -> MaterialTheme.colorScheme.primary
+        offline.premiseInvalidated -> MaterialTheme.colorScheme.error
+        offline.isReconciled -> if (dark) Color(0xFF5CE0CE) else Color(0xFF0D7668)
+        !hasAllowed && offline.checks.isNotEmpty() -> MaterialTheme.colorScheme.error
+        !isOnline -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val statusSummary = when {
+        offline.checks.isEmpty() -> "Answered locally – zero web lookups needed"
+        offline.isSyncing -> syncStage ?: "Updating from live web facts..."
+        offline.premiseInvalidated -> "Rewritten – retrieved fact changed the premise"
+        offline.isReconciled -> "Updated automatically with live facts"
+        !hasAllowed -> "Held locally – Privacy Firewall blocked private queries"
+        !isOnline -> "Queued offline – auto-updates when back online"
+        hasSyncError -> "Auto-sync paused – tap Retry to try again"
+        else -> "Queued – auto-updating in background..."
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = String.format(
-                    Locale.ROOT,
-                    "Offline-First v1.2 · %s · p_needs_check=%.2f (%s, %.2fms)",
-                    offline.answerGrounding,
-                    offline.calibratedProbability,
-                    offline.calibratorAction,
-                    offline.calibratorLatencyMs,
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            if (offline.checks.isNotEmpty()) {
-                Text(
-                    text = "Privacy Firewall (${offline.checks.size} check${if (offline.checks.size == 1) "" else "s"}):",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // Single-line human-readable status bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor),
                 )
-                offline.checks.forEach { check ->
-                    val statusTag = if (check.allowedByPrivacyGate) "ALLOWED" else "BLOCKED (PII)"
-                    val chipBg = if (check.allowedByPrivacyGate) {
-                        Color(0xFF144D36).copy(alpha = 0.16f)
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
-                    }
-                    val chipFg = if (check.allowedByPrivacyGate) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = chipBg,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "[$statusTag] ${check.id} (${check.invalidationScope}): \"${check.query}\"",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Medium,
-                                color = chipFg,
-                            )
-                            if (check.blockReasons.isNotEmpty()) {
-                                Text(
-                                    text = "Blocked before network: ${check.blockReasons.joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-                            check.evidenceSummary?.takeIf { it.isNotBlank() }?.let { snippet ->
-                                Text(
-                                    text = "Retrieved: $snippet",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                Text(
+                    text = statusSummary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hasSyncError && isOnline && hasAllowed && !offline.isSyncing) {
+                    TextButton(onClick = onRetryAutoSync, enabled = !isBusy) {
+                        Text("Retry", style = MaterialTheme.typography.labelSmall)
                     }
                 }
+            }
 
-                val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
+            if (offline.isSyncing) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                )
+            }
+
+            offline.changeSummary?.takeIf { offline.isReconciled && it.isNotBlank() }?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Compact progressive-disclosure toggles (Privacy Firewall, Diff, Premise Flip)
+            if (offline.checks.isNotEmpty() || offline.diffLines.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        when {
-                            offline.isSyncing -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Text(
-                                    text = syncStage ?: "Auto-syncing blinded checks...",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-
-                            offline.isReconciled -> {
-                                Text(
-                                    text = "Auto-reconciled asynchronously",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                            }
-
-                            !hasAllowed -> {
-                                Text(
-                                    text = "Held locally – all checks blocked by Privacy Firewall",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-
-                            !isOnline -> {
-                                Text(
-                                    text = "Queued offline – will auto-reconcile when back online",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            hasSyncError -> {
-                                TextButton(onClick = onRetryAutoSync, enabled = !isBusy) {
-                                    Text(
-                                        text = "Retry Auto-Sync",
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                Text(
-                                    text = "Queued – auto-reconciling in background...",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                    if (offline.checks.isNotEmpty()) {
+                        TextButton(onClick = { showFirewallDetails = !showFirewallDetails }) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Privacy Firewall",
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Privacy (${offline.checks.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Icon(
+                                imageVector = if (showFirewallDetails) {
+                                    Icons.Filled.KeyboardArrowUp
+                                } else {
+                                    Icons.Filled.KeyboardArrowDown
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
                         }
                     }
+
+                    if (offline.diffLines.isNotEmpty()) {
+                        TextButton(onClick = onToggleDiff) {
+                            Text(
+                                text = if (offline.isDiffExpanded) "Hide Diff" else "View Diff",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
 
                     if (firstCheck != null && !offline.isSyncing) {
                         TextButton(
@@ -532,84 +623,111 @@ private fun OfflineFirstPanel(
                             enabled = !isBusy,
                         ) {
                             Text(
-                                text = "Test Premise Flip",
+                                text = "Test Flip",
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
                     }
                 }
-            } else {
-                Text(
-                    text = "Local complete – zero live checks needed (0 outbound queries).",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
             }
 
-            if (offline.isReconciled) {
-                HorizontalDivider()
-                val modeHeadline = if (offline.premiseInvalidated) {
-                    "Premise Invalidated – ${offline.reconciliationMode}"
-                } else {
-                    "Reconciled – ${offline.reconciliationMode ?: "updated_slots"}"
-                }
-                Text(
-                    text = modeHeadline,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (offline.premiseInvalidated) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    },
-                )
-                offline.changeSummary?.takeIf { it.isNotBlank() }?.let { summary ->
+            // Collapsible Privacy Firewall details
+            AnimatedVisibility(visible = showFirewallDetails && offline.checks.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = String.format(
+                            Locale.ROOT,
+                            "Calibrated uncertainty %.0f%% (%s · %.2fms)",
+                            offline.calibratedProbability * 100.0,
+                            offline.calibratorAction,
+                            offline.calibratorLatencyMs,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                if (offline.diffLines.isNotEmpty()) {
-                    TextButton(onClick = onToggleDiff) {
-                        Text(
-                            text = if (offline.isDiffExpanded) "Hide Before / After Diff" else "Show Before / After Diff",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    if (offline.isDiffExpanded) {
+                    offline.checks.forEach { check ->
+                        val statusTag = if (check.allowedByPrivacyGate) "ALLOWED" else "BLOCKED"
+                        val chipBg = if (check.allowedByPrivacyGate) {
+                            if (dark) Color(0xFF0E4A39).copy(alpha = 0.55f) else Color(0xFFD5F7E8)
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        }
+                        val chipFg = if (check.allowedByPrivacyGate) {
+                            if (dark) Color(0xFFA7F3D0) else Color(0xFF065F46)
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            color = chipBg,
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                offline.diffLines.forEach { line ->
-                                    val (bg, fg) = when (line.prefix) {
-                                        "-" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f) to
-                                            MaterialTheme.colorScheme.onErrorContainer
-                                        "+" -> Color(0xFF144D36).copy(alpha = 0.18f) to
-                                            MaterialTheme.colorScheme.secondary
-                                        else -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = bg,
-                                    ) {
-                                        Text(
-                                            text = "${line.prefix} ${line.text}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = fg,
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                        )
-                                    }
+                                Text(
+                                    text = "[$statusTag] ${check.id} · \"${check.query}\"",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium,
+                                    color = chipFg,
+                                )
+                                if (check.blockReasons.isNotEmpty()) {
+                                    Text(
+                                        text = "Blocked before network: ${check.blockReasons.joinToString(", ")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
                                 }
+                                check.evidenceSummary?.takeIf { it.isNotBlank() }?.let { snippet ->
+                                    Text(
+                                        text = snippet,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Collapsible Before / After Diff card
+            AnimatedVisibility(visible = offline.isDiffExpanded && offline.diffLines.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        offline.diffLines.forEach { line ->
+                            val (bg, fg) = when (line.prefix) {
+                                "-" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f) to
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                "+" -> (if (dark) Color(0xFF0E4A39).copy(alpha = 0.55f) else Color(0xFFD5F7E8)) to
+                                    (if (dark) Color(0xFFA7F3D0) else Color(0xFF065F46))
+                                else -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(4.dp),
+                                color = bg,
+                            ) {
+                                Text(
+                                    text = "${line.prefix} ${line.text}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = fg,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
                             }
                         }
                     }
@@ -625,7 +743,7 @@ private fun OfflineFirstPanel(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter a contradicting or custom retrieved fact for \"${firstCheck.query}\" to test local reconciliation and premise rewrites on-device:",
+                        text = "Enter a contradicting fact for \"${firstCheck.query}\" to test local premise-flip rewriting on-device:",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(

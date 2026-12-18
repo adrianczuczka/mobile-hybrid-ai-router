@@ -1,5 +1,6 @@
 package com.hybridai.router.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,14 +43,17 @@ fun TelemetryHudBar(
     var showSimulator by rememberSaveable { mutableStateOf(false) }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -66,10 +70,10 @@ fun TelemetryHudBar(
                     if (hud.isSimulatedOverride) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(999.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
@@ -89,7 +93,7 @@ fun TelemetryHudBar(
                         }
                     }
 
-                    HudPill(text = formatNetworkLabel(hud))
+                    HudPill(text = formatNetworkLabel(hud), highlighted = hud.isOnline)
                     HudPill(text = formatBatteryLabel(hud))
                     HudPill(text = "Therm ${hud.thermalStatus.wireValue}")
                     HudPill(text = "RAM ${hud.availMemMb}MB")
@@ -103,7 +107,7 @@ fun TelemetryHudBar(
                     onClick = { showSimulator = !showSimulator },
                 ) {
                     Text(
-                        text = "Sim",
+                        text = "Simulate",
                         style = MaterialTheme.typography.labelSmall,
                     )
                     Icon(
@@ -118,7 +122,7 @@ fun TelemetryHudBar(
                 }
             }
 
-            if (showSimulator || hud.isSimulatedOverride) {
+            AnimatedVisibility(visible = showSimulator || hud.isSimulatedOverride) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -150,7 +154,7 @@ private fun HudPill(
     highlighted: Boolean = false,
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(999.dp),
         color = if (highlighted) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
@@ -165,7 +169,7 @@ private fun HudPill(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }

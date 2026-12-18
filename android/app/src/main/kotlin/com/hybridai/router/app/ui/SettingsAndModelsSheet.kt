@@ -1,5 +1,7 @@
 package com.hybridai.router.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -39,14 +43,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hybridai.router.ondevice.LlmBackend
 import com.hybridai.router.ondevice.LocalEngineRuntimeKind
+import com.hybridai.router.ondevice.ModelCatalog
 import com.hybridai.router.ondevice.ModelSpec
 import java.util.Locale
 
@@ -75,6 +85,12 @@ fun SettingsAndModelsSheet(
     onGgufDownloadUrlChanged: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showRuntimeSection by rememberSaveable {
+        mutableStateOf(settings.localEngineRuntime == LocalEngineRuntimeKind.LLAMA_SERVER_HTTP)
+    }
+    var showAdvancedModels by rememberSaveable { mutableStateOf(false) }
+    var showCloudBackend by rememberSaveable { mutableStateOf(false) }
+    var showTelemetry by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -88,199 +104,67 @@ fun SettingsAndModelsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Settings, On-Device Models & Telemetry",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                text = "Models & Settings",
+                style = MaterialTheme.typography.headlineSmall,
             )
 
-            // Section 1: Cloud Backend
-            Text(
-                text = "Cloud Research Backend",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            OutlinedTextField(
-                value = settings.backendBaseUrl,
-                onValueChange = onBackendUrlChanged,
-                label = { Text("Backend Base URL") },
-                singleLine = true,
-                isError = settings.backendUrlError != null,
-                supportingText = settings.backendUrlError?.let { err -> { Text(err) } },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = settings.authToken,
-                onValueChange = onAuthTokenChanged,
-                label = { Text("API Bearer Token (optional)") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // Section 1 (Primary): On-Device Models right at the top
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Button(
-                    onClick = onCheckHealth,
-                    enabled = settings.healthStatus !is HealthCheckUi.Checking,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Check /v1/health")
-                }
-
-                when (val status = settings.healthStatus) {
-                    HealthCheckUi.Idle -> Unit
-                    HealthCheckUi.Checking -> CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                    )
-
-                    is HealthCheckUi.Ok -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Healthy",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "${status.status.uppercase(Locale.ROOT)} · ${status.llmProvider} " +
-                                "(${status.llmModel ?: "unconfigured"})",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-
-                    is HealthCheckUi.Error -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Warning,
-                            contentDescription = "Unhealthy",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = status.message,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // Section 2: On-Device Model Manager & Local Runtime
-            Text(
-                text = "Local Model Runtime & Models",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                LocalEngineRuntimeKind.entries.forEach { runtime ->
-                    FilterChip(
-                        selected = settings.localEngineRuntime == runtime,
-                        onClick = { onSelectLocalRuntime(runtime) },
-                        label = { Text(runtime.displayLabel, style = MaterialTheme.typography.labelSmall) },
-                    )
-                }
-            }
-            if (settings.localEngineRuntime == LocalEngineRuntimeKind.LLAMA_SERVER_HTTP) {
-                OutlinedTextField(
-                    value = settings.llamaServerBaseUrl,
-                    onValueChange = onLlamaServerUrlChanged,
-                    label = { Text("llama-server URL (ADB reverse or LAN)") },
-                    supportingText = {
-                        Text("Tip: run `adb reverse tcp:8080 tcp:8080` and connect to http://127.0.0.1:8080/v1")
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    text = "On-Device Models",
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Button(onClick = onConnectLlamaServer) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                    listOf(LlmBackend.GPU, LlmBackend.CPU).forEach { backend ->
+                        FilterChip(
+                            selected = settings.selectedBackend == backend,
+                            onClick = { onSelectBackend(backend) },
+                            label = { Text(backend.name, style = MaterialTheme.typography.labelSmall) },
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Connect llama-server")
-                    }
-                    OutlinedButton(onClick = onUnloadModel) {
-                        Text("Disconnect")
                     }
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Backend:",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                listOf(LlmBackend.GPU, LlmBackend.CPU).forEach { backend ->
-                    FilterChip(
-                        selected = settings.selectedBackend == backend,
-                        onClick = { onSelectBackend(backend) },
-                        label = { Text(backend.name) },
+
+            settings.modelActionError?.let { err ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp),
                     )
                 }
             }
-
-            OutlinedTextField(
-                value = settings.hfToken,
-                onValueChange = onHfTokenChanged,
-                label = { Text("HuggingFace Token (optional, for private/gated models)") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = settings.ggufDownloadUrl,
-                onValueChange = onGgufDownloadUrlChanged,
-                label = { Text("Custom GGUF URL override (optional)") },
-                placeholder = { Text("Defaults to adriczuczka/offline-first-qwen3-4b-v1.2-gguf") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            settings.modelActionError?.let { err ->
-                Text(
-                    text = err,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
             settings.modelActionNotice?.let { note ->
-                Text(
-                    text = note,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                ) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
             }
 
             settings.catalogModels.forEach { item ->
                 ModelCatalogCard(
                     item = item,
+                    recommended = item.spec.id == ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id,
                     onDownload = { onDownloadModel(item.spec) },
                     onCancelDownload = { onCancelDownload(item.spec.id) },
                     onLoad = { onLoadModel(item.spec.id) },
@@ -289,117 +173,358 @@ fun SettingsAndModelsSheet(
                 )
             }
 
-            // Sideload registration
-            Text(
-                text = "Sideload Local .litertlm or .gguf File",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Collapsible Section 2: Local Runtime & llama-server
+            CollapsibleSectionHeader(
+                title = "Runtime & llama-server",
+                subtitle = settings.localEngineRuntime.displayLabel,
+                expanded = showRuntimeSection,
+                onToggle = { showRuntimeSection = !showRuntimeSection },
             )
-            OutlinedTextField(
-                value = settings.sideloadModelIdInput,
-                onValueChange = onSideloadModelIdChanged,
-                label = { Text("Model ID") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = settings.sideloadPathInput,
-                onValueChange = onSideloadPathChanged,
-                label = { Text("Absolute .litertlm or .gguf File Path") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(onClick = onRegisterSideload) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Register Sideloaded Model")
+            AnimatedVisibility(visible = showRuntimeSection) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LocalEngineRuntimeKind.entries.forEach { runtime ->
+                            FilterChip(
+                                selected = settings.localEngineRuntime == runtime,
+                                onClick = { onSelectLocalRuntime(runtime) },
+                                label = { Text(runtime.displayLabel, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    if (settings.localEngineRuntime == LocalEngineRuntimeKind.LLAMA_SERVER_HTTP) {
+                        OutlinedTextField(
+                            value = settings.llamaServerBaseUrl,
+                            onValueChange = onLlamaServerUrlChanged,
+                            label = { Text("llama-server URL (ADB reverse or LAN)") },
+                            supportingText = {
+                                Text("Run `adb reverse tcp:8080 tcp:8080` and connect to http://127.0.0.1:8080/v1")
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Button(onClick = onConnectLlamaServer) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Connect llama-server")
+                            }
+                            OutlinedButton(onClick = onUnloadModel) {
+                                Text("Disconnect")
+                            }
+                        }
+                    }
+                }
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-            // Section 3: Zero-PII Telemetry Export
+            // Collapsible Section 3: Advanced Model Options (HF Token, Custom GGUF URL, Sideload)
+            CollapsibleSectionHeader(
+                title = "Tokens, Custom URL & Sideload",
+                subtitle = "Optional Hugging Face token or local .gguf / .litertlm file",
+                expanded = showAdvancedModels,
+                onToggle = { showAdvancedModels = !showAdvancedModels },
+            )
+            AnimatedVisibility(visible = showAdvancedModels) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = settings.hfToken,
+                        onValueChange = onHfTokenChanged,
+                        label = { Text("HuggingFace Token (optional, for private/gated models)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = settings.ggufDownloadUrl,
+                        onValueChange = onGgufDownloadUrlChanged,
+                        label = { Text("Custom GGUF URL override (optional)") },
+                        placeholder = { Text("Defaults to adriczuczka/offline-first-qwen3-4b-v1.2-gguf") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Sideload Local .litertlm or .gguf File",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    OutlinedTextField(
+                        value = settings.sideloadModelIdInput,
+                        onValueChange = onSideloadModelIdChanged,
+                        label = { Text("Model ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = settings.sideloadPathInput,
+                        onValueChange = onSideloadPathChanged,
+                        label = { Text("Absolute .litertlm or .gguf File Path") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = onRegisterSideload) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Register Sideloaded Model")
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Collapsible Section 4: Cloud Research Backend (optional, for v1-v3 hybrid cloud modes)
+            CollapsibleSectionHeader(
+                title = "Cloud Research Backend",
+                subtitle = settings.backendBaseUrl,
+                expanded = showCloudBackend,
+                onToggle = { showCloudBackend = !showCloudBackend },
+            )
+            AnimatedVisibility(visible = showCloudBackend) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = settings.backendBaseUrl,
+                        onValueChange = onBackendUrlChanged,
+                        label = { Text("Backend Base URL") },
+                        singleLine = true,
+                        isError = settings.backendUrlError != null,
+                        supportingText = settings.backendUrlError?.let { err -> { Text(err) } },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = settings.authToken,
+                        onValueChange = onAuthTokenChanged,
+                        label = { Text("API Bearer Token (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = onCheckHealth,
+                            enabled = settings.healthStatus !is HealthCheckUi.Checking,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Check /v1/health")
+                        }
+
+                        when (val status = settings.healthStatus) {
+                            HealthCheckUi.Idle -> Unit
+                            HealthCheckUi.Checking -> CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                            )
+
+                            is HealthCheckUi.Ok -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "Healthy",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "${status.status.uppercase(Locale.ROOT)} · ${status.llmProvider} " +
+                                        "(${status.llmModel ?: "unconfigured"})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+
+                            is HealthCheckUi.Error -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Warning,
+                                    contentDescription = "Unhealthy",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = status.message,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Collapsible Section 5: Zero-PII Telemetry Export
+            CollapsibleSectionHeader(
+                title = "Session Telemetry Export",
+                subtitle = "Zero-PII JSONL routing & latency log",
+                expanded = showTelemetry,
+                onToggle = { showTelemetry = !showTelemetry },
+            )
+            AnimatedVisibility(visible = showTelemetry) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Exports SHA-256 prompt hashes, routing decisions, latencies, costs, and device telemetry without raw prompt or PII text.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onExportTelemetry,
+                        enabled = settings.telemetryExportStatus !is TelemetryExportUi.Exporting,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Export Telemetry JSONL")
+                    }
+
+                    when (val export = settings.telemetryExportStatus) {
+                        TelemetryExportUi.Idle -> Unit
+                        TelemetryExportUi.Exporting -> CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+
+                        is TelemetryExportUi.Success -> Text(
+                            text = "Exported ${export.recordCount} turn(s) to:\n${export.filePath}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+
+                        is TelemetryExportUi.Error -> Text(
+                            text = export.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSectionHeader(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Session Telemetry Export (Zero-PII JSONL)",
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = "Exports SHA-256 prompt hashes, routing decisions, latencies, costs, and device telemetry without raw prompt or PII text.",
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
-            Button(
-                onClick = onExportTelemetry,
-                enabled = settings.telemetryExportStatus !is TelemetryExportUi.Exporting,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Share,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Export Telemetry JSONL")
-            }
-
-            when (val export = settings.telemetryExportStatus) {
-                TelemetryExportUi.Idle -> Unit
-                TelemetryExportUi.Exporting -> CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                )
-
-                is TelemetryExportUi.Success -> Text(
-                    text = "Exported ${export.recordCount} turn(s) to:\n${export.filePath}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-
-                is TelemetryExportUi.Error -> Text(
-                    text = export.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
+        Icon(
+            imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
 private fun ModelCatalogCard(
     item: CatalogModelItemUi,
+    recommended: Boolean,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onLoad: () -> Unit,
     onUnload: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val containerColor = if (recommended) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        tonalElevation = if (recommended) 2.dp else 0.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    if (recommended) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Text(
+                                text = "Recommended · Offline-First",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     Text(
                         text = item.spec.displayName,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     val sizeMb = item.spec.expectedSizeBytes.toDouble() / (1024.0 * 1024.0)
@@ -418,11 +543,28 @@ private fun ModelCatalogCard(
                     )
                 }
                 if (item.isLoaded) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = "Loaded",
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Loaded",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -449,11 +591,32 @@ private fun ModelCatalogCard(
             }
 
             if (item.isDownloading) {
-                val fraction = item.downloadProgress?.progressFraction ?: 0f
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                val progress = item.downloadProgress
+                val fraction = progress?.progressFraction ?: 0f
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
+                    if (progress != null && progress.totalBytes > 0L) {
+                        val doneMb = progress.bytesDownloaded.toDouble() / (1024.0 * 1024.0)
+                        val totalMb = progress.totalBytes.toDouble() / (1024.0 * 1024.0)
+                        Text(
+                            text = String.format(
+                                Locale.ROOT,
+                                "%.0f%% · %.0f / %.0f MB",
+                                fraction * 100f,
+                                doneMb,
+                                totalMb,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             Row(
