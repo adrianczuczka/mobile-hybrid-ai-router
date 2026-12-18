@@ -71,13 +71,13 @@ object ModelCatalog {
         id = "offline-first-qwen3-4b-v12-q4km",
         displayName = "Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)",
         fileName = "qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
-        downloadUrl = "", // Paste a direct HTTPS/HuggingFace GGUF URL in Settings or sideload
+        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf/resolve/main/qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
         expectedSizeBytes = 2_497_288_224L,
         sha256 = "8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc",
         minFreeRamMb = 3584,
         recommendedMaxTokens = 4096,
         requiresAuth = false,
-        huggingFaceRepo = "local/offline-first-llm-v12",
+        huggingFaceRepo = "adriczuczka/offline-first-qwen3-4b-v1.2-gguf",
         quantization = "imatrix-Q4_K_M",
     )
 

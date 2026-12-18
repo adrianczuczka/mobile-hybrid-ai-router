@@ -257,8 +257,8 @@ fun SettingsAndModelsSheet(
             OutlinedTextField(
                 value = settings.ggufDownloadUrl,
                 onValueChange = onGgufDownloadUrlChanged,
-                label = { Text("Offline-First GGUF Download URL (HTTPS / Hugging Face)") },
-                placeholder = { Text("https://huggingface.co/.../qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf") },
+                label = { Text("Custom GGUF URL override (optional)") },
+                placeholder = { Text("Defaults to adriczuczka/offline-first-qwen3-4b-v1.2-gguf") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

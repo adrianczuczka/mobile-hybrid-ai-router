@@ -877,9 +877,10 @@ class RouterViewModel(
 
     fun downloadModel(spec: ModelSpec) {
         val hfToken = _uiState.value.settings.hfToken.trim().takeIf { it.isNotEmpty() }
-        val effectiveSpec = if (spec.fileName.endsWith(".gguf", ignoreCase = true) && spec.downloadUrl.isBlank()) {
+        val effectiveSpec = if (spec.fileName.endsWith(".gguf", ignoreCase = true)) {
             val customUrl = _uiState.value.settings.ggufDownloadUrl.trim()
-            if (customUrl.isBlank()) {
+            val resolvedUrl = customUrl.ifBlank { spec.downloadUrl.trim() }
+            if (resolvedUrl.isBlank()) {
                 _uiState.update { current ->
                     current.copy(
                         settings = current.settings.copy(
@@ -890,7 +891,7 @@ class RouterViewModel(
                 }
                 return
             }
-            spec.copy(downloadUrl = customUrl)
+            spec.copy(downloadUrl = resolvedUrl)
         } else {
             spec
         }

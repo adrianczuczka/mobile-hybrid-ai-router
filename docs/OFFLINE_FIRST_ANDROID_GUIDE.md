@@ -32,9 +32,9 @@ Gradle automatically syncs pinned `llama.cpp` `b13465` (`42d85ab`) into `android
 
 Because Android APKs cannot bundle `2.4 GB` model files inside the `.apk`, load the `v1.2` GGUF once on your phone:
 
-1. **In-app Download (recommended once hosted on Hugging Face or HTTPS):**
-   - Open **Settings** (gear icon) -> paste your direct HTTPS/Hugging Face `.gguf` URL into **Offline-First GGUF Download URL** (plus your HF token if private) -> tap **Download** on **Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)** -> tap **Load**.
-   - The downloader supports pause/resume and verifies the exact SHA-256 (`8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc`).
+1. **One-tap In-App Download (recommended – zero USB, zero tokens):**
+   - Open **Settings** (gear icon) -> tap **Download** on **Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)** -> tap **Load**.
+   - Downloads directly from `https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf` with pause/resume and verifies the exact SHA-256 (`8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc`).
    - Tapping **Load** automatically switches the engine to `llama.cpp JNI (.gguf)` for `.gguf` files (and back to `LiteRT-LM` if you load a `.litertlm` file).
 2. **Or local USB copy (no hosting required):**
    ```bash
