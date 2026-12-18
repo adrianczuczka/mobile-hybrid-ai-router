@@ -12,19 +12,29 @@ import com.hybridai.router.app.network.CloudResearchClient
 import com.hybridai.router.app.network.CloudResearchGateway
 import com.hybridai.router.app.network.CloudStreamEvent
 import com.hybridai.router.app.network.ResearchRequestDto
+import com.hybridai.router.app.offlinefirst.InMemoryOfflineDraftQueueStore
+import com.hybridai.router.app.offlinefirst.OfflineCheckSearchClient
+import com.hybridai.router.app.offlinefirst.OfflineFirstCoordinator
+import com.hybridai.router.app.offlinefirst.PublicSearchSnippet
 import com.hybridai.router.app.orchestrator.DemoTelemetryOverride
 import com.hybridai.router.app.orchestrator.DemoTelemetryPreset
 import com.hybridai.router.app.orchestrator.HybridQueryOrchestrator
+import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.app.testutil.FakeLocalLlmEngine
 import com.hybridai.router.app.testutil.FakeMonotonicClock
 import com.hybridai.router.app.testutil.InMemorySettingsRepository
 import com.hybridai.router.app.testutil.MainDispatcherRule
 import com.hybridai.router.app.testutil.TestRouterEngineLoader
 import com.hybridai.router.core.DeviceContext
+import com.hybridai.router.core.NetworkContext
+import com.hybridai.router.core.NetworkTransport
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.RoutingTarget
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalLlmEngine
+import com.hybridai.router.ondevice.LocalModelConfig
+import com.hybridai.router.ondevice.LocalStreamEvent
 import com.hybridai.router.ondevice.ModelCatalog
 import com.hybridai.router.ondevice.ModelManager
 import com.hybridai.router.ondevice.toLocalEngineContext
@@ -121,6 +131,8 @@ class RouterViewModelTest {
         cloudGatewayOverride: CloudResearchGateway? = null,
         localLlmEngineOverride: com.hybridai.router.ondevice.LocalLlmEngine = localEngine,
         dispatcherOverride: kotlinx.coroutines.CoroutineDispatcher = mainDispatcherRule.dispatcher,
+        offlineFirstCoordinatorOverride: OfflineFirstCoordinator? = null,
+        networkStateFlowOverride: kotlinx.coroutines.flow.StateFlow<NetworkContext>? = null,
     ): RouterViewModel {
         val cloudClient: CloudResearchGateway = cloudGatewayOverride ?: CloudResearchClient(
             configProvider = {
@@ -170,6 +182,8 @@ class RouterViewModelTest {
             ioDispatcher = dispatcherOverride,
             defaultDispatcher = dispatcherOverride,
             telemetryPollIntervalMs = 0L,
+            offlineFirstCoordinator = offlineFirstCoordinatorOverride,
+            networkStateFlow = networkStateFlowOverride,
         )
     }
 
@@ -812,6 +826,112 @@ class RouterViewModelTest {
         awaitCondition { !vm.uiState.value.isQueryRunning }
         assertFalse(vm.uiState.value.isQueryRunning)
         assertTrue(vm.uiState.value.turns.none { it.isStreaming })
+    }
+
+    @Test
+    fun offlineFirstDraftAutoReconcilesAsynchronouslyWhenDeviceReconnects() = runTest {
+        val draftJson = """
+            {
+              "schema_version": "1.0",
+              "draft_markdown": "Hi Sarah, the current ECB deposit rate is {{check:c1}}.",
+              "answer_grounding": "deferred_to_checks",
+              "offline_uncertainty": 0.91,
+              "pending_checks": [
+                {"id": "c1", "query": "European Central Bank deposit facility rate", "check_type": "live_fact", "invalidation_scope": "slot_fill", "model_uncertainty": 0.91}
+              ]
+            }
+        """.trimIndent()
+        val recJson = """
+            {
+              "schema_version": "1.0",
+              "status": "updated_slots",
+              "updated_markdown": "Hi Sarah, the current ECB deposit rate is 2.25%.",
+              "changes": [
+                {"check_id": "c1", "outcome": "filled", "summary": "Inserted current ECB deposit rate.", "source_urls": ["https://www.ecb.europa.eu/"]}
+              ],
+              "unresolved_check_ids": []
+            }
+        """.trimIndent()
+
+        val responses = ArrayDeque(listOf(draftJson, recJson))
+        val scriptedEngine = object : LocalLlmEngine {
+            override val runtimeId: String = "llama_cpp_jni"
+            override val availability = MutableStateFlow<EngineState>(
+                EngineState.Ready("llama_cpp_jni", "offline-first-qwen3-4b-v12-q4km", LlmBackend.GPU),
+            )
+            override suspend fun loadModel(config: LocalModelConfig) = Result.success(Unit)
+            override fun generateStream(prompt: String, systemPrompt: String?, maxTokens: Int): Flow<LocalStreamEvent> =
+                generateConstrainedStream(prompt, systemPrompt, maxTokens, null, true)
+            override fun generateConstrainedStream(
+                prompt: String,
+                systemPrompt: String?,
+                maxTokens: Int,
+                jsonSchema: String?,
+                disableThinking: Boolean,
+            ): Flow<LocalStreamEvent> = flow {
+                val text = responses.removeFirst()
+                emit(LocalStreamEvent.Token(text = text, tokenIndex = 0))
+                emit(LocalStreamEvent.Completed(fullText = text, tokenCount = 30, ttftMs = 10.0, totalLatencyMs = 40.0, decodeTokensPerSec = 750.0))
+            }
+            override suspend fun cancelActiveGeneration() = Unit
+            override suspend fun unload() = Unit
+            override fun close() = Unit
+        }
+
+        val queried = mutableListOf<String>()
+        val searchClient = object : OfflineCheckSearchClient {
+            override suspend fun searchPublicFact(query: String, maxResults: Int): List<PublicSearchSnippet> {
+                queried.add(query)
+                return listOf(
+                    PublicSearchSnippet(
+                        title = "ECB rates",
+                        snippet = "Deposit facility rate is 2.25%.",
+                        sourceUrl = "https://www.ecb.europa.eu/",
+                    ),
+                )
+            }
+        }
+        val coordinator = OfflineFirstCoordinator(
+            localLlmEngine = scriptedEngine,
+            queueRepository = InMemoryOfflineDraftQueueStore(),
+            searchClient = searchClient,
+            calibratorProvider = { null },
+            clock = clock,
+        )
+        val netFlow = MutableStateFlow(
+            NetworkContext(isConnected = false, isValidated = false, isMetered = false, transport = NetworkTransport.NONE),
+        )
+
+        val vm = createViewModel(
+            localLlmEngineOverride = scriptedEngine,
+            offlineFirstCoordinatorOverride = coordinator,
+            networkStateFlowOverride = netFlow,
+        )
+        vm.setRoutingStrategy(RoutingStrategy.OFFLINE_FIRST_RECONCILE)
+        vm.setTelemetryOverridePreset(DemoTelemetryPreset.OFFLINE)
+        advanceUntilIdle()
+
+        // 1. Draft while offline: produces immediate local draft and makes ZERO network calls.
+        vm.submitPrompt("Draft a reply to Sarah with today's ECB deposit rate.")
+        awaitCondition {
+            val t = vm.uiState.value.turns.firstOrNull()
+            t != null && !t.isStreaming && t.badge == RoutingBadgeKind.OFFLINE_DRAFT
+        }
+        assertTrue("Expected zero network calls while offline", queried.isEmpty())
+        assertFalse(vm.uiState.value.turns.single().offlineFirst!!.isReconciled)
+
+        // 2. Flip back online with ZERO button clicks -> auto-reconciles asynchronously!
+        vm.setTelemetryOverridePreset(DemoTelemetryPreset.LIVE)
+        netFlow.value = NetworkContext(isConnected = true, isValidated = true, isMetered = false, transport = NetworkTransport.WIFI)
+        awaitCondition {
+            val t = vm.uiState.value.turns.firstOrNull()
+            t != null && t.offlineFirst?.isReconciled == true && t.badge == RoutingBadgeKind.RECONCILED_SLOTS
+        }
+        val finalTurn = vm.uiState.value.turns.single()
+        assertEquals(listOf("European Central Bank deposit facility rate"), queried)
+        assertTrue(finalTurn.answer.contains("2.25%"))
+        assertTrue(finalTurn.offlineFirst!!.diffLines.isNotEmpty())
+        assertTrue(finalTurn.offlineFirst!!.isDiffExpanded)
     }
 
     private fun enqueueSseSuccess(requestId: String, answer: String) {

@@ -59,6 +59,7 @@ fun TurnCard(
     modifier: Modifier = Modifier,
     isOnline: Boolean = true,
     onSyncOfflineTurn: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onRetryOfflineAutoSync: (String) -> Unit = {},
     onToggleOfflineDiff: (String) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
@@ -219,9 +220,11 @@ fun TurnCard(
                     OfflineFirstPanel(
                         turnId = turn.id,
                         offline = offline,
+                        syncStage = turn.streamingStage,
+                        hasSyncError = !turn.errorMessage.isNullOrBlank(),
                         isOnline = isOnline,
                         isBusy = turn.isStreaming || isQueryRunning || offline.isSyncing,
-                        onSyncLive = { onSyncOfflineTurn(turn.id, emptyMap()) },
+                        onRetryAutoSync = { onRetryOfflineAutoSync(turn.id) },
                         onSyncWithOverride = { overrides -> onSyncOfflineTurn(turn.id, overrides) },
                         onToggleDiff = { onToggleOfflineDiff(turn.id) },
                     )
@@ -361,9 +364,11 @@ fun TurnCard(
 private fun OfflineFirstPanel(
     turnId: String,
     offline: OfflineFirstTurnUi,
+    syncStage: String?,
+    hasSyncError: Boolean,
     isOnline: Boolean,
     isBusy: Boolean,
-    onSyncLive: () -> Unit,
+    onRetryAutoSync: () -> Unit,
     onSyncWithOverride: (Map<String, String>) -> Unit,
     onToggleDiff: () -> Unit,
 ) {
@@ -454,39 +459,84 @@ private fun OfflineFirstPanel(
                     }
                 }
 
+                val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
-                    Button(
-                        onClick = onSyncLive,
-                        enabled = !isBusy && isOnline && hasAllowed,
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = if (offline.isReconciled) "Re-Sync Live" else "Sync & Reconcile",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        when {
+                            offline.isSyncing -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = syncStage ?: "Auto-syncing blinded checks...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+
+                            offline.isReconciled -> {
+                                Text(
+                                    text = "Auto-reconciled asynchronously",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
+
+                            !hasAllowed -> {
+                                Text(
+                                    text = "Held locally – all checks blocked by Privacy Firewall",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+
+                            !isOnline -> {
+                                Text(
+                                    text = "Queued offline – will auto-reconcile when back online",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            hasSyncError -> {
+                                TextButton(onClick = onRetryAutoSync, enabled = !isBusy) {
+                                    Text(
+                                        text = "Retry Auto-Sync",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                Text(
+                                    text = "Queued – auto-reconciling in background...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
-                    if (firstCheck != null) {
-                        OutlinedButton(
+
+                    if (firstCheck != null && !offline.isSyncing) {
+                        TextButton(
                             onClick = { showOverrideDialog = true },
                             enabled = !isBusy,
                         ) {
                             Text(
                                 text = "Test Premise Flip",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                     }
-                }
-                if (!isOnline) {
-                    Text(
-                        text = "Offline mode active – flip HUD to Live Device to fetch live web facts, or tap Test Premise Flip.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             } else {
                 Text(

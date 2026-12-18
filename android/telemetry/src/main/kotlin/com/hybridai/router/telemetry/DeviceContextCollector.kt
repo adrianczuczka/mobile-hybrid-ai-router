@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import com.hybridai.router.core.DeviceContext
 import com.hybridai.router.core.LocalEngineContext
+import com.hybridai.router.core.NetworkContext
+import kotlinx.coroutines.flow.StateFlow
 import java.io.Closeable
 import java.util.Locale
 
@@ -47,6 +49,9 @@ class DeviceContextCollector(
             localEngine = localEngineContextProvider(),
         )
     }
+
+    val networkState: StateFlow<NetworkContext>
+        get() = networkProvider.state
 
     fun currentProcessPssMb(): Int? = memoryProvider.currentProcessPssMb()
 

@@ -51,8 +51,8 @@ Because Android APKs cannot bundle `2.4 GB` model files inside the `.apk`, load 
 2. Turn on real **Airplane Mode** (or pick **`Offline`** in the Telemetry HUD) and ask any question (or tap **`Offline-First (Private + Live)`**).
    - Watch live token progress as the phone drafts locally with `{{check:c1}}` slots, calibrated `p_needs_check`, and **Privacy Firewall** screening.
    - Pending drafts persist in SQLite (`offline_first_queue.db`) across app restarts.
-3. When back online, tap **Sync & Reconcile** to fetch only privacy-approved public facts via DuckDuckGo/Wikipedia, reconcile locally, and view the color-coded **Before / After Diff**.
-4. Tap **Test Premise Flip** on any card with checks to test `rewritten_premise_changed` rewrites on-device.
+3. When back online (or when you flip the HUD back to **Live Device**), the app **automatically reconciles queued drafts asynchronously in the background** – fetching only privacy-approved public facts via DuckDuckGo/Wikipedia, updating the draft locally, and opening the color-coded **Before / After Diff** with zero button taps.
+4. Tap **Test Premise Flip** on any card with checks if you want to manually inject a contradicting fact to test `rewritten_premise_changed` rewrites on-device.
 
 ---
 

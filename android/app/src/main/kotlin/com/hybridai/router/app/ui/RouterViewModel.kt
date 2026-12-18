@@ -19,6 +19,7 @@ import com.hybridai.router.app.orchestrator.QueryExecutionUpdate
 import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.app.orchestrator.TurnPhase
 import com.hybridai.router.core.DeviceContext
+import com.hybridai.router.core.NetworkContext
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.ReasonCode
 import com.hybridai.router.core.RouteDecision
@@ -77,6 +78,7 @@ class RouterViewModel(
     private val telemetryPollIntervalMs: Long = DEFAULT_TELEMETRY_POLL_INTERVAL_MS,
     private val unloadModelHandler: suspend () -> Unit = { localLlmEngine.unload() },
     private val offlineFirstCoordinator: OfflineFirstCoordinator? = null,
+    private val networkStateFlow: StateFlow<NetworkContext>? = null,
 ) : ViewModel() {
 
     private data class TurnExecutionMemory(
@@ -135,6 +137,9 @@ class RouterViewModel(
     private val queryStateLock = Any()
     private var activeQuery: ActiveQueryContext? = null
     private val pendingCleanupJobs = LinkedHashSet<Job>()
+    private var autoSyncJob: Job? = null
+    private val autoSyncFailedTurnIds = ConcurrentHashMap.newKeySet<String>()
+    private val wasOnlineForAutoSync = AtomicBoolean(false)
 
     private fun trackCleanupJobLocked(job: Job) {
         if (job.isCompleted) return
@@ -174,6 +179,25 @@ class RouterViewModel(
             localLlmEngine.availability.collect { engineState ->
                 applyEngineStateToUi(engineState)
                 refreshCatalogModelsInternal()
+                if (engineState is EngineState.Ready) {
+                    scheduleAutoReconcilePendingDrafts()
+                }
+            }
+        }
+
+        networkStateFlow?.let { netFlow ->
+            viewModelScope.launch {
+                netFlow.collect { net ->
+                    refreshTelemetryInternal()
+                    val nowOnline = _uiState.value.telemetryHud.isOnline
+                    val prevOnline = wasOnlineForAutoSync.getAndSet(nowOnline)
+                    if (nowOnline && !prevOnline) {
+                        autoSyncFailedTurnIds.clear()
+                    }
+                    if (nowOnline) {
+                        scheduleAutoReconcilePendingDrafts()
+                    }
+                }
             }
         }
 
@@ -234,6 +258,17 @@ class RouterViewModel(
             )
         }
         refreshTelemetry()
+        viewModelScope.launch {
+            refreshTelemetryInternal()
+            val nowOnline = _uiState.value.telemetryHud.isOnline
+            val prevOnline = wasOnlineForAutoSync.getAndSet(nowOnline)
+            if (nowOnline && !prevOnline) {
+                autoSyncFailedTurnIds.clear()
+            }
+            if (nowOnline) {
+                scheduleAutoReconcilePendingDrafts()
+            }
+        }
     }
 
     fun refreshTelemetry() {
@@ -259,6 +294,13 @@ class RouterViewModel(
             if (activeQuery != null) {
                 alreadyRunning = true
                 return@synchronized
+            }
+            // Pause background auto-reconciliation while a foreground user prompt runs
+            autoSyncJob?.let { bgJob ->
+                if (bgJob.isActive) {
+                    bgJob.cancel()
+                    trackCleanupJobLocked(bgJob)
+                }
             }
             if (!viewModelScope.isActive) {
                 scopeInactive = true
@@ -513,11 +555,16 @@ class RouterViewModel(
     }
 
     private fun releaseActiveQuery(ctx: ActiveQueryContext) {
+        var shouldTriggerAutoSync = false
         synchronized(queryStateLock) {
             if (activeQuery === ctx) {
                 activeQuery = null
                 _uiState.update { it.copy(isQueryRunning = false) }
+                shouldTriggerAutoSync = true
             }
+        }
+        if (shouldTriggerAutoSync) {
+            scheduleAutoReconcilePendingDrafts()
         }
     }
 
@@ -548,6 +595,154 @@ class RouterViewModel(
                 },
             )
         }
+    }
+
+    fun retryOfflineAutoSync(turnId: String) {
+        autoSyncFailedTurnIds.remove(turnId)
+        _uiState.update { current ->
+            current.copy(
+                turns = current.turns.map { t ->
+                    if (t.id == turnId) t.copy(errorMessage = null) else t
+                },
+            )
+        }
+        scheduleAutoReconcilePendingDrafts()
+    }
+
+    internal fun scheduleAutoReconcilePendingDrafts() {
+        val coordinator = offlineFirstCoordinator ?: return
+        if (!viewModelScope.isActive) return
+
+        synchronized(queryStateLock) {
+            if (activeQuery != null) return
+            if (autoSyncJob?.isActive == true) return
+
+            val state = _uiState.value
+            if (!state.telemetryHud.isOnline || !state.telemetryHud.isLocalLoaded) return
+            val hasEligible = state.turns.any { isEligibleForAutoReconcile(it) }
+            if (!hasEligible) return
+
+            autoSyncJob = viewModelScope.launch {
+                drainAutoReconcileQueue(coordinator)
+            }
+        }
+    }
+
+    private fun isEligibleForAutoReconcile(turn: ChatTurnUi): Boolean {
+        val offline = turn.offlineFirst ?: return false
+        if (offline.isReconciled || offline.isSyncing || turn.isStreaming) return false
+        if (turn.id in autoSyncFailedTurnIds) return false
+        return offline.checks.any { it.allowedByPrivacyGate }
+    }
+
+    private suspend fun drainAutoReconcileQueue(coordinator: OfflineFirstCoordinator) {
+        while (viewModelScope.isActive) {
+            val state = _uiState.value
+            if (!state.telemetryHud.isOnline || !state.telemetryHud.isLocalLoaded) break
+            val busyWithForeground = synchronized(queryStateLock) { activeQuery != null }
+            if (busyWithForeground) break
+
+            val nextTurn = state.turns.firstOrNull { isEligibleForAutoReconcile(it) } ?: break
+            val turnId = nextTurn.id
+
+            _uiState.update { current ->
+                current.copy(
+                    turns = current.turns.map { t ->
+                        if (t.id == turnId) {
+                            t.copy(
+                                streamingStage = "Auto-syncing blinded checks...",
+                                errorMessage = null,
+                                offlineFirst = t.offlineFirst?.copy(isSyncing = true),
+                            )
+                        } else {
+                            t
+                        }
+                    },
+                )
+            }
+
+            try {
+                val result = withContext(ioDispatcher) {
+                    coordinator.syncAndReconcile(
+                        turnId = turnId,
+                        isOnline = true,
+                        manualFactOverrides = emptyMap(),
+                        onStage = { stage ->
+                            _uiState.update { current ->
+                                current.copy(
+                                    turns = current.turns.map { t ->
+                                        if (t.id == turnId) {
+                                            t.copy(
+                                                streamingStage = stage,
+                                                offlineFirst = t.offlineFirst?.copy(isSyncing = true),
+                                            )
+                                        } else {
+                                            t
+                                        }
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+                result.fold(
+                    onSuccess = { snapshot ->
+                        autoSyncFailedTurnIds.remove(turnId)
+                        val updatedTurn = mapOfflineSnapshotToTurnUi(
+                            snapshot = snapshot,
+                            privacyMode = _uiState.value.privacyMode,
+                            expandDiffByDefault = true,
+                        )
+                        _uiState.update { current ->
+                            current.copy(
+                                turns = current.turns.map { t ->
+                                    if (t.id == turnId) {
+                                        updatedTurn.copy(isRationaleExpanded = t.isRationaleExpanded)
+                                    } else {
+                                        t
+                                    }
+                                },
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        autoSyncFailedTurnIds.add(turnId)
+                        _uiState.update { current ->
+                            current.copy(
+                                turns = current.turns.map { t ->
+                                    if (t.id == turnId) {
+                                        t.copy(
+                                            streamingStage = null,
+                                            errorMessage = err.message ?: "Background auto-sync failed.",
+                                            offlineFirst = t.offlineFirst?.copy(isSyncing = false),
+                                        )
+                                    } else {
+                                        t
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+            } catch (ce: CancellationException) {
+                _uiState.update { current ->
+                    current.copy(
+                        turns = current.turns.map { t ->
+                            if (t.id == turnId) {
+                                t.copy(
+                                    streamingStage = null,
+                                    offlineFirst = t.offlineFirst?.copy(isSyncing = false),
+                                )
+                            } else {
+                                t
+                            }
+                        },
+                    )
+                }
+                throw ce
+            }
+        }
+        refreshTelemetryInternal()
     }
 
     fun syncAndReconcileOfflineTurn(
@@ -1278,6 +1473,14 @@ class RouterViewModel(
                 ),
             )
         }
+        val nowOnline = effective.network.isConnected
+        val prevOnline = wasOnlineForAutoSync.getAndSet(nowOnline)
+        if (nowOnline && !prevOnline) {
+            autoSyncFailedTurnIds.clear()
+        }
+        if (nowOnline && isLoaded) {
+            scheduleAutoReconcilePendingDrafts()
+        }
     }
 
     private fun applyEngineStateToUi(engineState: EngineState) {
@@ -1630,6 +1833,7 @@ class RouterViewModel(
                 val newTurns = restoredTurns.filter { it.id !in existingIds }
                 if (newTurns.isEmpty()) current else current.copy(turns = newTurns + current.turns)
             }
+            scheduleAutoReconcilePendingDrafts()
         }
     }
 
@@ -1818,6 +2022,7 @@ class RouterViewModel(
                 defaultDispatcher = container.defaultDispatcher,
                 unloadModelHandler = { container.unloadLocalModelAsync().join() },
                 offlineFirstCoordinator = container.offlineFirstCoordinator,
+                networkStateFlow = container.deviceContextCollector.networkState,
             ) as T
         }
     }

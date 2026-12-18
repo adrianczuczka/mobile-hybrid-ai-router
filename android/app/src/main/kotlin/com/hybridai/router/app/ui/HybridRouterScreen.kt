@@ -218,6 +218,7 @@ fun HybridRouterScreen(
                             onDeepenInCloud = viewModel::deepenTurnInCloud,
                             isOnline = uiState.telemetryHud.isOnline,
                             onSyncOfflineTurn = viewModel::syncAndReconcileOfflineTurn,
+                            onRetryOfflineAutoSync = viewModel::retryOfflineAutoSync,
                             onToggleOfflineDiff = viewModel::toggleOfflineDiffExpanded,
                         )
                     }
