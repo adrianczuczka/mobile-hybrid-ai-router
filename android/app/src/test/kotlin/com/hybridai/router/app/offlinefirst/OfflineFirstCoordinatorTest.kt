@@ -1,13 +1,16 @@
 package com.hybridai.router.app.offlinefirst
 
-import com.hybridai.router.app.testutil.FakeLocalLlmEngine
 import com.hybridai.router.app.testutil.FakeMonotonicClock
 import com.hybridai.router.offlinefirst.DiffLineKind
 import com.hybridai.router.offlinefirst.OfflineUncertaintyCalibrator
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalLlmEngine
+import com.hybridai.router.ondevice.LocalModelConfig
 import com.hybridai.router.ondevice.LocalStreamEvent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -25,11 +28,20 @@ class OfflineFirstCoordinatorTest {
 
     private class ScriptedConstrainedEngine(
         private val responses: ArrayDeque<String>,
-    ) : FakeLocalLlmEngine(
-        initialState = EngineState.Ready("llama_server_http", "offline-first-qwen3-4b-v12-q4km", LlmBackend.GPU),
-    ) {
+    ) : LocalLlmEngine {
+        override val runtimeId: String = "llama_cpp_jni"
+        override val availability: StateFlow<EngineState> = MutableStateFlow(
+            EngineState.Ready("llama_cpp_jni", "offline-first-qwen3-4b-v12-q4km", LlmBackend.GPU),
+        )
         val seenSchemas = mutableListOf<String?>()
         val seenDisableThinking = mutableListOf<Boolean>()
+
+        override suspend fun loadModel(config: LocalModelConfig): Result<Unit> = Result.success(Unit)
+        override fun generateStream(prompt: String, systemPrompt: String?, maxTokens: Int): Flow<LocalStreamEvent> =
+            generateConstrainedStream(prompt, systemPrompt, maxTokens, null, false)
+        override suspend fun cancelActiveGeneration() = Unit
+        override suspend fun unload() = Unit
+        override fun close() = Unit
 
         override fun generateConstrainedStream(
             prompt: String,
