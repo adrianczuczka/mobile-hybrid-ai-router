@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,7 +42,7 @@ jobs:
           ls -lh /tmp/ci_eval_results
 
   android-build-and-parity:
-    name: Android (Kotlin :router-core parity, :telemetry, LiteRT-LM :ondevice-llm, :app APK)
+    name: Android (Kotlin :offline-first-core, :router-core, :telemetry, :ondevice-llm JNI, :app APK)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,13 +56,30 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run all 4 Android module unit/Robolectric/parity tests & assembleDebug APK
-        working-directory: android
-        run: ./gradlew :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Cache pinned llama.cpp checkout
+        uses: actions/cache@v4
+        with:
+          path: android/third_party/llama.cpp
+          key: llama-cpp-${{ hashFiles('android/third_party/llama_cpp_pin.env') }}
 
-      - name: Verify APK contains zero bundled LLM weight files
+      - name: Sync pinned llama.cpp (b13465)
+        run: ./scripts/setup_llama_cpp.sh
+
+      - name: Run all 5 Android module unit/Robolectric/parity tests & assembleDebug APK
+        working-directory: android
+        run: ./gradlew :offline-first-core:test :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+      - name: Verify APK bundles libllama_offline_jni.so and zero LLM weight files
         run: |
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libllama_offline_jni.so'
           ! unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -E '\.(litertlm|gguf|task|tflite|onnx)$'
+
+      - name: Upload ready-to-install debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-ai-router-offline-first-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
 
   e2e-opaque-box-suite:
     name: E2E Opaque-Box Suite (Tiers 1-4 + Cross-Language 150-Prompt Parity)
@@ -81,6 +99,15 @@ jobs:
           java-version: "21"
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache pinned llama.cpp checkout
+        uses: actions/cache@v4
+        with:
+          path: android/third_party/llama.cpp
+          key: llama-cpp-${{ hashFiles('android/third_party/llama_cpp_pin.env') }}
+
+      - name: Sync pinned llama.cpp (b13465)
+        run: ./scripts/setup_llama_cpp.sh
 
       - name: Install Python workspace
         run: |
