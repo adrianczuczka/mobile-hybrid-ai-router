@@ -3464,6 +3464,43 @@ class HybridQueryOrchestrator(
                 }
             }
         }
+
+        RoutingStrategy.OFFLINE_FIRST_RECONCILE -> {
+            // RouterViewModel dispatches OFFLINE_FIRST_RECONCILE to OfflineFirstCoordinator.
+            // Fallback local-only route if HybridQueryOrchestrator is invoked directly.
+            val base = routerEngine.route(
+                query = rawPrompt,
+                privacyMode = privacyMode,
+                deviceContext = effectiveContext,
+                enableCascade = false,
+                requestId = turnId,
+            )
+            val target = if (effectiveContext.localEngine.isLoaded) {
+                RoutingTarget.LOCAL
+            } else {
+                RoutingTarget.UNAVAILABLE_OFFLINE_NO_LOCAL
+            }
+            val reason = if (effectiveContext.localEngine.isLoaded) {
+                ReasonCode.OFFLINE_FORCED_LOCAL
+            } else {
+                ReasonCode.UNAVAILABLE_OFFLINE_NO_LOCAL
+            }
+            StrategyRoutingResult(
+                decision = base.copy(
+                    target = target,
+                    primaryReason = reason,
+                    reasonCodes = listOf(reason),
+                    cloudAllowed = false,
+                    outboundQuery = null,
+                    costEstimate = base.costEstimate.copy(expectedCostUsd = 0.0),
+                    explanation = "Offline-First draft mode executes locally with blinded pending checks.",
+                ),
+                meta = StrategyRoutingMeta(
+                    strategy = RoutingStrategy.OFFLINE_FIRST_RECONCILE,
+                    cloudExecutionMode = null,
+                ),
+            )
+        }
     }
 
     private suspend fun routeV3FullStack(

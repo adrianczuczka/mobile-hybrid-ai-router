@@ -120,6 +120,24 @@ fun badgeColorsFor(kind: RoutingBadgeKind): BadgeColors {
             container = MaterialTheme.colorScheme.errorContainer,
             content = MaterialTheme.colorScheme.onErrorContainer,
         )
+
+        RoutingBadgeKind.OFFLINE_DRAFT -> if (dark) {
+            BadgeColors(Color(0xFF5A3E00), Color(0xFFFFDFA0))
+        } else {
+            BadgeColors(Color(0xFFFFF1C2), Color(0xFF6B4700))
+        }
+
+        RoutingBadgeKind.RECONCILED_SLOTS -> if (dark) {
+            BadgeColors(Color(0xFF104D3C), Color(0xFFA7F3D0))
+        } else {
+            BadgeColors(Color(0xFFD1FAE5), Color(0xFF065F46))
+        }
+
+        RoutingBadgeKind.RECONCILED_PREMISE_FLIP -> if (dark) {
+            BadgeColors(Color(0xFF5D2148), Color(0xFFFFD6EC))
+        } else {
+            BadgeColors(Color(0xFFFCE7F3), Color(0xFF831843))
+        }
     }
 }
 

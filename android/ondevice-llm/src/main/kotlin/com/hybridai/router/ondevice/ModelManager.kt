@@ -553,8 +553,10 @@ class ModelManager(
         if (!file.isFile || !file.canRead()) {
             throw InvalidModelFileException("Sideloaded model file does not exist or is unreadable: ${file.path}")
         }
-        if (!file.name.endsWith(".litertlm", ignoreCase = true)) {
-            throw InvalidModelFileException("Sideloaded model must have .litertlm extension: ${file.name}")
+        val supportedExt = file.name.endsWith(".litertlm", ignoreCase = true) ||
+            file.name.endsWith(".gguf", ignoreCase = true)
+        if (!supportedExt) {
+            throw InvalidModelFileException("Sideloaded model must have .litertlm or .gguf extension: ${file.name}")
         }
         if (file.length() <= 0L) {
             throw InvalidModelFileException("Sideloaded model file is empty: ${file.path}")

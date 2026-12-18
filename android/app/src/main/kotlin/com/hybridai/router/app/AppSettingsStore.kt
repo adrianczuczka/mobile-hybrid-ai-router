@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.hybridai.router.app.orchestrator.RoutingStrategy
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalEngineRuntimeKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,9 @@ data class AppSettings(
     val privacyMode: PrivacyMode = PrivacyMode.STRICT_LOCAL,
     val preferredBackend: LlmBackend = LlmBackend.GPU,
     val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
+    val localEngineRuntime: LocalEngineRuntimeKind = LocalEngineRuntimeKind.LITERT_LM,
+    val llamaServerBaseUrl: String = AppSettingsStore.DEFAULT_LLAMA_SERVER_URL,
+    val ggufDownloadUrl: String = "",
 )
 
 interface SettingsRepository {
@@ -26,6 +30,9 @@ interface SettingsRepository {
     fun updatePrivacyMode(mode: PrivacyMode)
     fun updatePreferredBackend(backend: LlmBackend)
     fun updateRoutingStrategy(strategy: RoutingStrategy)
+    fun updateLocalEngineRuntime(runtime: LocalEngineRuntimeKind) {}
+    fun updateLlamaServerBaseUrl(url: String) {}
+    fun updateGgufDownloadUrl(url: String) {}
 }
 
 /**
@@ -73,6 +80,23 @@ class AppSettingsStore(
         _settings.update { it.copy(routingStrategy = strategy) }
     }
 
+    override fun updateLocalEngineRuntime(runtime: LocalEngineRuntimeKind) {
+        prefs.edit().putString(KEY_LOCAL_ENGINE_RUNTIME, runtime.wireValue).apply()
+        _settings.update { it.copy(localEngineRuntime = runtime) }
+    }
+
+    override fun updateLlamaServerBaseUrl(url: String) {
+        val cleaned = url.trim()
+        prefs.edit().putString(KEY_LLAMA_SERVER_URL, cleaned).apply()
+        _settings.update { it.copy(llamaServerBaseUrl = cleaned) }
+    }
+
+    override fun updateGgufDownloadUrl(url: String) {
+        val cleaned = url.trim()
+        prefs.edit().putString(KEY_GGUF_DOWNLOAD_URL, cleaned).apply()
+        _settings.update { it.copy(ggufDownloadUrl = cleaned) }
+    }
+
     private fun readInitialSettings(): AppSettings {
         val url = prefs.getString(KEY_BACKEND_URL, null)
             ?.takeIf { it.isNotBlank() }
@@ -87,21 +111,35 @@ class AppSettingsStore(
         val routingStrategy = prefs.getString(KEY_ROUTING_STRATEGY, null)
             ?.let { raw -> RoutingStrategy.fromWireValue(raw) }
             ?: RoutingStrategy.V1_STATIC_ML
+        val localRuntime = LocalEngineRuntimeKind.fromWireValue(
+            prefs.getString(KEY_LOCAL_ENGINE_RUNTIME, null),
+        )
+        val llamaServerUrl = prefs.getString(KEY_LLAMA_SERVER_URL, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_LLAMA_SERVER_URL
+        val ggufDownloadUrl = prefs.getString(KEY_GGUF_DOWNLOAD_URL, "") ?: ""
         return AppSettings(
             backendBaseUrl = url,
             apiAuthToken = token,
             privacyMode = privacyMode,
             preferredBackend = backend,
             routingStrategy = routingStrategy,
+            localEngineRuntime = localRuntime,
+            llamaServerBaseUrl = llamaServerUrl,
+            ggufDownloadUrl = ggufDownloadUrl,
         )
     }
 
     companion object {
         const val PREFS_NAME: String = "hybrid_ai_router_settings"
+        const val DEFAULT_LLAMA_SERVER_URL: String = "http://127.0.0.1:8080/v1"
         private const val KEY_BACKEND_URL: String = "backend_base_url"
         private const val KEY_AUTH_TOKEN: String = "api_auth_token"
         private const val KEY_PRIVACY_MODE: String = "privacy_mode"
         private const val KEY_PREFERRED_BACKEND: String = "preferred_backend"
         private const val KEY_ROUTING_STRATEGY: String = "routing_strategy"
+        private const val KEY_LOCAL_ENGINE_RUNTIME: String = "local_engine_runtime"
+        private const val KEY_LLAMA_SERVER_URL: String = "llama_server_base_url"
+        private const val KEY_GGUF_DOWNLOAD_URL: String = "gguf_download_url"
     }
 }

@@ -216,6 +216,9 @@ fun HybridRouterScreen(
                             isQueryRunning = uiState.isQueryRunning,
                             onToggleRationale = viewModel::toggleRationaleExpanded,
                             onDeepenInCloud = viewModel::deepenTurnInCloud,
+                            isOnline = uiState.telemetryHud.isOnline,
+                            onSyncOfflineTurn = viewModel::syncAndReconcileOfflineTurn,
+                            onToggleOfflineDiff = viewModel::toggleOfflineDiffExpanded,
                         )
                     }
                 }
@@ -241,6 +244,10 @@ fun HybridRouterScreen(
             onSideloadPathChanged = viewModel::updateSideloadPath,
             onRegisterSideload = viewModel::registerSideloadedModel,
             onExportTelemetry = viewModel::exportTelemetryJsonl,
+            onSelectLocalRuntime = viewModel::selectLocalEngineRuntime,
+            onLlamaServerUrlChanged = viewModel::updateLlamaServerBaseUrl,
+            onConnectLlamaServer = viewModel::connectLlamaServer,
+            onGgufDownloadUrlChanged = viewModel::updateGgufDownloadUrl,
         )
     }
 }
@@ -318,6 +325,7 @@ private fun StrategySelectorRow(
 }
 
 private val STRATEGY_CHIP_ITEMS: List<Pair<RoutingStrategy, String>> = listOf(
+    RoutingStrategy.OFFLINE_FIRST_RECONCILE to "Offline-First",
     RoutingStrategy.V1_STATIC_ML to "v1 Static ML",
     RoutingStrategy.V2_EXPECTED_UTILITY to "v2 Utility",
     RoutingStrategy.V3_FULL_STACK to "v3 Full Stack",
@@ -408,6 +416,8 @@ private fun PromptInputBar(
 }
 
 private val SAMPLE_PROMPTS: List<Pair<String, String>> = listOf(
+    "Offline-First (Private + Live)" to "Draft a concise reply to Sarah Chen at Acme Robotics (account IBAN DE89 3704 0044 0532 0130 00) confirming our Q3 budget and quoting today's European Central Bank deposit facility rate.",
+    "Offline-First (Premise Check)" to "Write a brief update for our engineering team explaining that Python 3.14 removed the GIL completely by default and listing two things to verify before upgrading.",
     "Local Summarize" to "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
     "Cloud Web Research" to "Compare Google Cloud Spanner, CockroachDB, and Amazon Aurora DSQL for globally distributed financial workloads with citations.",
     "Privacy PII Check" to "Look up today's gold price and IRS filing dates for secret.user@example.org with SSN 123-45-6789.",

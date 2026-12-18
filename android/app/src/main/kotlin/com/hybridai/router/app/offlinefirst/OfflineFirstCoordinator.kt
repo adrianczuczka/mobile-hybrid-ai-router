@@ -1,0 +1,423 @@
+package com.hybridai.router.app.offlinefirst
+
+import com.hybridai.router.offlinefirst.CalibrationDecision
+import com.hybridai.router.offlinefirst.DiffLine
+import com.hybridai.router.offlinefirst.OfflineDiffBuilder
+import com.hybridai.router.offlinefirst.OfflineDraftResponse
+import com.hybridai.router.offlinefirst.OfflineFirstContracts
+import com.hybridai.router.offlinefirst.OfflinePrivacyGate
+import com.hybridai.router.offlinefirst.OfflineUncertaintyCalibrator
+import com.hybridai.router.offlinefirst.RetrievedCheckFact
+import com.hybridai.router.ondevice.EngineState
+import com.hybridai.router.ondevice.LocalLlmEngine
+import com.hybridai.router.ondevice.LocalStreamEvent
+import com.hybridai.router.telemetry.MonotonicClock
+import com.hybridai.router.telemetry.SystemMonotonicClock
+import java.io.IOException
+
+data class OfflineFirstTurnResult(
+    val record: OfflineDraftRecord,
+    val diffLines: List<DiffLine> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+/**
+ * End-to-end Offline-First coordinator for Android:
+ *
+ * 1. **Draft offline** with GBNF JSON Schema constrained decoding (`OfflineDraftResponse`),
+ *    `< 1 ms` Platt/compact uncertainty calibration, and fail-closed privacy firewall gating.
+ * 2. **Persist locally** in SQLite (`OfflineQueueRepository`) so pending checks survive restarts.
+ * 3. **Sync & reconcile** when online (or with a manual override fact for testing premise flips),
+ *    sending ONLY privacy-approved blinded queries to live web search and reconciling locally
+ *    with `ReconciliationResult` + line-level visual diff.
+ */
+class OfflineFirstCoordinator(
+    private val localLlmEngine: LocalLlmEngine,
+    private val queueRepository: OfflineQueueRepository,
+    private val searchClient: OfflineCheckSearchClient,
+    private val calibratorProvider: () -> OfflineUncertaintyCalibrator?,
+    private val clock: MonotonicClock = SystemMonotonicClock,
+    private val wallClockMs: () -> Long = System::currentTimeMillis,
+) {
+
+    suspend fun draftOffline(
+        turnId: String,
+        userPrompt: String,
+        onStage: (String) -> Unit = {},
+    ): Result<OfflineFirstTurnResult> = runCatching {
+        val engineState = localLlmEngine.availability.value
+        val modelId = when (engineState) {
+            is EngineState.Ready -> engineState.modelId
+            is EngineState.Generating -> engineState.modelId
+            else -> throw IllegalStateException(
+                "No local model loaded for Offline-First mode. Open Settings, pick " +
+                    "'llama-server (HTTP / ADB)' or 'llama.cpp JNI (.gguf)', and connect/load Qwen3-4B v1.2.",
+            )
+        }
+
+        onStage("Generating offline-first draft on-device (GBNF JSON)...")
+        val startNanos = clock.elapsedRealtimeNanos()
+        var completedText: String? = null
+        var errorMessage: String? = null
+        var meanLogprob: Double? = null
+        var maxEntropy: Double? = null
+        var prefix8Entropy: Double? = null
+        var streamedTokens = 0
+
+        localLlmEngine.generateConstrainedStream(
+            prompt = userPrompt,
+            systemPrompt = OfflineFirstContracts.DRAFT_SYSTEM_PROMPT,
+            maxTokens = 1024,
+            jsonSchema = OfflineFirstContracts.OFFLINE_DRAFT_JSON_SCHEMA,
+            disableThinking = true,
+        ).collect { event ->
+            when (event) {
+                is LocalStreamEvent.Token -> {
+                    streamedTokens += 1
+                    if (streamedTokens == 1 || streamedTokens % 12 == 0) {
+                        onStage("Drafting on-device (GBNF JSON · $streamedTokens tokens)...")
+                    }
+                }
+                is LocalStreamEvent.Completed -> {
+                    completedText = event.fullText
+                    meanLogprob = event.meanTokenLogprob
+                    maxEntropy = event.maxTokenEntropy
+                    prefix8Entropy = event.prefix8TokenEntropy
+                }
+                is LocalStreamEvent.Error -> {
+                    errorMessage = event.message
+                }
+            }
+        }
+
+        if (errorMessage != null) {
+            throw IOException(errorMessage)
+        }
+        val rawOutput = completedText?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Local model returned an empty response.")
+
+        val draftLatencyMs = ((clock.elapsedRealtimeNanos() - startNanos).coerceAtLeast(1L)) / 1_000_000.0
+        val validation = OfflineFirstContracts.validateOfflineDraft(rawOutput)
+        val draft = validation.parsed ?: throw IllegalStateException(
+            "Model output did not match OfflineDraftV1 contract: " +
+                (validation.schemaErrors + validation.semanticErrors).joinToString("; "),
+        )
+
+        onStage("Scoring calibrated uncertainty & privacy firewall...")
+        val calDecision = scoreWithCalibrator(
+            draft = draft,
+            userPrompt = userPrompt,
+            meanLogprob = meanLogprob,
+            maxEntropy = maxEntropy,
+            prefix8Entropy = prefix8Entropy,
+        )
+        val gateOutcome = OfflinePrivacyGate.gatePendingChecks(
+            checks = draft.pendingChecks,
+            userPrompt = userPrompt,
+        )
+        val storedChecks = SqliteOfflineDraftQueueStore.buildStoredChecks(
+            pendingChecks = draft.pendingChecks,
+            gateOutcome = gateOutcome,
+        )
+
+        val status = if (draft.pendingChecks.isEmpty()) {
+            OfflineDraftStatus.LOCAL_COMPLETE
+        } else {
+            OfflineDraftStatus.DRAFT_NEEDS_CHECK
+        }
+
+        val warnings = buildList {
+            if (gateOutcome.report.blockedCheckIds.isNotEmpty()) {
+                add(
+                    "Privacy Firewall blocked ${gateOutcome.report.blockedCheckIds.size} check(s) " +
+                        "containing private context: ${gateOutcome.report.blockedCheckIds.joinToString(", ")}.",
+                )
+            }
+        }
+
+        val record = OfflineDraftRecord(
+            turnId = turnId,
+            userPrompt = userPrompt,
+            createdAtMs = wallClockMs(),
+            status = status,
+            draft = draft,
+            calibratedProbability = calDecision.calibratedProbability,
+            calibratorAction = calDecision.action,
+            calibratorLatencyMs = calDecision.latencyMs,
+            checks = storedChecks,
+            reconciliation = null,
+            modelId = modelId,
+            runtimeId = localLlmEngine.runtimeId,
+            draftLatencyMs = draftLatencyMs,
+        )
+        queueRepository.saveDraft(record)
+        OfflineFirstTurnResult(record = record, warnings = warnings)
+    }
+
+    suspend fun syncAndReconcile(
+        turnId: String,
+        isOnline: Boolean,
+        manualFactOverrides: Map<String, String> = emptyMap(),
+        onStage: (String) -> Unit = {},
+    ): Result<OfflineFirstTurnResult> = runCatching {
+        val existing = queueRepository.getDraft(turnId)
+            ?: throw IllegalStateException("Offline draft '$turnId' not found in local SQLite queue.")
+
+        if (existing.draft.pendingChecks.isEmpty()) {
+            throw IllegalStateException("This draft has no pending checks to reconcile.")
+        }
+
+        val hasOverridesForAll = existing.checks.all { !it.allowedByPrivacyGate || manualFactOverrides.containsKey(it.id) }
+        if (!isOnline && !hasOverridesForAll) {
+            throw IllegalStateException(
+                "Device is offline. Reconnect (or switch the HUD preset to Live Device) to fetch live facts, " +
+                    "or use 'Test Premise Flip' to supply a local override fact.",
+            )
+        }
+
+        // Defense-in-depth: re-run fail-closed privacy gate immediately before any network call.
+        onStage("Auditing pending checks with fail-closed Privacy Firewall...")
+        val gateOutcome = OfflinePrivacyGate.gatePendingChecks(
+            checks = existing.draft.pendingChecks,
+            userPrompt = existing.userPrompt,
+        )
+        val allowedById = gateOutcome.allowedChecks.associateBy { it.id }
+
+        val updatedChecks = mutableListOf<StoredCheckState>()
+        val retrievedFacts = mutableListOf<RetrievedCheckFact>()
+        val warnings = mutableListOf<String>()
+
+        for (check in existing.draft.pendingChecks) {
+            val allowedCheck = allowedById[check.id]
+            val overrideFact = manualFactOverrides[check.id]?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (allowedCheck == null && overrideFact == null) {
+                val reasons = gateOutcome.report.violations
+                    .filter { it.checkId == check.id }
+                    .map { "${it.rule}: ${it.detail}" }
+                    .distinct()
+                warnings.add("Blocked check ${check.id} from leaving device (${reasons.joinToString(", ")}).")
+                updatedChecks.add(
+                    StoredCheckState(
+                        id = check.id,
+                        query = check.query,
+                        checkType = check.checkType,
+                        invalidationScope = check.invalidationScope,
+                        modelUncertainty = check.modelUncertainty,
+                        allowedByPrivacyGate = false,
+                        blockReasons = reasons,
+                        status = "blocked_privacy",
+                    ),
+                )
+                retrievedFacts.add(
+                    RetrievedCheckFact(
+                        checkId = check.id,
+                        status = "unavailable",
+                        fact = null,
+                        sourceUrls = emptyList(),
+                        error = "Blocked by on-device Privacy Firewall.",
+                    ),
+                )
+                continue
+            }
+
+            if (overrideFact != null) {
+                val item = RetrievedEvidenceItem(
+                    checkId = check.id,
+                    query = check.query,
+                    title = "Manual Fact Override (${check.id})",
+                    snippet = overrideFact,
+                    sourceUrl = "",
+                    isManualOverride = true,
+                )
+                retrievedFacts.add(
+                    RetrievedCheckFact(
+                        checkId = check.id,
+                        status = "ok",
+                        fact = overrideFact,
+                        sourceUrls = emptyList(),
+                    ),
+                )
+                updatedChecks.add(
+                    StoredCheckState(
+                        id = check.id,
+                        query = check.query,
+                        checkType = check.checkType,
+                        invalidationScope = check.invalidationScope,
+                        modelUncertainty = check.modelUncertainty,
+                        allowedByPrivacyGate = allowedCheck != null,
+                        status = "synced_override",
+                        evidence = listOf(item),
+                    ),
+                )
+            } else {
+                onStage("Fetching blinded public fact for ${check.id}: \"${check.query}\"...")
+                val snippets = searchClient.searchPublicFact(allowedCheck!!.query, maxResults = 3)
+                val items = snippets.map { s ->
+                    RetrievedEvidenceItem(
+                        checkId = check.id,
+                        query = allowedCheck.query,
+                        title = s.title,
+                        snippet = s.snippet,
+                        sourceUrl = s.sourceUrl,
+                        isManualOverride = false,
+                    )
+                }
+                if (items.isEmpty()) {
+                    warnings.add("No live snippet returned for ${check.id} (\"${allowedCheck.query}\").")
+                    retrievedFacts.add(
+                        RetrievedCheckFact(
+                            checkId = check.id,
+                            status = "unavailable",
+                            fact = null,
+                            sourceUrls = emptyList(),
+                            error = "No live results returned.",
+                        ),
+                    )
+                } else {
+                    val combinedSnippet = items.joinToString(" | ") { "${it.title}: ${it.snippet}" }
+                    retrievedFacts.add(
+                        RetrievedCheckFact(
+                            checkId = check.id,
+                            status = "ok",
+                            fact = combinedSnippet,
+                            sourceUrls = items.map { it.sourceUrl }.filter { it.isNotBlank() },
+                        ),
+                    )
+                }
+                updatedChecks.add(
+                    StoredCheckState(
+                        id = check.id,
+                        query = allowedCheck.query,
+                        checkType = check.checkType,
+                        invalidationScope = check.invalidationScope,
+                        modelUncertainty = check.modelUncertainty,
+                        allowedByPrivacyGate = true,
+                        status = if (items.isNotEmpty()) "synced" else "no_results",
+                        evidence = items,
+                    ),
+                )
+            }
+        }
+
+        queueRepository.updateEvidence(turnId, updatedChecks)
+
+        if (retrievedFacts.none { it.status == "ok" }) {
+            throw IOException(
+                "No allowed public evidence was retrieved (all checks were blocked by the Privacy Firewall or returned no results).",
+            )
+        }
+
+        onStage("Reconciling draft locally on-device (GBNF JSON)...")
+        val recPrompt = OfflineFirstContracts.buildReconciliationUserPayload(
+            originalUserPrompt = existing.userPrompt,
+            offlineDraft = existing.draft,
+            retrievedFacts = retrievedFacts,
+        )
+        val startNanos = clock.elapsedRealtimeNanos()
+        var completedText: String? = null
+        var errorMessage: String? = null
+
+        var recStreamedTokens = 0
+        localLlmEngine.generateConstrainedStream(
+            prompt = recPrompt,
+            systemPrompt = OfflineFirstContracts.RECONCILIATION_SYSTEM_PROMPT,
+            maxTokens = 1024,
+            jsonSchema = OfflineFirstContracts.RECONCILIATION_JSON_SCHEMA,
+            disableThinking = true,
+        ).collect { event ->
+            when (event) {
+                is LocalStreamEvent.Token -> {
+                    recStreamedTokens += 1
+                    if (recStreamedTokens == 1 || recStreamedTokens % 12 == 0) {
+                        onStage("Reconciling on-device ($recStreamedTokens tokens)...")
+                    }
+                }
+                is LocalStreamEvent.Completed -> completedText = event.fullText
+                is LocalStreamEvent.Error -> errorMessage = event.message
+            }
+        }
+
+        if (errorMessage != null) {
+            throw IOException(errorMessage)
+        }
+        val rawOutput = completedText?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Local model returned an empty reconciliation response.")
+
+        val reconcileLatencyMs = ((clock.elapsedRealtimeNanos() - startNanos).coerceAtLeast(1L)) / 1_000_000.0
+        val recValidation = OfflineFirstContracts.validateReconciliation(
+            rawOutput = rawOutput,
+            expectedCheckIds = existing.draft.pendingChecks.map { it.id }.toSet(),
+        )
+        val reconciliation = recValidation.parsed ?: throw IllegalStateException(
+            "Reconciliation output failed ReconciliationResultV1 validation: " +
+                (recValidation.schemaErrors + recValidation.semanticErrors).joinToString("; "),
+        )
+
+        val nextStatus = when (reconciliation.status) {
+            "rewritten_premise_changed" -> OfflineDraftStatus.RECONCILED_PREMISE_FLIP
+            else -> OfflineDraftStatus.RECONCILED_SLOTS
+        }
+        queueRepository.saveReconciliation(
+            turnId = turnId,
+            reconciliation = reconciliation,
+            status = nextStatus,
+            reconcileLatencyMs = reconcileLatencyMs,
+        )
+
+        val updatedRecord = existing.copy(
+            status = nextStatus,
+            checks = updatedChecks,
+            reconciliation = reconciliation,
+            reconcileLatencyMs = reconcileLatencyMs,
+        )
+        val diff = OfflineDiffBuilder.buildLineDiff(
+            before = existing.draft.draftMarkdown,
+            after = reconciliation.updatedMarkdown,
+        )
+        OfflineFirstTurnResult(
+            record = updatedRecord,
+            diffLines = diff,
+            warnings = warnings,
+        )
+    }
+
+    fun loadPersistedDrafts(limit: Int = 25): List<OfflineFirstTurnResult> =
+        queueRepository.listDrafts(limit).map { rec ->
+            val diff = rec.reconciliation?.let { reconciled ->
+                OfflineDiffBuilder.buildLineDiff(rec.draft.draftMarkdown, reconciled.updatedMarkdown)
+            }.orEmpty()
+            OfflineFirstTurnResult(record = rec, diffLines = diff)
+        }
+
+    private fun scoreWithCalibrator(
+        draft: OfflineDraftResponse,
+        userPrompt: String,
+        meanLogprob: Double?,
+        maxEntropy: Double?,
+        prefix8Entropy: Double?,
+    ): CalibrationDecision {
+        val calibrator = calibratorProvider()
+        if (calibrator != null) {
+            val fallbackEntropy = meanLogprob?.let { (-it).coerceIn(0.0, 5.0) }
+            return calibrator.scoreDraft(
+                draft = draft,
+                userPrompt = userPrompt,
+                maxEntropy = maxEntropy ?: fallbackEntropy,
+                prefix8Entropy = prefix8Entropy ?: fallbackEntropy,
+            )
+        }
+        val prob = draft.offlineUncertainty.coerceIn(0.0, 1.0)
+        val action = when {
+            prob >= 0.65 || draft.pendingChecks.isNotEmpty() -> "defer_or_flag"
+            prob >= 0.25 -> "background_verify"
+            else -> "answer_local"
+        }
+        return CalibrationDecision(
+            rawProbability = prob,
+            calibratedProbability = prob,
+            action = action,
+            latencyMs = 0.0,
+        )
+    }
+}

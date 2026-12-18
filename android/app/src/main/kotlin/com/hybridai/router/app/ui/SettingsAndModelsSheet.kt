@@ -1,5 +1,6 @@
 package com.hybridai.router.app.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalEngineRuntimeKind
 import com.hybridai.router.ondevice.ModelSpec
 import java.util.Locale
 
@@ -67,6 +69,10 @@ fun SettingsAndModelsSheet(
     onSideloadPathChanged: (String) -> Unit,
     onRegisterSideload: () -> Unit,
     onExportTelemetry: () -> Unit,
+    onSelectLocalRuntime: (LocalEngineRuntimeKind) -> Unit = {},
+    onLlamaServerUrlChanged: (String) -> Unit = {},
+    onConnectLlamaServer: () -> Unit = {},
+    onGgufDownloadUrlChanged: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -172,12 +178,56 @@ fun SettingsAndModelsSheet(
 
             HorizontalDivider()
 
-            // Section 2: On-Device Model Manager
+            // Section 2: On-Device Model Manager & Local Runtime
             Text(
-                text = "On-Device Models (LiteRT-LM)",
+                text = "Local Model Runtime & Models",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LocalEngineRuntimeKind.entries.forEach { runtime ->
+                    FilterChip(
+                        selected = settings.localEngineRuntime == runtime,
+                        onClick = { onSelectLocalRuntime(runtime) },
+                        label = { Text(runtime.displayLabel, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+            if (settings.localEngineRuntime == LocalEngineRuntimeKind.LLAMA_SERVER_HTTP) {
+                OutlinedTextField(
+                    value = settings.llamaServerBaseUrl,
+                    onValueChange = onLlamaServerUrlChanged,
+                    label = { Text("llama-server URL (ADB reverse or LAN)") },
+                    supportingText = {
+                        Text("Tip: run `adb reverse tcp:8080 tcp:8080` and connect to http://127.0.0.1:8080/v1")
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(onClick = onConnectLlamaServer) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Connect llama-server")
+                    }
+                    OutlinedButton(onClick = onUnloadModel) {
+                        Text("Disconnect")
+                    }
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -198,9 +248,18 @@ fun SettingsAndModelsSheet(
             OutlinedTextField(
                 value = settings.hfToken,
                 onValueChange = onHfTokenChanged,
-                label = { Text("HuggingFace Token (for gated Gemma 3)") },
+                label = { Text("HuggingFace Token (optional, for private/gated models)") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = settings.ggufDownloadUrl,
+                onValueChange = onGgufDownloadUrlChanged,
+                label = { Text("Offline-First GGUF Download URL (HTTPS / Hugging Face)") },
+                placeholder = { Text("https://huggingface.co/.../qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf") },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -232,7 +291,7 @@ fun SettingsAndModelsSheet(
 
             // Sideload registration
             Text(
-                text = "Sideload Local .litertlm File",
+                text = "Sideload Local .litertlm or .gguf File",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -246,7 +305,7 @@ fun SettingsAndModelsSheet(
             OutlinedTextField(
                 value = settings.sideloadPathInput,
                 onValueChange = onSideloadPathChanged,
-                label = { Text("Absolute .litertlm File Path") },
+                label = { Text("Absolute .litertlm or .gguf File Path") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

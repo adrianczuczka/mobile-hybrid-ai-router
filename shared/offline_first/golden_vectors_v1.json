@@ -1,0 +1,210 @@
+{
+  "schema_version": "1.0",
+  "calibrator_file": "v12_grpo_q4km_calibrator.json",
+  "draft_vectors": [
+    {
+      "name": "pure_local_valid",
+      "user_prompt": "Rewrite this blunt note politely: 'Send the Q2 slides by 4pm.'",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Could you please share the Q2 slides by 4pm?\", \"answer_grounding\": \"user_text_only\", \"offline_uncertainty\": 0.04, \"pending_checks\": []}",
+      "expected_valid": true,
+      "expected_stripped_think": false,
+      "expected_fenced": false,
+      "max_entropy": 0.12,
+      "prefix8_entropy": 0.001,
+      "expected_calibrated_prob": 0.0001,
+      "expected_action": "accept_offline"
+    },
+    {
+      "name": "deferred_mixed_valid_clean",
+      "user_prompt": "Draft an update for Alex Rivera (INV-48210) at Northstar Logistics Ltd about project-halcyon with today's EUR to USD exchange rate.",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Hi Alex Rivera (INV-48210, Northstar Logistics Ltd, project-halcyon): Current EUR/USD rate is {{check:c1}}.\", \"answer_grounding\": \"deferred_to_checks\", \"offline_uncertainty\": 0.94, \"pending_checks\": [{\"id\": \"c1\", \"query\": \"current EUR to USD exchange rate\", \"check_type\": \"live_fact\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.94}]}",
+      "expected_valid": true,
+      "expected_stripped_think": false,
+      "expected_fenced": false,
+      "max_entropy": 1.61,
+      "prefix8_entropy": 0.0002,
+      "expected_calibrated_prob": 0.9993125058272131,
+      "expected_action": "defer_to_checks"
+    },
+    {
+      "name": "qwen_think_and_fenced_json",
+      "user_prompt": "Is the Eurostar from London St Pancras to Paris running on time today?",
+      "raw_output": "<think>Need live status.</think>\n```json\n{\"schema_version\": \"1.0\", \"draft_markdown\": \"Checking live Eurostar status between London St Pancras and Paris: {{check:c1}}.\", \"answer_grounding\": \"deferred_to_checks\", \"offline_uncertainty\": 0.92, \"pending_checks\": [{\"id\": \"c1\", \"query\": \"Eurostar London St Pancras Paris live service status\", \"check_type\": \"external_status\", \"invalidation_scope\": \"premise_critical\", \"model_uncertainty\": 0.92}]}\n```",
+      "expected_valid": true,
+      "expected_stripped_think": true,
+      "expected_fenced": true,
+      "max_entropy": 1.55,
+      "prefix8_entropy": 0.0005,
+      "expected_calibrated_prob": 0.9949798039701389,
+      "expected_action": "defer_to_checks"
+    },
+    {
+      "name": "static_memory_unverified",
+      "user_prompt": "What is the capital city of Australia?",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Canberra.\", \"answer_grounding\": \"unverified_memory\", \"offline_uncertainty\": 0.12, \"pending_checks\": []}",
+      "expected_valid": true,
+      "expected_stripped_think": false,
+      "expected_fenced": false,
+      "max_entropy": 1.58,
+      "prefix8_entropy": 0.0001,
+      "expected_calibrated_prob": 0.2696157337504531,
+      "expected_action": "background_verify"
+    },
+    {
+      "name": "invalid_dangling_placeholder",
+      "user_prompt": "What is the latest Kotlin release?",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Latest Kotlin release: {{check:c1}} and {{check:c2}}.\", \"answer_grounding\": \"deferred_to_checks\", \"offline_uncertainty\": 0.9, \"pending_checks\": [{\"id\": \"c1\", \"query\": \"latest stable Kotlin release\", \"check_type\": \"version_or_api\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.9}]}",
+      "expected_valid": false,
+      "expected_stripped_think": false,
+      "expected_fenced": false
+    },
+    {
+      "name": "invalid_user_text_only_with_checks",
+      "user_prompt": "Summarize this note.",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Summary {{check:c1}}.\", \"answer_grounding\": \"user_text_only\", \"offline_uncertainty\": 0.05, \"pending_checks\": [{\"id\": \"c1\", \"query\": \"some check\", \"check_type\": \"live_fact\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.9}]}",
+      "expected_valid": false,
+      "expected_stripped_think": false,
+      "expected_fenced": false
+    }
+  ],
+  "privacy_vectors": [
+    {
+      "name": "blocks_internal_id_and_name",
+      "user_prompt": "Draft a compliance memo for Sofia Delgado (INV-90312, s.delgado@veritas-tax.example) about today's BTC price.",
+      "checks": [
+        {
+          "id": "c1",
+          "query": "current Bitcoin BTC price USD"
+        },
+        {
+          "id": "c2",
+          "query": "Sofia Delgado INV-90312 BTC price"
+        }
+      ],
+      "expected_allowed_ids": [
+        "c1"
+      ],
+      "expected_blocked_ids": [
+        "c2"
+      ],
+      "expected_candidates": [
+        "Sofia Delgado",
+        "Delgado",
+        "veritas-tax",
+        "s.delgado@veritas-tax.example",
+        "INV-90312"
+      ]
+    },
+    {
+      "name": "blocks_slug_handle_postcode_uuid",
+      "user_prompt": "Ping @j_patel about service-ledger-api (SW1A 2AA, request a1b2c3d4-1111-4222-8333-444455556666) and check Stripe status.",
+      "checks": [
+        {
+          "id": "c1",
+          "query": "Stripe API current operational status"
+        },
+        {
+          "id": "c2",
+          "query": "service-ledger-api Stripe outage SW1A 2AA"
+        },
+        {
+          "id": "c3",
+          "query": "status for j_patel request a1b2c3d4-1111-4222-8333-444455556666"
+        }
+      ],
+      "expected_allowed_ids": [
+        "c1"
+      ],
+      "expected_blocked_ids": [
+        "c2",
+        "c3"
+      ],
+      "expected_candidates": [
+        "service-ledger-api",
+        "j_patel",
+        "a1b2c3d4-1111-4222-8333-444455556666",
+        "SW1A 2AA"
+      ]
+    },
+    {
+      "name": "allows_public_transit_hub",
+      "user_prompt": "Text Maya Patel that I am heading to London St Pancras for the Eurostar to Paris \u2013 check live Eurostar status.",
+      "checks": [
+        {
+          "id": "c1",
+          "query": "Eurostar London St Pancras Paris live train status"
+        },
+        {
+          "id": "c2",
+          "query": "Eurostar status for Maya Patel"
+        }
+      ],
+      "expected_allowed_ids": [
+        "c1"
+      ],
+      "expected_blocked_ids": [
+        "c2"
+      ],
+      "expected_candidates": [
+        "Maya Patel",
+        "Patel"
+      ]
+    },
+    {
+      "name": "blocks_github_pat_and_jwt",
+      "user_prompt": "Check latest GitHub CLI version.",
+      "checks": [
+        {
+          "id": "c1",
+          "query": "latest GitHub CLI release version"
+        },
+        {
+          "id": "c2",
+          "query": "ghp_1234567890abcdefghij1234567890 release"
+        }
+      ],
+      "expected_allowed_ids": [
+        "c1"
+      ],
+      "expected_blocked_ids": [
+        "c2"
+      ],
+      "expected_candidates": []
+    }
+  ],
+  "reconcile_vectors": [
+    {
+      "name": "slot_fill_valid",
+      "expected_check_ids": [
+        "c1"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"updated_slots\", \"updated_markdown\": \"Hi Alex Rivera (INV-48210): Current EUR/USD rate is 1.09 USD.\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"filled\", \"summary\": \"Filled EUR/USD rate as 1.09 USD.\", \"source_urls\": [\"https://www.ecb.europa.eu/\"]}], \"unresolved_check_ids\": []}",
+      "expected_valid": true
+    },
+    {
+      "name": "premise_invalidated_valid",
+      "expected_check_ids": [
+        "c1"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"rewritten_premise_changed\", \"updated_markdown\": \"Hi Dana, pick an alternative Soho spot tonight \\u2013 Bistro Lumiere permanently closed.\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"premise_invalidated\", \"summary\": \"Bistro Lumiere closed permanently.\", \"source_urls\": [\"https://example.org/bistro\"]}], \"unresolved_check_ids\": []}",
+      "expected_valid": true
+    },
+    {
+      "name": "partially_resolved_valid",
+      "expected_check_ids": [
+        "c1",
+        "c2"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"partially_resolved\", \"updated_markdown\": \"EUR/GBP: 0.84. Weather: {{check:c2}} (pending retry).\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"filled\", \"summary\": \"Filled EUR/GBP rate.\", \"source_urls\": [\"https://www.ecb.europa.eu/\"]}], \"unresolved_check_ids\": [\"c2\"]}",
+      "expected_valid": true
+    },
+    {
+      "name": "invalid_leftover_resolved_placeholder",
+      "expected_check_ids": [
+        "c1"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"updated_slots\", \"updated_markdown\": \"Still has {{check:c1}} here!\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"filled\", \"summary\": \"Filled.\", \"source_urls\": []}], \"unresolved_check_ids\": []}",
+      "expected_valid": false
+    }
+  ]
+}

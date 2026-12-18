@@ -4,14 +4,24 @@ import android.content.Context
 import com.hybridai.router.app.network.CloudBackendConfig
 import com.hybridai.router.app.network.CloudResearchClient
 import com.hybridai.router.app.network.CloudResearchGateway
+import com.hybridai.router.app.offlinefirst.LiveOfflineCheckSearchGateway
+import com.hybridai.router.app.offlinefirst.OfflineCheckSearchClient
+import com.hybridai.router.app.offlinefirst.OfflineFirstCoordinator
+import com.hybridai.router.app.offlinefirst.OfflineQueueRepository
+import com.hybridai.router.app.offlinefirst.SqliteOfflineDraftQueueStore
 import com.hybridai.router.app.orchestrator.HybridQueryOrchestrator
 import com.hybridai.router.core.HybridRouterEngine
 import com.hybridai.router.core.ModelLoader
 import com.hybridai.router.core.PayloadAwareModelLoader
 import com.hybridai.router.core.PayloadAwareRouterClassifier
+import com.hybridai.router.offlinefirst.OfflineUncertaintyCalibrator
 import com.hybridai.router.ondevice.LiteRtLmEngine
+import com.hybridai.router.ondevice.LlamaCppJniEngine
+import com.hybridai.router.ondevice.LocalEngineRuntimeKind
 import com.hybridai.router.ondevice.LocalLlmEngine
 import com.hybridai.router.ondevice.ModelManager
+import com.hybridai.router.ondevice.OpenAiCompatLocalLlmEngine
+import com.hybridai.router.ondevice.SwitchableLocalLlmEngine
 import com.hybridai.router.ondevice.toLocalEngineContext
 import com.hybridai.router.telemetry.DeviceContextCollector
 import com.hybridai.router.telemetry.InferenceMetricsTracker
@@ -72,7 +82,13 @@ class AppContainer internal constructor(
     private val payloadAwareClassifierLoader: () -> PayloadAwareRouterClassifier? = {
         loadPayloadAwareClassifierFromAssets(applicationContext)
     },
+    private val offlineCalibratorLoader: () -> OfflineUncertaintyCalibrator? = {
+        loadOfflineCalibratorFromAssets(applicationContext)
+    },
 ) : Closeable {
+
+    val switchableLocalLlmEngine: SwitchableLocalLlmEngine?
+        get() = localLlmEngine as? SwitchableLocalLlmEngine
 
     private val lifecycleLock = Any()
     private val started = AtomicBoolean(false)
@@ -86,6 +102,28 @@ class AppContainer internal constructor(
 
     @Volatile
     private var payloadAwareClassifierDeferred: Deferred<PayloadAwareRouterClassifier?>? = null
+
+    private val offlineCalibrator: OfflineUncertaintyCalibrator? by lazy {
+        runCatching { offlineCalibratorLoader() }.getOrNull()
+    }
+
+    val offlineDraftQueueStore: OfflineQueueRepository by lazy {
+        SqliteOfflineDraftQueueStore(applicationContext)
+    }
+
+    val offlineCheckSearchClient: OfflineCheckSearchClient by lazy {
+        LiveOfflineCheckSearchGateway(okHttpClient = okHttpClient)
+    }
+
+    val offlineFirstCoordinator: OfflineFirstCoordinator by lazy {
+        OfflineFirstCoordinator(
+            localLlmEngine = localLlmEngine,
+            queueRepository = offlineDraftQueueStore,
+            searchClient = offlineCheckSearchClient,
+            calibratorProvider = { offlineCalibrator },
+            clock = clock,
+        )
+    }
 
     val telemetryExportDir: File
         get() = File(applicationContext.filesDir, "telemetry")
@@ -183,6 +221,7 @@ class AppContainer internal constructor(
         }
         applicationScope.cancel()
         runCatching { localLlmEngine.close() }
+        runCatching { (offlineDraftQueueStore as? SqliteOfflineDraftQueueStore)?.close() }
         runCatching { okHttpClient.dispatcher.executorService.shutdown() }
         runCatching { okHttpClient.connectionPool.evictAll() }
     }
@@ -190,10 +229,12 @@ class AppContainer internal constructor(
     companion object {
         const val ROUTER_ASSETS_PREFIX: String = "router_model"
         const val ROUTER_V3_ASSETS_PREFIX: String = "router_model_v3"
+        const val OFFLINE_FIRST_ASSETS_PREFIX: String = "offline_first"
+        const val OFFLINE_FIRST_CALIBRATOR_FILENAME: String = "v12_grpo_q4km_calibrator.json"
 
         fun create(
             context: Context,
-            localLlmEngine: LocalLlmEngine = LiteRtLmEngine(),
+            localLlmEngine: LocalLlmEngine? = null,
             okHttpClient: OkHttpClient = CloudResearchClient.defaultOkHttpClient(),
             sessionId: String = newSessionId(),
             applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -202,12 +243,22 @@ class AppContainer internal constructor(
             clock: MonotonicClock = SystemMonotonicClock,
             routerEngineLoader: (() -> HybridRouterEngine)? = null,
             payloadAwareClassifierLoader: (() -> PayloadAwareRouterClassifier?)? = null,
+            offlineCalibratorLoader: (() -> OfflineUncertaintyCalibrator?)? = null,
         ): AppContainer {
             val appContext = context.applicationContext
+            val settingsStore = AppSettingsStore(appContext)
+            val resolvedEngine = localLlmEngine ?: SwitchableLocalLlmEngine(
+                engines = mapOf(
+                    LocalEngineRuntimeKind.LITERT_LM to LiteRtLmEngine(),
+                    LocalEngineRuntimeKind.LLAMA_SERVER_HTTP to OpenAiCompatLocalLlmEngine(okHttpClient),
+                    LocalEngineRuntimeKind.LLAMA_CPP_JNI to LlamaCppJniEngine(),
+                ),
+                initialKind = settingsStore.currentSettings().localEngineRuntime,
+            )
             val collector = DeviceContextCollector(
                 context = appContext,
                 localEngineContextProvider = {
-                    localLlmEngine.availability.value.toLocalEngineContext(localLlmEngine.runtimeId)
+                    resolvedEngine.availability.value.toLocalEngineContext(resolvedEngine.runtimeId)
                 },
                 clock = clock,
             )
@@ -217,12 +268,16 @@ class AppContainer internal constructor(
             )
             return AppContainer(
                 applicationContext = appContext,
-                localLlmEngine = localLlmEngine,
-                modelManager = ModelManager(appContext),
+                localLlmEngine = resolvedEngine,
+                modelManager = ModelManager(
+                    context = appContext,
+                    catalog = com.hybridai.router.ondevice.ModelCatalog.ALL +
+                        com.hybridai.router.ondevice.ModelCatalog.GGUF_MODELS,
+                ),
                 deviceContextCollector = collector,
                 metricsTracker = metricsTracker,
                 telemetryExporter = TelemetryExporter(appContext),
-                settingsStore = AppSettingsStore(appContext),
+                settingsStore = settingsStore,
                 okHttpClient = okHttpClient,
                 sessionId = sessionId,
                 applicationScope = applicationScope,
@@ -232,6 +287,9 @@ class AppContainer internal constructor(
                 routerEngineLoader = routerEngineLoader ?: { loadRouterEngineFromAssets(appContext) },
                 payloadAwareClassifierLoader = payloadAwareClassifierLoader ?: {
                     loadPayloadAwareClassifierFromAssets(appContext)
+                },
+                offlineCalibratorLoader = offlineCalibratorLoader ?: {
+                    loadOfflineCalibratorFromAssets(appContext)
                 },
             )
         }
@@ -267,6 +325,20 @@ class AppContainer internal constructor(
                 verifySha256 = true,
             )
             return PayloadAwareRouterClassifier(artifact)
+        }
+
+        fun loadOfflineCalibratorFromAssets(context: Context): OfflineUncertaintyCalibrator? {
+            val assetPath = "$OFFLINE_FIRST_ASSETS_PREFIX/$OFFLINE_FIRST_CALIBRATOR_FILENAME"
+            val rawText = try {
+                context.assets.open(assetPath)
+                    .bufferedReader(Charsets.UTF_8)
+                    .use { it.readText() }
+            } catch (_: FileNotFoundException) {
+                return null
+            } catch (_: IOException) {
+                return null
+            }
+            return OfflineUncertaintyCalibrator.fromJsonText(rawText)
         }
 
         fun newSessionId(): String =

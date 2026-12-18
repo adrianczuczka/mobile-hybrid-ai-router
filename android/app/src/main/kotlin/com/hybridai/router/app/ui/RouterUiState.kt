@@ -1,5 +1,6 @@
 package com.hybridai.router.app.ui
 
+import com.hybridai.router.app.AppSettingsStore
 import com.hybridai.router.app.BuildConfig
 import com.hybridai.router.app.orchestrator.DemoTelemetryOverride
 import com.hybridai.router.app.orchestrator.DemoTelemetryPreset
@@ -12,6 +13,7 @@ import com.hybridai.router.core.RoutingTarget
 import com.hybridai.router.core.ThermalStatus
 import com.hybridai.router.ondevice.DownloadProgress
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalEngineRuntimeKind
 import com.hybridai.router.ondevice.ModelCatalog
 import com.hybridai.router.ondevice.ModelPreflightResult
 import com.hybridai.router.ondevice.ModelSpec
@@ -27,7 +29,42 @@ enum class RoutingBadgeKind(val label: String) {
     PRIVACY_LOCAL("Privacy · Local"),
     LOCAL_FALLBACK("Cloud Failed · Local"),
     BLOCKED("Blocked"),
+    OFFLINE_DRAFT("Offline Draft · Needs Sync"),
+    RECONCILED_SLOTS("Reconciled · Slots Filled"),
+    RECONCILED_PREMISE_FLIP("Reconciled · Premise Changed"),
 }
+
+data class OfflineCheckUi(
+    val id: String,
+    val query: String,
+    val checkType: String,
+    val invalidationScope: String,
+    val allowedByPrivacyGate: Boolean,
+    val blockReasons: List<String> = emptyList(),
+    val status: String = "pending",
+    val evidenceSummary: String? = null,
+)
+
+data class OfflineDiffLineUi(
+    val prefix: String,
+    val text: String,
+)
+
+data class OfflineFirstTurnUi(
+    val answerGrounding: String,
+    val calibratedProbability: Double,
+    val calibratorAction: String,
+    val calibratorLatencyMs: Double,
+    val checks: List<OfflineCheckUi> = emptyList(),
+    val isReconciled: Boolean = false,
+    val reconciliationMode: String? = null,
+    val premiseInvalidated: Boolean = false,
+    val changeSummary: String? = null,
+    val originalDraftMarkdown: String = "",
+    val diffLines: List<OfflineDiffLineUi> = emptyList(),
+    val isDiffExpanded: Boolean = false,
+    val isSyncing: Boolean = false,
+)
 
 data class FeatureBreakdownUi(
     val name: String,
@@ -70,6 +107,7 @@ data class RationaleUi(
     val coGenSpeculativePrefillUsed: Boolean = false,
     val coGenSpeculativePrefillMs: Double? = null,
     val coGenSpeculativeOverlapSavedMs: Double? = null,
+    val offlineFirst: OfflineFirstTurnUi? = null,
 )
 
 data class CitationUi(
@@ -104,6 +142,7 @@ data class ChatTurnUi(
     val coGenSpeculativePrefillUsed: Boolean = false,
     val coGenSpeculativePrefillMs: Double? = null,
     val coGenSpeculativeOverlapSavedMs: Double? = null,
+    val offlineFirst: OfflineFirstTurnUi? = null,
 )
 
 data class TelemetryHudUi(
@@ -170,6 +209,9 @@ data class SettingsSheetUi(
     val healthStatus: HealthCheckUi = HealthCheckUi.Idle,
     val catalogModels: List<CatalogModelItemUi> = emptyList(),
     val selectedBackend: LlmBackend = LlmBackend.GPU,
+    val localEngineRuntime: LocalEngineRuntimeKind = LocalEngineRuntimeKind.LITERT_LM,
+    val llamaServerBaseUrl: String = AppSettingsStore.DEFAULT_LLAMA_SERVER_URL,
+    val ggufDownloadUrl: String = "",
     val sideloadModelIdInput: String = ModelCatalog.DEFAULT.id,
     val sideloadPathInput: String = "",
     val telemetryExportStatus: TelemetryExportUi = TelemetryExportUi.Idle,

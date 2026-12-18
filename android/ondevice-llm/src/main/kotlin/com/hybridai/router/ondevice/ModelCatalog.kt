@@ -67,13 +67,36 @@ object ModelCatalog {
         quantization = "INT4",
     )
 
+    val OFFLINE_FIRST_QWEN3_4B_Q4KM: ModelSpec = ModelSpec(
+        id = "offline-first-qwen3-4b-v12-q4km",
+        displayName = "Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)",
+        fileName = "qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+        downloadUrl = "", // Paste a direct HTTPS/HuggingFace GGUF URL in Settings or sideload
+        expectedSizeBytes = 2_497_288_224L,
+        sha256 = "8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc",
+        minFreeRamMb = 3584,
+        recommendedMaxTokens = 4096,
+        requiresAuth = false,
+        huggingFaceRepo = "local/offline-first-llm-v12",
+        quantization = "imatrix-Q4_K_M",
+    )
+
     val ALL: List<ModelSpec> = listOf(
         QWEN3_0_6B,
         GEMMA3_1B_IT_INT4,
         GEMMA4_E2B_IT,
     )
 
+    /**
+     * Local GGUF models for `llama-server` HTTP or standalone `llama.cpp` JNI runtimes.
+     * Kept separate from [ALL] so the LiteRT-LM downloadable catalog contract stays unchanged.
+     */
+    val GGUF_MODELS: List<ModelSpec> = listOf(
+        OFFLINE_FIRST_QWEN3_4B_Q4KM,
+    )
+
     val DEFAULT: ModelSpec = QWEN3_0_6B
 
-    fun findById(modelId: String): ModelSpec? = ALL.firstOrNull { it.id == modelId }
+    fun findById(modelId: String): ModelSpec? =
+        (ALL + GGUF_MODELS).firstOrNull { it.id == modelId }
 }

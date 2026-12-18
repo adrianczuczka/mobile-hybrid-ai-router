@@ -85,6 +85,8 @@ sealed interface LocalStreamEvent {
         val totalLatencyMs: Double,
         val decodeTokensPerSec: Double?,
         val meanTokenLogprob: Double? = null,
+        val maxTokenEntropy: Double? = null,
+        val prefix8TokenEntropy: Double? = null,
         val cancelled: Boolean = false,
     ) : LocalStreamEvent
 
@@ -130,6 +132,23 @@ interface LocalLlmEngine : Closeable {
         systemPrompt: String? = null,
         maxTokens: Int = 512,
     ): Flow<LocalStreamEvent>
+
+    /**
+     * Optional constrained-decoding seam for structured contracts (such as `offline-first-llm`
+     * GBNF JSON Schema decoding and Qwen3 thinking suppression). Engines that do not natively
+     * enforce JSON grammars fall back to [generateStream].
+     */
+    fun generateConstrainedStream(
+        prompt: String,
+        systemPrompt: String? = null,
+        maxTokens: Int = 512,
+        jsonSchema: String? = null,
+        disableThinking: Boolean = false,
+    ): Flow<LocalStreamEvent> = generateStream(
+        prompt = prompt,
+        systemPrompt = systemPrompt,
+        maxTokens = maxTokens,
+    )
 
     suspend fun preparePrefilledSession(
         prefaceUserMessage: String,

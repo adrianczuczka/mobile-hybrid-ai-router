@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/adrianczuczka/offline-first-llm/schemas/reconciliation_v1.schema.json",
+  "title": "ReconciliationResultV1",
+  "description": "Structured output produced when merging retrieved internet facts into a prior offline draft.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "updated_markdown",
+    "changes",
+    "unresolved_check_ids"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "verified_no_changes",
+        "updated_slots",
+        "rewritten_premise_changed",
+        "partially_resolved"
+      ]
+    },
+    "updated_markdown": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Reconciled answer incorporating verified facts while preserving private user details."
+    },
+    "changes": {
+      "type": "array",
+      "description": "Itemized summary of how each resolved check affected the offline draft.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "check_id",
+          "outcome",
+          "summary"
+        ],
+        "properties": {
+          "check_id": {
+            "type": "string",
+            "pattern": "^c[0-9]+$"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "filled",
+              "corrected",
+              "premise_invalidated"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "source_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        }
+      }
+    },
+    "unresolved_check_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^c[0-9]+$"
+      },
+      "description": "IDs of checks that failed retrieval or remain pending."
+    }
+  }
+}

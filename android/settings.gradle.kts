@@ -18,6 +18,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "mobile-hybrid-ai-router"
 include(":router-core")
+include(":offline-first-core")
 include(":telemetry")
 include(":ondevice-llm")
 if (file("app/build.gradle.kts").exists()) {

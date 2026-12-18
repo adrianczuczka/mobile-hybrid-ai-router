@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/adrianczuczka/offline-first-llm/schemas/offline_draft_v1.schema.json",
+  "title": "OfflineDraftResponseV1",
+  "description": "Structured offline response containing a usable draft, turn-level grounding and uncertainty probability, and typed privacy-safe pending internet checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "draft_markdown",
+    "answer_grounding",
+    "offline_uncertainty",
+    "pending_checks"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "draft_markdown": {
+      "type": "string",
+      "minLength": 1,
+      "description": "User-facing markdown draft. Deferred values use {{check:<id>}} placeholders matching entries in pending_checks."
+    },
+    "answer_grounding": {
+      "type": "string",
+      "enum": [
+        "user_text_only",
+        "unverified_memory",
+        "deferred_to_checks",
+        "mixed_memory_and_checks"
+      ],
+      "description": "Provenance of the offline draft: derived strictly from user input, relying on unverified model memory, deferred to internet checks, or a mix of both."
+    },
+    "offline_uncertainty": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "description": "Continuous turn-level probability p_needs_check in [0.0, 1.0] that the offline draft is stale or incorrect without internet verification, emitted on every turn including when pending_checks is empty."
+    },
+    "pending_checks": {
+      "type": "array",
+      "description": "Ordered list of privacy-safe external lookups to execute once internet connectivity returns.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "query",
+          "check_type",
+          "invalidation_scope",
+          "model_uncertainty"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^c[0-9]+$"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 240,
+            "description": "Blinded, PII-free search query suitable for external dispatch."
+          },
+          "check_type": {
+            "type": "string",
+            "enum": [
+              "live_fact",
+              "static_verification",
+              "version_or_api",
+              "external_status"
+            ]
+          },
+          "invalidation_scope": {
+            "type": "string",
+            "enum": [
+              "slot_fill",
+              "premise_critical"
+            ],
+            "description": "slot_fill replaces only the placeholder; premise_critical requires re-evaluating or rewriting the whole draft if contradicted."
+          },
+          "model_uncertainty": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "description": "Estimated probability that this specific check is stale or incorrect without internet."
+          }
+        }
+      }
+    }
+  }
+}

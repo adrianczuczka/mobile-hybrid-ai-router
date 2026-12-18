@@ -8,6 +8,9 @@ import com.hybridai.router.app.RouterInitState
 import com.hybridai.router.app.SettingsRepository
 import com.hybridai.router.app.network.CloudResearchClient
 import com.hybridai.router.app.network.CloudResearchGateway
+import com.hybridai.router.app.offlinefirst.OfflineDraftStatus
+import com.hybridai.router.app.offlinefirst.OfflineFirstCoordinator
+import com.hybridai.router.app.offlinefirst.OfflineFirstTurnResult
 import com.hybridai.router.app.orchestrator.DemoTelemetryOverride
 import com.hybridai.router.app.orchestrator.DemoTelemetryPreset
 import com.hybridai.router.app.orchestrator.ExecutionPath
@@ -20,13 +23,17 @@ import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.ReasonCode
 import com.hybridai.router.core.RouteDecision
 import com.hybridai.router.core.RoutingTarget
+import com.hybridai.router.offlinefirst.DiffLineKind
 import com.hybridai.router.ondevice.DownloadProgress
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LlmBackend
+import com.hybridai.router.ondevice.LocalEngineRuntimeKind
 import com.hybridai.router.ondevice.LocalLlmEngine
+import com.hybridai.router.ondevice.LocalModelConfig
 import com.hybridai.router.ondevice.ModelCatalog
 import com.hybridai.router.ondevice.ModelManager
 import com.hybridai.router.ondevice.ModelSpec
+import com.hybridai.router.ondevice.SwitchableLocalLlmEngine
 import com.hybridai.router.telemetry.InferenceMetrics
 import com.hybridai.router.telemetry.TelemetryExporter
 import kotlinx.coroutines.CancellationException
@@ -69,6 +76,7 @@ class RouterViewModel(
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val telemetryPollIntervalMs: Long = DEFAULT_TELEMETRY_POLL_INTERVAL_MS,
     private val unloadModelHandler: suspend () -> Unit = { localLlmEngine.unload() },
+    private val offlineFirstCoordinator: OfflineFirstCoordinator? = null,
 ) : ViewModel() {
 
     private data class TurnExecutionMemory(
@@ -108,6 +116,9 @@ class RouterViewModel(
                 backendBaseUrl = initialSettings.backendBaseUrl,
                 authToken = initialSettings.apiAuthToken,
                 selectedBackend = initialSettings.preferredBackend,
+                localEngineRuntime = initialSettings.localEngineRuntime,
+                llamaServerBaseUrl = initialSettings.llamaServerBaseUrl,
+                ggufDownloadUrl = initialSettings.ggufDownloadUrl,
             ),
             sessionId = sessionId,
             routingStrategy = initialSettings.routingStrategy,
@@ -168,6 +179,7 @@ class RouterViewModel(
 
         refreshTelemetry()
         refreshCatalogModels()
+        hydratePersistedOfflineDrafts()
 
         if (telemetryPollIntervalMs > 0L) {
             viewModelScope.launch {
@@ -277,17 +289,26 @@ class RouterViewModel(
                     for (cleanupJob in priorCleanupJobs) {
                         cleanupJob.join()
                     }
-                    orchestrator.executeQuery(
-                        rawPrompt = rawPrompt,
-                        privacyMode = privacyMode,
-                        enableCascade = true,
-                        demoOverride = demoOverride,
-                        turnId = turnId,
-                        onUpdate = { update ->
-                            applyExecutionUpdate(rawPrompt = rawPrompt, update = update, activeCtx = ctx)
-                        },
-                        routingStrategy = routingStrategy,
-                    )
+                    if (routingStrategy == RoutingStrategy.OFFLINE_FIRST_RECONCILE && offlineFirstCoordinator != null) {
+                        runOfflineFirstDraft(
+                            turnId = turnId,
+                            rawPrompt = rawPrompt,
+                            privacyMode = privacyMode,
+                            activeCtx = ctx,
+                        )
+                    } else {
+                        orchestrator.executeQuery(
+                            rawPrompt = rawPrompt,
+                            privacyMode = privacyMode,
+                            enableCascade = true,
+                            demoOverride = demoOverride,
+                            turnId = turnId,
+                            onUpdate = { update ->
+                                applyExecutionUpdate(rawPrompt = rawPrompt, update = update, activeCtx = ctx)
+                            },
+                            routingStrategy = routingStrategy,
+                        )
+                    }
                 } catch (_: CancellationException) {
                     synchronized(queryStateLock) {
                         if (ctx.cancelHandled.compareAndSet(false, true)) {
@@ -514,6 +535,238 @@ class RouterViewModel(
         }
     }
 
+    fun toggleOfflineDiffExpanded(turnId: String) {
+        _uiState.update { current ->
+            current.copy(
+                turns = current.turns.map { turn ->
+                    val offline = turn.offlineFirst
+                    if (turn.id == turnId && offline != null) {
+                        turn.copy(offlineFirst = offline.copy(isDiffExpanded = !offline.isDiffExpanded))
+                    } else {
+                        turn
+                    }
+                },
+            )
+        }
+    }
+
+    fun syncAndReconcileOfflineTurn(
+        turnId: String,
+        manualFactOverrides: Map<String, String> = emptyMap(),
+    ) {
+        val coordinator = offlineFirstCoordinator ?: return
+        var jobToStart: Job? = null
+        var bannerError: String? = null
+
+        synchronized(queryStateLock) {
+            if (activeQuery != null) {
+                bannerError = "Wait for or cancel the current query first."
+                return@synchronized
+            }
+            if (!viewModelScope.isActive) return@synchronized
+
+            val isOnline = _uiState.value.telemetryHud.isOnline
+            val ctx = ActiveQueryContext(turnId = turnId, isDeepen = false)
+            val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val result = withContext(ioDispatcher) {
+                        coordinator.syncAndReconcile(
+                            turnId = turnId,
+                            isOnline = isOnline,
+                            manualFactOverrides = manualFactOverrides,
+                            onStage = { stage ->
+                                _uiState.update { current ->
+                                    current.copy(
+                                        turns = current.turns.map { t ->
+                                            if (t.id == turnId) {
+                                                t.copy(
+                                                    streamingStage = stage,
+                                                    isStreaming = true,
+                                                    offlineFirst = t.offlineFirst?.copy(isSyncing = true),
+                                                )
+                                            } else {
+                                                t
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    result.fold(
+                        onSuccess = { snapshot ->
+                            val updatedTurn = mapOfflineSnapshotToTurnUi(
+                                snapshot = snapshot,
+                                privacyMode = _uiState.value.privacyMode,
+                                expandDiffByDefault = true,
+                            )
+                            _uiState.update { current ->
+                                current.copy(
+                                    turns = current.turns.map { t ->
+                                        if (t.id == turnId) {
+                                            updatedTurn.copy(isRationaleExpanded = t.isRationaleExpanded)
+                                        } else {
+                                            t
+                                        }
+                                    },
+                                    bannerMessage = null,
+                                )
+                            }
+                        },
+                        onFailure = { err ->
+                            _uiState.update { current ->
+                                current.copy(
+                                    turns = current.turns.map { t ->
+                                        if (t.id == turnId) {
+                                            t.copy(
+                                                isStreaming = false,
+                                                streamingStage = null,
+                                                errorMessage = err.message ?: "Offline reconciliation failed.",
+                                                offlineFirst = t.offlineFirst?.copy(isSyncing = false),
+                                            )
+                                        } else {
+                                            t
+                                        }
+                                    },
+                                )
+                            }
+                        },
+                    )
+                } finally {
+                    releaseActiveQuery(ctx)
+                    refreshTelemetryInternal()
+                }
+            }
+            ctx.job = job
+            activeQuery = ctx
+            _uiState.update { current ->
+                current.copy(
+                    isQueryRunning = true,
+                    bannerMessage = null,
+                    turns = current.turns.map { t ->
+                        if (t.id == turnId) {
+                            t.copy(
+                                isStreaming = true,
+                                streamingStage = "Syncing privacy-approved checks...",
+                                errorMessage = null,
+                                offlineFirst = t.offlineFirst?.copy(isSyncing = true),
+                            )
+                        } else {
+                            t
+                        }
+                    },
+                )
+            }
+            jobToStart = job
+        }
+
+        if (bannerError != null) {
+            _uiState.update { it.copy(bannerMessage = bannerError) }
+            return
+        }
+        jobToStart?.start()
+    }
+
+    fun selectLocalEngineRuntime(runtime: LocalEngineRuntimeKind) {
+        settingsRepository.updateLocalEngineRuntime(runtime)
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    localEngineRuntime = runtime,
+                    modelActionError = null,
+                    modelActionNotice = "Selected ${runtime.displayLabel}.",
+                ),
+            )
+        }
+        viewModelScope.launch {
+            (localLlmEngine as? SwitchableLocalLlmEngine)?.selectRuntime(runtime)
+            refreshCatalogModelsInternal()
+            refreshTelemetryInternal()
+        }
+    }
+
+    fun updateLlamaServerBaseUrl(url: String) {
+        settingsRepository.updateLlamaServerBaseUrl(url)
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(llamaServerBaseUrl = url),
+            )
+        }
+    }
+
+    fun updateGgufDownloadUrl(url: String) {
+        settingsRepository.updateGgufDownloadUrl(url)
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(ggufDownloadUrl = url),
+            )
+        }
+    }
+
+    fun connectLlamaServer() {
+        val rawUrl = _uiState.value.settings.llamaServerBaseUrl.trim()
+        val preferredBackend = _uiState.value.settings.selectedBackend
+        if (rawUrl.isEmpty()) {
+            _uiState.update { current ->
+                current.copy(
+                    settings = current.settings.copy(
+                        modelActionError = "Enter a llama-server URL (for example http://127.0.0.1:8080/v1).",
+                        modelActionNotice = null,
+                    ),
+                )
+            }
+            return
+        }
+        settingsRepository.updateLocalEngineRuntime(LocalEngineRuntimeKind.LLAMA_SERVER_HTTP)
+        settingsRepository.updateLlamaServerBaseUrl(rawUrl)
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    localEngineRuntime = LocalEngineRuntimeKind.LLAMA_SERVER_HTTP,
+                    modelActionError = null,
+                    modelActionNotice = "Connecting to llama-server at $rawUrl...",
+                ),
+            )
+        }
+        viewModelScope.launch {
+            (localLlmEngine as? SwitchableLocalLlmEngine)?.selectRuntime(LocalEngineRuntimeKind.LLAMA_SERVER_HTTP)
+            val loadRes = withContext(ioDispatcher) {
+                localLlmEngine.loadModel(
+                    LocalModelConfig(
+                        modelId = ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id,
+                        modelPath = rawUrl,
+                        preferredBackend = preferredBackend,
+                        maxNumTokens = 4096,
+                    ),
+                )
+            }
+            loadRes.fold(
+                onSuccess = {
+                    _uiState.update { current ->
+                        current.copy(
+                            settings = current.settings.copy(
+                                modelActionError = null,
+                                modelActionNotice = "Connected to llama-server ($rawUrl). Ready for Offline-First testing.",
+                            ),
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update { current ->
+                        current.copy(
+                            settings = current.settings.copy(
+                                modelActionError = err.message ?: "Failed to reach llama-server at $rawUrl.",
+                                modelActionNotice = null,
+                            ),
+                        )
+                    }
+                },
+            )
+            refreshCatalogModelsInternal()
+            refreshTelemetryInternal()
+        }
+    }
+
     fun dismissBanner() {
         _uiState.update { it.copy(bannerMessage = null) }
     }
@@ -624,24 +877,41 @@ class RouterViewModel(
 
     fun downloadModel(spec: ModelSpec) {
         val hfToken = _uiState.value.settings.hfToken.trim().takeIf { it.isNotEmpty() }
+        val effectiveSpec = if (spec.fileName.endsWith(".gguf", ignoreCase = true) && spec.downloadUrl.isBlank()) {
+            val customUrl = _uiState.value.settings.ggufDownloadUrl.trim()
+            if (customUrl.isBlank()) {
+                _uiState.update { current ->
+                    current.copy(
+                        settings = current.settings.copy(
+                            modelActionError = "Paste a direct HTTPS or Hugging Face GGUF URL above before downloading ${spec.displayName}.",
+                            modelActionNotice = null,
+                        ),
+                    )
+                }
+                return
+            }
+            spec.copy(downloadUrl = customUrl)
+        } else {
+            spec
+        }
 
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val selfJob = coroutineContext[Job]
             try {
-                downloadProgressMap[spec.id] = DownloadProgress(
-                    modelId = spec.id,
+                downloadProgressMap[effectiveSpec.id] = DownloadProgress(
+                    modelId = effectiveSpec.id,
                     bytesDownloaded = 0L,
-                    totalBytes = spec.expectedSizeBytes,
+                    totalBytes = effectiveSpec.expectedSizeBytes,
                     resumedFromBytes = 0L,
                 )
                 refreshCatalogModelsInternal()
 
                 val result = withContext(ioDispatcher) {
                     modelManager.downloadModel(
-                        spec = spec,
+                        spec = effectiveSpec,
                         authToken = hfToken,
                         onProgress = { progress ->
-                            downloadProgressMap[spec.id] = progress
+                            downloadProgressMap[effectiveSpec.id] = progress
                             updateSingleDownloadProgress(progress)
                         },
                     )
@@ -756,6 +1026,22 @@ class RouterViewModel(
                     )
                 }
                 return@launch
+            }
+
+            // Auto-select the matching runtime based on weight format so users never have to toggle runtimes manually.
+            val targetRuntime = if (config.modelPath.endsWith(".gguf", ignoreCase = true)) {
+                LocalEngineRuntimeKind.LLAMA_CPP_JNI
+            } else {
+                LocalEngineRuntimeKind.LITERT_LM
+            }
+            (localLlmEngine as? SwitchableLocalLlmEngine)?.let { switchable ->
+                if (switchable.activeKind.value != targetRuntime) {
+                    switchable.selectRuntime(targetRuntime)
+                    settingsRepository.updateLocalEngineRuntime(targetRuntime)
+                    _uiState.update { current ->
+                        current.copy(settings = current.settings.copy(localEngineRuntime = targetRuntime))
+                    }
+                }
             }
 
             val loadResult = withContext(ioDispatcher) {
@@ -1014,11 +1300,13 @@ class RouterViewModel(
         }
         val loadingModelId = (engineState as? EngineState.Loading)?.modelId
 
+        val specsToDisplay = ModelCatalog.GGUF_MODELS + ModelCatalog.ALL
+
         val items = withContext(ioDispatcher) {
             val installedMap = runCatching { modelManager.listInstalledModels() }
                 .getOrDefault(emptyList())
                 .associateBy { it.modelId }
-            ModelCatalog.ALL.map { spec ->
+            specsToDisplay.map { spec ->
                 val installed = installedMap[spec.id]
                 val preflight = runCatching { modelManager.checkPreflight(spec) }.getOrNull()
                 val progress = downloadProgressMap[spec.id]
@@ -1321,6 +1609,176 @@ class RouterViewModel(
         )
     }
 
+    private fun hydratePersistedOfflineDrafts() {
+        val coordinator = offlineFirstCoordinator ?: return
+        viewModelScope.launch {
+            val persisted = withContext(ioDispatcher) {
+                runCatching { coordinator.loadPersistedDrafts(limit = 20) }.getOrDefault(emptyList())
+            }
+            if (persisted.isEmpty()) return@launch
+            val privacyMode = _uiState.value.privacyMode
+            val restoredTurns = persisted.map { snapshot ->
+                mapOfflineSnapshotToTurnUi(
+                    snapshot = snapshot,
+                    privacyMode = privacyMode,
+                    expandDiffByDefault = false,
+                )
+            }
+            _uiState.update { current ->
+                val existingIds = current.turns.map { it.id }.toSet()
+                val newTurns = restoredTurns.filter { it.id !in existingIds }
+                if (newTurns.isEmpty()) current else current.copy(turns = newTurns + current.turns)
+            }
+        }
+    }
+
+    private suspend fun runOfflineFirstDraft(
+        turnId: String,
+        rawPrompt: String,
+        privacyMode: PrivacyMode,
+        activeCtx: ActiveQueryContext,
+    ) {
+        val coordinator = offlineFirstCoordinator ?: return
+        val result = withContext(ioDispatcher) {
+            coordinator.draftOffline(
+                turnId = turnId,
+                userPrompt = rawPrompt,
+                onStage = { stage ->
+                    if (!activeCtx.cancelHandled.get()) {
+                        _uiState.update { current ->
+                            current.copy(
+                                turns = current.turns.map { t ->
+                                    if (t.id == turnId) t.copy(streamingStage = stage) else t
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        if (activeCtx.cancelHandled.get()) return
+        result.fold(
+            onSuccess = { snapshot ->
+                val turnUi = mapOfflineSnapshotToTurnUi(
+                    snapshot = snapshot,
+                    privacyMode = privacyMode,
+                    expandDiffByDefault = false,
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        turns = current.turns.map { t -> if (t.id == turnId) turnUi else t },
+                    )
+                }
+            },
+            onFailure = { err ->
+                finalizeUnexpectedTurnError(
+                    turnId = turnId,
+                    message = err.message ?: "Offline-First draft failed.",
+                )
+            },
+        )
+    }
+
+    private fun mapOfflineSnapshotToTurnUi(
+        snapshot: OfflineFirstTurnResult,
+        privacyMode: PrivacyMode,
+        expandDiffByDefault: Boolean,
+    ): ChatTurnUi {
+        val rec = snapshot.record
+        val badge = when (rec.status) {
+            OfflineDraftStatus.LOCAL_COMPLETE -> RoutingBadgeKind.LOCAL
+            OfflineDraftStatus.DRAFT_NEEDS_CHECK -> RoutingBadgeKind.OFFLINE_DRAFT
+            OfflineDraftStatus.RECONCILED_SLOTS -> RoutingBadgeKind.RECONCILED_SLOTS
+            OfflineDraftStatus.RECONCILED_PREMISE_FLIP -> RoutingBadgeKind.RECONCILED_PREMISE_FLIP
+        }
+        val answerText = rec.reconciliation?.updatedMarkdown ?: rec.draft.draftMarkdown
+        val citations = rec.checks
+            .flatMap { it.evidence }
+            .filter { it.sourceUrl.isNotBlank() }
+            .distinctBy { it.sourceUrl }
+            .mapIndexed { idx, ev ->
+                val domain = runCatching { java.net.URI(ev.sourceUrl).host.orEmpty() }.getOrDefault("")
+                CitationUi(
+                    index = idx + 1,
+                    title = ev.title.ifBlank { ev.query },
+                    url = ev.sourceUrl,
+                    domain = domain,
+                    snippet = ev.snippet,
+                    fetched = true,
+                )
+            }
+        val checkUis = rec.checks.map { c ->
+            OfflineCheckUi(
+                id = c.id,
+                query = c.query,
+                checkType = c.checkType,
+                invalidationScope = c.invalidationScope,
+                allowedByPrivacyGate = c.allowedByPrivacyGate,
+                blockReasons = c.blockReasons,
+                status = c.status,
+                evidenceSummary = c.evidence.firstOrNull()?.snippet?.take(140),
+            )
+        }
+        val diffUis = snapshot.diffLines.map { d ->
+            val prefix = when (d.kind) {
+                DiffLineKind.REMOVED -> "-"
+                DiffLineKind.ADDED -> "+"
+                DiffLineKind.UNCHANGED -> " "
+            }
+            OfflineDiffLineUi(prefix = prefix, text = d.text)
+        }
+        val changeSummary = rec.reconciliation?.changes
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString(" · ") { "${it.checkId} (${it.outcome}): ${it.summary}" }
+        val premiseInvalidated = rec.reconciliation?.status == "rewritten_premise_changed" ||
+            rec.reconciliation?.changes?.any { it.outcome == "contradicted_premise" } == true
+        val offlineUi = OfflineFirstTurnUi(
+            answerGrounding = rec.draft.answerGrounding,
+            calibratedProbability = rec.calibratedProbability,
+            calibratorAction = rec.calibratorAction,
+            calibratorLatencyMs = rec.calibratorLatencyMs,
+            checks = checkUis,
+            isReconciled = rec.reconciliation != null,
+            reconciliationMode = rec.reconciliation?.status,
+            premiseInvalidated = premiseInvalidated,
+            changeSummary = changeSummary,
+            originalDraftMarkdown = rec.draft.draftMarkdown,
+            diffLines = diffUis,
+            isDiffExpanded = expandDiffByDefault && diffUis.isNotEmpty(),
+            isSyncing = false,
+        )
+        val rationale = RationaleUi(
+            primaryReason = rec.reconciliation?.status ?: rec.draft.answerGrounding,
+            explanation = changeSummary
+                ?: "Offline-First v1.2 draft generated locally (${rec.checks.size} check(s), " +
+                "calibrated p_needs_check=${String.format(java.util.Locale.ROOT, "%.3f", rec.calibratedProbability)}).",
+            policyLevel = "OFFLINE_FIRST_V12",
+            routerMs = rec.calibratorLatencyMs,
+            totalMs = rec.reconcileLatencyMs ?: rec.draftLatencyMs,
+            localAttemptMs = rec.draftLatencyMs,
+            estimatedCostUsd = 0.0,
+            actualCostUsd = 0.0,
+            modelId = rec.modelId,
+            backend = rec.runtimeId,
+            routingStrategyLabel = RoutingStrategy.OFFLINE_FIRST_RECONCILE.displayLabel,
+        )
+        return ChatTurnUi(
+            id = rec.turnId,
+            prompt = rec.userPrompt,
+            answer = answerText,
+            streamingStage = null,
+            badge = badge,
+            routeTarget = RoutingTarget.LOCAL,
+            rationale = rationale,
+            citations = citations,
+            canDeepenInCloud = false,
+            isStreaming = false,
+            warnings = snapshot.warnings,
+            privacyModeUsed = privacyMode,
+            offlineFirst = offlineUi,
+        )
+    }
+
     private fun formatEngineStateLabel(state: EngineState): Pair<String, Boolean> =
         when (state) {
             EngineState.Unloaded -> "Local: Unloaded" to false
@@ -1358,6 +1816,7 @@ class RouterViewModel(
                 ioDispatcher = container.ioDispatcher,
                 defaultDispatcher = container.defaultDispatcher,
                 unloadModelHandler = { container.unloadLocalModelAsync().join() },
+                offlineFirstCoordinator = container.offlineFirstCoordinator,
             ) as T
         }
     }

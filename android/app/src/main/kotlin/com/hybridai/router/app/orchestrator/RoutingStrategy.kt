@@ -51,6 +51,11 @@ enum class RoutingStrategy(
         displayLabel = "Co-Gen Split",
         description = "Private+Freshness split: minimal public fact in cloud, private synthesis on-device",
     ),
+    OFFLINE_FIRST_RECONCILE(
+        wireValue = "offline_first_reconcile",
+        displayLabel = "Offline-First",
+        description = "Instant local draft with {{check}} slots, privacy firewall, and online diff reconcile",
+    ),
     ;
 
     companion object {

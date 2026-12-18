@@ -1,0 +1,474 @@
+#include <jni.h>
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#define LOG_TAG "LlamaOfflineJni"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#else
+#include <cstdio>
+#define LOGI(...) do { std::fprintf(stderr, "[LlamaOfflineJni INFO] " __VA_ARGS__); std::fprintf(stderr, "\n"); } while (0)
+#define LOGE(...) do { std::fprintf(stderr, "[LlamaOfflineJni ERROR] " __VA_ARGS__); std::fprintf(stderr, "\n"); } while (0)
+#endif
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <limits>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "llama.h"
+#include "json.h"
+#include "json-schema-to-grammar.h"
+
+namespace {
+
+struct OfflineLlamaSession {
+    llama_model * model = nullptr;
+    llama_context * ctx = nullptr;
+    int32_t n_ctx = 4096;
+    std::atomic<bool> cancel_requested{false};
+    std::mutex generate_mutex;
+
+    ~OfflineLlamaSession() {
+        std::lock_guard<std::mutex> lock(generate_mutex);
+        if (ctx != nullptr) {
+            llama_free(ctx);
+            ctx = nullptr;
+        }
+        if (model != nullptr) {
+            llama_model_free(model);
+            model = nullptr;
+        }
+    }
+};
+
+std::string jstring_to_utf8(JNIEnv * env, jstring value) {
+    if (value == nullptr) return "";
+    const char * chars = env->GetStringUTFChars(value, nullptr);
+    if (chars == nullptr) return "";
+    std::string out(chars);
+    env->ReleaseStringUTFChars(value, chars);
+    return out;
+}
+
+/**
+ * Extracts the largest valid UTF-8 prefix from [buf] so JNI NewStringUTF never receives
+ * a truncated multi-byte character (which triggers CheckJNI aborts on Android ART).
+ * Any incomplete trailing UTF-8 bytes remain in [buf] for the next token.
+ */
+std::string pop_valid_utf8_prefix(std::string & buf) {
+    if (buf.empty()) return "";
+    const size_t n = buf.size();
+    size_t i = 0;
+    size_t valid_end = 0;
+    while (i < n) {
+        const unsigned char c = static_cast<unsigned char>(buf[i]);
+        size_t seq_len = 1;
+        if ((c & 0x80) == 0x00) {
+            seq_len = 1;
+        } else if ((c & 0xE0) == 0xC0) {
+            seq_len = 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            seq_len = 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            seq_len = 4;
+        } else {
+            // Invalid leading byte; replace with '?' so UTF-8 stays clean
+            buf[i] = '?';
+            seq_len = 1;
+        }
+        if (i + seq_len > n) {
+            break;  // Incomplete multi-byte sequence at tail; wait for next token
+        }
+        bool ok = true;
+        for (size_t k = 1; k < seq_len; ++k) {
+            if ((static_cast<unsigned char>(buf[i + k]) & 0xC0) != 0x80) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) {
+            buf[i] = '?';
+            i += 1;
+        } else {
+            i += seq_len;
+        }
+        valid_end = i;
+    }
+    if (valid_end == 0) return "";
+    std::string ready = buf.substr(0, valid_end);
+    buf.erase(0, valid_end);
+    return ready;
+}
+
+/**
+ * Computes exact natural-log Shannon entropy H(p) and chosen-token logprob log(p[tok])
+ * from the raw vocabulary logits at the last decoded position.
+ */
+void compute_token_uncertainty(
+    const float * logits,
+    int32_t n_vocab,
+    llama_token chosen_token,
+    double & out_logprob,
+    double & out_entropy
+) {
+    out_logprob = 0.0;
+    out_entropy = 0.0;
+    if (logits == nullptr || n_vocab <= 0) return;
+
+    float max_logit = -std::numeric_limits<float>::infinity();
+    for (int32_t v = 0; v < n_vocab; ++v) {
+        if (logits[v] > max_logit) {
+            max_logit = logits[v];
+        }
+    }
+    if (!std::isfinite(max_logit)) return;
+
+    double sum_exp = 0.0;
+    double weighted_logit = 0.0;
+    for (int32_t v = 0; v < n_vocab; ++v) {
+        const double shifted = static_cast<double>(logits[v] - max_logit);
+        if (shifted < -30.0) continue;  // exp(-30) < 1e-13; negligible contribution
+        const double e = std::exp(shifted);
+        sum_exp += e;
+        weighted_logit += e * shifted;
+    }
+    if (sum_exp <= 0.0) return;
+
+    const double log_z = std::log(sum_exp);
+    out_entropy = std::max(0.0, log_z - (weighted_logit / sum_exp));
+    if (chosen_token >= 0 && chosen_token < n_vocab) {
+        out_logprob = static_cast<double>(logits[chosen_token] - max_logit) - log_z;
+    }
+}
+
+std::string format_qwen3_chat(
+    const std::string & system_prompt,
+    const std::string & user_prompt,
+    bool disable_thinking
+) {
+    std::string prompt;
+    if (!system_prompt.empty()) {
+        prompt += "<|im_start|>system\n" + system_prompt + "<|im_end|>\n";
+    }
+    prompt += "<|im_start|>user\n" + user_prompt + "<|im_end|>\n<|im_start|>assistant\n";
+    if (disable_thinking) {
+        // Matches Qwen3 enable_thinking=False chat template prefix
+        prompt += "<think>\n\n</think>\n\n";
+    }
+    return prompt;
+}
+
+void batch_set_tokens(
+    llama_batch_ext * batch,
+    const llama_token * tokens,
+    int32_t n_tokens,
+    llama_pos pos_0
+) {
+    llama_batch_ext_clear(batch);
+    for (int32_t i = 0; i < n_tokens; ++i) {
+        const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
+        const llama_pos pos = pos_0 + i;
+        llama_batch_ext_set_pos(batch, idx, &pos);
+    }
+    if (n_tokens > 0) {
+        llama_batch_ext_set_output_logits(batch, n_tokens - 1, true);
+    }
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL
+Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeLoadModel(
+    JNIEnv * env,
+    jobject /* thiz */,
+    jstring j_model_path,
+    jint n_ctx,
+    jint n_threads,
+    jint n_gpu_layers
+) {
+    static std::once_flag backend_init_flag;
+    std::call_once(backend_init_flag, []() {
+        llama_backend_init();
+    });
+
+    const std::string model_path = jstring_to_utf8(env, j_model_path);
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = n_gpu_layers;
+    llama_model * model = llama_model_load_from_file(model_path.c_str(), mparams);
+    if (model == nullptr) {
+        LOGE("Failed to load GGUF model: %s", model_path.c_str());
+        return 0L;
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = n_ctx > 0 ? n_ctx : 4096;
+    cparams.n_threads = n_threads > 0 ? n_threads : 4;
+    cparams.n_threads_batch = cparams.n_threads;
+
+    llama_context * ctx = llama_init_from_model(model, cparams);
+    if (ctx == nullptr) {
+        LOGE("Failed to initialize llama_context for: %s", model_path.c_str());
+        llama_model_free(model);
+        return 0L;
+    }
+
+    auto * session = new OfflineLlamaSession();
+    session->model = model;
+    session->ctx = ctx;
+    session->n_ctx = cparams.n_ctx;
+    LOGI("Loaded GGUF model (%s) n_ctx=%d n_threads=%d n_gpu_layers=%d",
+         model_path.c_str(), session->n_ctx, cparams.n_threads, n_gpu_layers);
+    return reinterpret_cast<jlong>(session);
+}
+
+/**
+ * Generates tokens with optional GBNF JSON Schema constrained decoding, live UTF-8-safe
+ * token callback, and per-token logprob/entropy metrics written to [j_out_stats]:
+ *   out_stats[0] = mean_token_logprob
+ *   out_stats[1] = max_token_entropy
+ *   out_stats[2] = prefix8_mean_entropy
+ *   out_stats[3] = generated_token_count
+ *   out_stats[4] = cancelled_flag (1.0 if cancelled, else 0.0)
+ */
+JNIEXPORT jstring JNICALL
+Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeGenerateStream(
+    JNIEnv * env,
+    jobject /* thiz */,
+    jlong handle,
+    jstring j_system_prompt,
+    jstring j_user_prompt,
+    jint max_tokens,
+    jfloat temperature,
+    jstring j_json_schema,
+    jboolean disable_thinking,
+    jobject j_token_listener,
+    jdoubleArray j_out_stats
+) {
+    auto * session = reinterpret_cast<OfflineLlamaSession *>(handle);
+    if (session == nullptr || session->ctx == nullptr || session->model == nullptr) {
+        return env->NewStringUTF("");
+    }
+
+    std::lock_guard<std::mutex> lock(session->generate_mutex);
+    session->cancel_requested.store(false);
+    llama_memory_clear(llama_get_memory(session->ctx), true);
+
+    jmethodID on_token_method = nullptr;
+    if (j_token_listener != nullptr) {
+        jclass listener_cls = env->GetObjectClass(j_token_listener);
+        if (listener_cls != nullptr) {
+            on_token_method = env->GetMethodID(listener_cls, "onToken", "(Ljava/lang/String;I)Z");
+            env->DeleteLocalRef(listener_cls);
+        }
+    }
+
+    const std::string sys = jstring_to_utf8(env, j_system_prompt);
+    const std::string usr = jstring_to_utf8(env, j_user_prompt);
+    const std::string schema_str = jstring_to_utf8(env, j_json_schema);
+    const std::string full_prompt = format_qwen3_chat(sys, usr, disable_thinking == JNI_TRUE);
+
+    const llama_vocab * vocab = llama_model_get_vocab(session->model);
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+
+    std::vector<llama_token> prompt_tokens(full_prompt.size() + 32);
+    int n_prompt = llama_tokenize(
+        vocab,
+        full_prompt.c_str(),
+        static_cast<int32_t>(full_prompt.size()),
+        prompt_tokens.data(),
+        static_cast<int32_t>(prompt_tokens.size()),
+        true,
+        true
+    );
+    if (n_prompt < 0) {
+        prompt_tokens.resize(static_cast<size_t>(-n_prompt));
+        n_prompt = llama_tokenize(
+            vocab,
+            full_prompt.c_str(),
+            static_cast<int32_t>(full_prompt.size()),
+            prompt_tokens.data(),
+            static_cast<int32_t>(prompt_tokens.size()),
+            true,
+            true
+        );
+    }
+    if (n_prompt <= 0) {
+        LOGE("Tokenization failed for prompt (n_prompt=%d)", n_prompt);
+        return env->NewStringUTF("");
+    }
+    prompt_tokens.resize(static_cast<size_t>(n_prompt));
+
+    if (n_prompt >= session->n_ctx) {
+        LOGE("Prompt length %d exceeds n_ctx %d", n_prompt, session->n_ctx);
+        return env->NewStringUTF("");
+    }
+
+    llama_batch_ext * batch = llama_batch_ext_init(session->ctx);
+    if (batch == nullptr) {
+        LOGE("Failed to allocate llama_batch_ext");
+        return env->NewStringUTF("");
+    }
+
+    // Decode prompt in n_batch-safe chunks
+    const int32_t n_batch = static_cast<int32_t>(llama_n_batch(session->ctx));
+    const int32_t chunk_size = n_batch > 0 ? n_batch : 512;
+    llama_pos cur_pos = 0;
+    for (int32_t offset = 0; offset < n_prompt; offset += chunk_size) {
+        if (session->cancel_requested.load()) {
+            llama_batch_ext_free(batch);
+            return env->NewStringUTF("");
+        }
+        const int32_t count = std::min(chunk_size, n_prompt - offset);
+        batch_set_tokens(batch, prompt_tokens.data() + offset, count, cur_pos);
+        if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+            LOGE("Prompt decode failed at offset=%d count=%d", offset, count);
+            llama_batch_ext_free(batch);
+            return env->NewStringUTF("");
+        }
+        cur_pos += count;
+    }
+
+    auto sparams = llama_sampler_chain_default_params();
+    llama_sampler * smpl = llama_sampler_chain_init(sparams);
+
+    if (!schema_str.empty()) {
+        try {
+            const common_json parsed_schema = common_json::parse(schema_str);
+            const std::string gbnf = json_schema_to_grammar(parsed_schema, true);
+            llama_sampler_chain_add(smpl, llama_sampler_init_grammar(vocab, gbnf.c_str(), "root"));
+        } catch (const std::exception & ex) {
+            LOGE("JSON schema grammar compilation failed: %s", ex.what());
+        }
+    }
+
+    if (temperature <= 0.0f) {
+        llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
+    } else {
+        llama_sampler_chain_add(smpl, llama_sampler_init_temp(temperature));
+        llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    }
+
+    std::string full_output;
+    std::string utf8_pending;
+    double sum_logprob = 0.0;
+    double max_entropy = 0.0;
+    double prefix8_sum_entropy = 0.0;
+    int32_t prefix8_count = 0;
+    int32_t generated_count = 0;
+    bool cancelled = false;
+
+    const int32_t max_allowed = std::max<int32_t>(1, session->n_ctx - n_prompt - 1);
+    const int32_t limit = std::min(max_tokens > 0 ? max_tokens : 512, max_allowed);
+
+    for (int32_t i = 0; i < limit; ++i) {
+        if (session->cancel_requested.load()) {
+            cancelled = true;
+            break;
+        }
+
+        const float * logits = llama_get_logits_ith(session->ctx, -1);
+        const llama_token tok = llama_sampler_sample(smpl, session->ctx, -1);
+
+        if (llama_vocab_is_eog(vocab, tok)) {
+            break;
+        }
+
+        double lp = 0.0;
+        double ent = 0.0;
+        compute_token_uncertainty(logits, n_vocab, tok, lp, ent);
+        sum_logprob += lp;
+        if (ent > max_entropy) max_entropy = ent;
+        if (prefix8_count < 8) {
+            prefix8_sum_entropy += ent;
+            prefix8_count += 1;
+        }
+
+        char piece_buf[256];
+        const int n = llama_token_to_piece(vocab, tok, piece_buf, sizeof(piece_buf), 0, true);
+        if (n > 0) {
+            utf8_pending.append(piece_buf, static_cast<size_t>(n));
+            const std::string clean_chunk = pop_valid_utf8_prefix(utf8_pending);
+            if (!clean_chunk.empty()) {
+                full_output.append(clean_chunk);
+                if (on_token_method != nullptr && j_token_listener != nullptr) {
+                    jstring j_piece = env->NewStringUTF(clean_chunk.c_str());
+                    if (j_piece != nullptr) {
+                        const jboolean keep_going = env->CallBooleanMethod(
+                            j_token_listener,
+                            on_token_method,
+                            j_piece,
+                            static_cast<jint>(generated_count)
+                        );
+                        env->DeleteLocalRef(j_piece);
+                        if (env->ExceptionCheck()) {
+                            env->ExceptionClear();
+                            cancelled = true;
+                            break;
+                        }
+                        if (keep_going == JNI_FALSE) {
+                            cancelled = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        generated_count += 1;
+
+        batch_set_tokens(batch, &tok, 1, cur_pos);
+        if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
+            LOGE("Token decode failed at step=%d", i);
+            break;
+        }
+        cur_pos += 1;
+    }
+
+    llama_sampler_free(smpl);
+    llama_batch_ext_free(batch);
+
+    if (j_out_stats != nullptr && env->GetArrayLength(j_out_stats) >= 5) {
+        jdouble stats[5];
+        stats[0] = generated_count > 0 ? (sum_logprob / static_cast<double>(generated_count)) : 0.0;
+        stats[1] = max_entropy;
+        stats[2] = prefix8_count > 0 ? (prefix8_sum_entropy / static_cast<double>(prefix8_count)) : 0.0;
+        stats[3] = static_cast<double>(generated_count);
+        stats[4] = cancelled ? 1.0 : 0.0;
+        env->SetDoubleArrayRegion(j_out_stats, 0, 5, stats);
+    }
+
+    return env->NewStringUTF(full_output.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeCancel(
+    JNIEnv * /* env */,
+    jobject /* thiz */,
+    jlong handle
+) {
+    auto * session = reinterpret_cast<OfflineLlamaSession *>(handle);
+    if (session != nullptr) {
+        session->cancel_requested.store(true);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeFreeModel(
+    JNIEnv * /* env */,
+    jobject /* thiz */,
+    jlong handle
+) {
+    auto * session = reinterpret_cast<OfflineLlamaSession *>(handle);
+    delete session;
+}
+
+}  // extern "C"

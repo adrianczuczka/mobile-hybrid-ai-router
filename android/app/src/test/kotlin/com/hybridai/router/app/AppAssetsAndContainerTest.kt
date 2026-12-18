@@ -8,6 +8,10 @@ import com.hybridai.router.core.DeviceContext
 import com.hybridai.router.core.PrivacyMode
 import com.hybridai.router.core.RoutingTarget
 import com.hybridai.router.ondevice.LiteRtLmEngine
+import com.hybridai.router.ondevice.LlamaCppJniEngine
+import com.hybridai.router.ondevice.LocalEngineRuntimeKind
+import com.hybridai.router.ondevice.OpenAiCompatLocalLlmEngine
+import com.hybridai.router.ondevice.SwitchableLocalLlmEngine
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -83,10 +87,22 @@ class AppAssetsAndContainerTest {
         val context: Context = ApplicationProvider.getApplicationContext()
         val container = AppContainer.create(context)
         try {
+            val switchable = container.localLlmEngine as? SwitchableLocalLlmEngine
+            assertNotNull("AppContainer must wire SwitchableLocalLlmEngine", switchable)
             assertTrue(
-                "AppContainer must wire real production LiteRtLmEngine",
-                container.localLlmEngine is LiteRtLmEngine,
+                "SwitchableLocalLlmEngine must include production LiteRtLmEngine",
+                switchable!!.engineFor(LocalEngineRuntimeKind.LITERT_LM) is LiteRtLmEngine,
             )
+            assertTrue(
+                "SwitchableLocalLlmEngine must include OpenAiCompatLocalLlmEngine",
+                switchable.engineFor(LocalEngineRuntimeKind.LLAMA_SERVER_HTTP) is OpenAiCompatLocalLlmEngine,
+            )
+            assertTrue(
+                "SwitchableLocalLlmEngine must include LlamaCppJniEngine",
+                switchable.engineFor(LocalEngineRuntimeKind.LLAMA_CPP_JNI) is LlamaCppJniEngine,
+            )
+            val calibrator = AppContainer.loadOfflineCalibratorFromAssets(context)
+            assertNotNull("Expected offline_first/v12_grpo_q4km_calibrator.json in APK assets", calibrator)
             container.start()
             val engine = runBlocking { container.awaitRouterEngine() }
             assertEquals("hybrid-router-multinomial-v1", engine.model.modelId)

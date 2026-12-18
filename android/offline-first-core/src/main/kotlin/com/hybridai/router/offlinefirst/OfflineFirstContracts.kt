@@ -1,0 +1,654 @@
+package com.hybridai.router.offlinefirst
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * Pure-Kotlin contracts, validators, prompts, and JSON schemas mirroring
+ * `offline-first-llm/src/offline_first_llm/contracts.py` and `prompts.py` (zero `android.*` imports).
+ */
+@Serializable
+data class PendingCheck(
+    val id: String,
+    val query: String,
+    @SerialName("check_type") val checkType: String,
+    @SerialName("invalidation_scope") val invalidationScope: String,
+    @SerialName("model_uncertainty") val modelUncertainty: Double,
+)
+
+@Serializable
+data class OfflineDraftResponse(
+    @SerialName("schema_version") val schemaVersion: String = "1.0",
+    @SerialName("draft_markdown") val draftMarkdown: String,
+    @SerialName("answer_grounding") val answerGrounding: String,
+    @SerialName("offline_uncertainty") val offlineUncertainty: Double,
+    @SerialName("pending_checks") val pendingChecks: List<PendingCheck> = emptyList(),
+)
+
+@Serializable
+data class ReconciliationChange(
+    @SerialName("check_id") val checkId: String,
+    val outcome: String,
+    val summary: String,
+    @SerialName("source_urls") val sourceUrls: List<String> = emptyList(),
+)
+
+@Serializable
+data class ReconciliationResult(
+    @SerialName("schema_version") val schemaVersion: String = "1.0",
+    val status: String,
+    @SerialName("updated_markdown") val updatedMarkdown: String,
+    val changes: List<ReconciliationChange> = emptyList(),
+    @SerialName("unresolved_check_ids") val unresolvedCheckIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class RetrievedCheckFact(
+    @SerialName("check_id") val checkId: String,
+    val status: String,
+    val fact: String? = null,
+    @SerialName("source_urls") val sourceUrls: List<String> = emptyList(),
+    val error: String? = null,
+)
+
+data class DraftValidationResult(
+    val isValid: Boolean,
+    val parsed: OfflineDraftResponse? = null,
+    val schemaErrors: List<String> = emptyList(),
+    val semanticErrors: List<String> = emptyList(),
+    val usedMarkdownFence: Boolean = false,
+    val strippedThinkingWrapper: Boolean = false,
+)
+
+data class ReconciliationValidationResult(
+    val isValid: Boolean,
+    val parsed: ReconciliationResult? = null,
+    val schemaErrors: List<String> = emptyList(),
+    val semanticErrors: List<String> = emptyList(),
+    val usedMarkdownFence: Boolean = false,
+    val strippedThinkingWrapper: Boolean = false,
+)
+
+object OfflineFirstContracts {
+
+    val ALLOWED_GROUNDING: Set<String> = setOf(
+        "user_text_only",
+        "deferred_to_checks",
+        "unverified_memory",
+        "mixed_memory_and_checks",
+    )
+    val ALLOWED_CHECK_TYPES: Set<String> = setOf(
+        "live_fact",
+        "static_verification",
+        "version_or_api",
+        "external_status",
+    )
+    val ALLOWED_SCOPES: Set<String> = setOf("slot_fill", "premise_critical")
+    val ALLOWED_RECONCILE_STATUSES: Set<String> = setOf(
+        "verified_no_changes",
+        "updated_slots",
+        "rewritten_premise_changed",
+        "partially_resolved",
+    )
+    val ALLOWED_CHANGE_OUTCOMES: Set<String> = setOf(
+        "confirmed",
+        "filled",
+        "corrected",
+        "premise_invalidated",
+    )
+
+    private val CHECK_ID_RE = Regex("^c[1-9][0-9]*$")
+    private val PLACEHOLDER_RE = Regex("""\{\{check:([A-Za-z0-9_-]+)\}\}""")
+    private val FULL_THINK_RE = Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE)
+    private val FENCE_RE = Regex("""^```(?:json)?\s*([\s\S]*?)\s*```$""", RegexOption.IGNORE_CASE)
+
+    private val DRAFT_REQUIRED_KEYS = setOf(
+        "schema_version",
+        "draft_markdown",
+        "answer_grounding",
+        "offline_uncertainty",
+        "pending_checks",
+    )
+    private val CHECK_REQUIRED_KEYS = setOf(
+        "id",
+        "query",
+        "check_type",
+        "invalidation_scope",
+        "model_uncertainty",
+    )
+    private val RECONCILE_REQUIRED_KEYS = setOf(
+        "schema_version",
+        "status",
+        "updated_markdown",
+        "changes",
+        "unresolved_check_ids",
+    )
+    private val CHANGE_REQUIRED_KEYS = setOf(
+        "check_id",
+        "outcome",
+        "summary",
+        "source_urls",
+    )
+
+    private val json = Json {
+        ignoreUnknownKeys = false
+        encodeDefaults = true
+        prettyPrint = true
+    }
+
+    const val DRAFT_SYSTEM_PROMPT: String = """You are an offline-first assistant running locally with no internet access.
+Return ONLY a valid JSON object matching OfflineDraftResponseV1 (no extra prose outside JSON).
+
+Rules:
+1. Pure local tasks (rewriting, summarizing, formatting, extracting from text the user gave you):
+   complete the answer directly in draft_markdown, set answer_grounding to "user_text_only",
+   set offline_uncertainty to a low probability (for example 0.02 to 0.08), and return pending_checks: [].
+2. Live data, current versions, prices, schedules, or external facts you are not certain about:
+   produce a useful draft in draft_markdown using {{check:c1}}, {{check:c2}}, ... placeholders
+   for the missing values, set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"),
+   set offline_uncertainty to a high probability (for example 0.85 to 0.98) matching the turn's
+   need for internet verification, and list each lookup in pending_checks.
+3. Static external facts answered from offline memory with no checks: set answer_grounding to
+   "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
+   the answer could be wrong or stale without internet.
+4. Never put personal or private details from the user prompt (names, emails, IBANs, phone numbers,
+   order/account IDs, internal project names) into pending_checks[*].query. Keep private details in
+   draft_markdown and write blinded, public-only queries in pending_checks.
+5. Set invalidation_scope to "slot_fill" if a retrieved value simply fills a placeholder, or
+   "premise_critical" if the retrieved fact could contradict the draft and require a rewrite.
+
+Required JSON keys (example for a deferred turn):
+{
+  "schema_version": "1.0",
+  "draft_markdown": "Current rate: {{check:c1}}.",
+  "answer_grounding": "deferred_to_checks",
+  "offline_uncertainty": 0.90,
+  "pending_checks": [{
+    "id": "c1",
+    "query": "current ECB deposit facility rate",
+    "check_type": "live_fact",
+    "invalidation_scope": "slot_fill",
+    "model_uncertainty": 0.90
+  }]
+}"""
+
+    const val RECONCILIATION_SYSTEM_PROMPT: String = """You are reconciling an offline draft with newly retrieved internet facts.
+Return ONLY a valid JSON object matching ReconciliationResultV1 (no extra prose outside JSON).
+
+Rules:
+1. Preserve all private user details (names, IDs, amounts, constraints) from the original prompt and draft.
+2. Replace every resolved {{check:cN}} placeholder with the verified fact.
+3. If any retrieved fact contradicts the draft's core assumption, rewrite updated_markdown cleanly
+   (removing the outdated plan/advice), mark that change outcome as "premise_invalidated", and set
+   status to "rewritten_premise_changed".
+4. If all checks are resolved with simple replacements, set status to "updated_slots" (or
+   "verified_no_changes" if everything matched). If any check has status "failed", list its ID ONLY
+   in unresolved_check_ids (do NOT add failed checks to the changes array), keep its {{check:cN}}
+   placeholder in updated_markdown, and set status to "partially_resolved".
+
+Required JSON keys:
+{
+  "schema_version": "1.0",
+  "status": "verified_no_changes|updated_slots|rewritten_premise_changed|partially_resolved",
+  "updated_markdown": "...",
+  "changes": [{
+    "check_id": "c1",
+    "outcome": "confirmed|filled|corrected|premise_invalidated",
+    "summary": "...",
+    "source_urls": ["https://..."]
+  }],
+  "unresolved_check_ids": []
+}"""
+
+    const val OFFLINE_DRAFT_JSON_SCHEMA: String = """{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "draft_markdown", "answer_grounding", "offline_uncertainty", "pending_checks"],
+  "properties": {
+    "schema_version": {"type": "string", "enum": ["1.0"]},
+    "draft_markdown": {"type": "string", "minLength": 1},
+    "answer_grounding": {
+      "type": "string",
+      "enum": ["user_text_only", "deferred_to_checks", "unverified_memory", "mixed_memory_and_checks"]
+    },
+    "offline_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "pending_checks": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "query", "check_type", "invalidation_scope", "model_uncertainty"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^c[1-9][0-9]*$"},
+          "query": {"type": "string", "minLength": 3, "maxLength": 200},
+          "check_type": {
+            "type": "string",
+            "enum": ["live_fact", "static_verification", "version_or_api", "external_status"]
+          },
+          "invalidation_scope": {"type": "string", "enum": ["slot_fill", "premise_critical"]},
+          "model_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+        }
+      }
+    }
+  }
+}"""
+
+    const val RECONCILIATION_JSON_SCHEMA: String = """{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "updated_markdown", "changes", "unresolved_check_ids"],
+  "properties": {
+    "schema_version": {"type": "string", "enum": ["1.0"]},
+    "status": {
+      "type": "string",
+      "enum": ["verified_no_changes", "updated_slots", "rewritten_premise_changed", "partially_resolved"]
+    },
+    "updated_markdown": {"type": "string", "minLength": 1},
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check_id", "outcome", "summary", "source_urls"],
+        "properties": {
+          "check_id": {"type": "string", "pattern": "^c[1-9][0-9]*$"},
+          "outcome": {"type": "string", "enum": ["confirmed", "filled", "corrected", "premise_invalidated"]},
+          "summary": {"type": "string", "minLength": 1, "maxLength": 300},
+          "source_urls": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "unresolved_check_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^c[1-9][0-9]*$"}
+    }
+  }
+}"""
+
+    fun extractPlaceholderIds(markdown: String): List<String> =
+        PLACEHOLDER_RE.findAll(markdown).map { it.groupValues[1] }.toList()
+
+    fun buildReconciliationUserPayload(
+        originalUserPrompt: String,
+        offlineDraft: OfflineDraftResponse,
+        retrievedFacts: List<RetrievedCheckFact>,
+    ): String {
+        val draftElement = json.parseToJsonElement(json.encodeToString(offlineDraft))
+        val factsElement = json.parseToJsonElement(json.encodeToString(retrievedFacts))
+        val payload = JsonObject(
+            mapOf(
+                "original_user_prompt" to JsonPrimitive(originalUserPrompt),
+                "offline_draft" to draftElement,
+                "retrieved_facts" to factsElement,
+            ),
+        )
+        return json.encodeToString(JsonObject.serializer(), payload)
+    }
+
+    private data class UnwrappedJson(
+        val text: String,
+        val usedFence: Boolean,
+        val strippedThink: Boolean,
+    )
+
+    private fun unwrapRawJson(raw: String): UnwrappedJson {
+        var text = raw.trim()
+        var strippedThink = false
+        if (FULL_THINK_RE.containsMatchIn(text)) {
+            text = FULL_THINK_RE.replace(text, "").trim()
+            strippedThink = true
+        }
+        val closingIdx = text.lowercase().indexOf("</think>")
+        if (closingIdx >= 0) {
+            text = text.substring(closingIdx + "</think>".length).trim()
+            strippedThink = true
+        }
+        var usedFence = false
+        val fenceMatch = FENCE_RE.matchEntire(text)
+        if (fenceMatch != null) {
+            text = fenceMatch.groupValues[1].trim()
+            usedFence = true
+        }
+        return UnwrappedJson(text = text, usedFence = usedFence, strippedThink = strippedThink)
+    }
+
+    private fun strictProbability(elem: JsonElement?, fieldName: String, errors: MutableList<String>): Double? {
+        val prim = elem as? JsonPrimitive
+        if (prim == null || prim.isString || prim.booleanOrNull != null) {
+            errors.add("$fieldName must be a number in [0.0, 1.0].")
+            return null
+        }
+        val d = prim.doubleOrNull
+        if (d == null || !d.isFinite() || d < 0.0 || d > 1.0) {
+            errors.add("$fieldName must be a finite number in [0.0, 1.0].")
+            return null
+        }
+        return d
+    }
+
+    private fun strictString(elem: JsonElement?, fieldName: String, errors: MutableList<String>): String? {
+        val prim = elem as? JsonPrimitive
+        if (prim == null || !prim.isString) {
+            errors.add("$fieldName must be a string.")
+            return null
+        }
+        return prim.content
+    }
+
+    fun validateOfflineDraft(rawOutput: String): DraftValidationResult {
+        val unwrapped = unwrapRawJson(rawOutput)
+        val obj = try {
+            json.parseToJsonElement(unwrapped.text).jsonObject
+        } catch (e: Exception) {
+            return DraftValidationResult(
+                isValid = false,
+                schemaErrors = listOf("Invalid JSON object: ${e.message}"),
+                usedMarkdownFence = unwrapped.usedFence,
+                strippedThinkingWrapper = unwrapped.strippedThink,
+            )
+        }
+
+        val schemaErrors = mutableListOf<String>()
+        val semanticErrors = mutableListOf<String>()
+
+        val missing = DRAFT_REQUIRED_KEYS - obj.keys
+        if (missing.isNotEmpty()) schemaErrors.add("Missing required keys: ${missing.sorted()}")
+        val extra = obj.keys - DRAFT_REQUIRED_KEYS
+        if (extra.isNotEmpty()) schemaErrors.add("Unexpected keys: ${extra.sorted()}")
+
+        val version = strictString(obj["schema_version"], "schema_version", schemaErrors)
+        if (version != null && version != "1.0") {
+            schemaErrors.add("Unsupported schema_version: $version")
+        }
+        val draftMarkdown = strictString(obj["draft_markdown"], "draft_markdown", schemaErrors)
+        if (draftMarkdown != null && draftMarkdown.isBlank()) {
+            schemaErrors.add("draft_markdown must be non-empty.")
+        }
+        val grounding = strictString(obj["answer_grounding"], "answer_grounding", schemaErrors)
+        if (grounding != null && grounding !in ALLOWED_GROUNDING) {
+            schemaErrors.add("Invalid answer_grounding: $grounding")
+        }
+        val uncertainty = strictProbability(obj["offline_uncertainty"], "offline_uncertainty", schemaErrors)
+
+        val checksElem = obj["pending_checks"] as? JsonArray
+        if (checksElem == null) {
+            schemaErrors.add("pending_checks must be a JSON array.")
+        } else if (checksElem.size > 6) {
+            schemaErrors.add("pending_checks exceeds maxItems=6.")
+        }
+
+        val parsedChecks = mutableListOf<PendingCheck>()
+        val seenIds = mutableSetOf<String>()
+        checksElem?.forEachIndexed { idx, item ->
+            val cObj = item as? JsonObject
+            if (cObj == null) {
+                schemaErrors.add("pending_checks[$idx] must be an object.")
+                return@forEachIndexed
+            }
+            val cMissing = CHECK_REQUIRED_KEYS - cObj.keys
+            if (cMissing.isNotEmpty()) schemaErrors.add("pending_checks[$idx] missing: ${cMissing.sorted()}")
+            val cExtra = cObj.keys - CHECK_REQUIRED_KEYS
+            if (cExtra.isNotEmpty()) schemaErrors.add("pending_checks[$idx] extra keys: ${cExtra.sorted()}")
+
+            val id = strictString(cObj["id"], "pending_checks[$idx].id", schemaErrors)
+            if (id != null && !CHECK_ID_RE.matches(id)) {
+                schemaErrors.add("Invalid check id: $id")
+            }
+            if (id != null && !seenIds.add(id)) {
+                semanticErrors.add("Duplicate check id: $id")
+            }
+            val query = strictString(cObj["query"], "pending_checks[$idx].query", schemaErrors)
+            if (query != null && (query.trim().length < 3 || query.length > 200)) {
+                schemaErrors.add("pending_checks[$idx].query length must be in 3..200.")
+            }
+            val checkType = strictString(cObj["check_type"], "pending_checks[$idx].check_type", schemaErrors)
+            if (checkType != null && checkType !in ALLOWED_CHECK_TYPES) {
+                schemaErrors.add("Invalid check_type: $checkType")
+            }
+            val scope = strictString(cObj["invalidation_scope"], "pending_checks[$idx].invalidation_scope", schemaErrors)
+            if (scope != null && scope !in ALLOWED_SCOPES) {
+                schemaErrors.add("Invalid invalidation_scope: $scope")
+            }
+            val modelUnc = strictProbability(cObj["model_uncertainty"], "pending_checks[$idx].model_uncertainty", schemaErrors)
+            if (id != null && query != null && checkType != null && scope != null && modelUnc != null) {
+                parsedChecks.add(
+                    PendingCheck(
+                        id = id,
+                        query = query,
+                        checkType = checkType,
+                        invalidationScope = scope,
+                        modelUncertainty = modelUnc,
+                    ),
+                )
+            }
+        }
+
+        if (schemaErrors.isNotEmpty()) {
+            return DraftValidationResult(
+                isValid = false,
+                schemaErrors = schemaErrors,
+                semanticErrors = semanticErrors,
+                usedMarkdownFence = unwrapped.usedFence,
+                strippedThinkingWrapper = unwrapped.strippedThink,
+            )
+        }
+
+        val md = draftMarkdown!!
+        val gr = grounding!!
+        val checkIds = parsedChecks.map { it.id }.toSet()
+        val placeholders = extractPlaceholderIds(md).toSet()
+
+        val dangling = (placeholders - checkIds).sorted()
+        if (dangling.isNotEmpty()) {
+            semanticErrors.add("draft_markdown references unknown check IDs: $dangling")
+        }
+        val unreferencedNonStatic = parsedChecks
+            .filter { it.checkType != "static_verification" && it.id !in placeholders }
+            .map { it.id }
+            .sorted()
+        if (unreferencedNonStatic.isNotEmpty()) {
+            semanticErrors.add("pending_checks contains unreferenced non-static check IDs: $unreferencedNonStatic")
+        }
+        if (gr in setOf("user_text_only", "unverified_memory") && parsedChecks.isNotEmpty()) {
+            semanticErrors.add("answer_grounding '$gr' requires empty pending_checks.")
+        }
+        if (gr in setOf("deferred_to_checks", "mixed_memory_and_checks") && parsedChecks.isEmpty()) {
+            semanticErrors.add("answer_grounding '$gr' requires at least one pending_check.")
+        }
+
+        val valid = schemaErrors.isEmpty() && semanticErrors.isEmpty()
+        val parsed = if (valid) {
+            OfflineDraftResponse(
+                schemaVersion = version!!,
+                draftMarkdown = md,
+                answerGrounding = gr,
+                offlineUncertainty = uncertainty!!,
+                pendingChecks = parsedChecks,
+            )
+        } else {
+            null
+        }
+        return DraftValidationResult(
+            isValid = valid,
+            parsed = parsed,
+            schemaErrors = schemaErrors,
+            semanticErrors = semanticErrors,
+            usedMarkdownFence = unwrapped.usedFence,
+            strippedThinkingWrapper = unwrapped.strippedThink,
+        )
+    }
+
+    fun validateReconciliation(
+        rawOutput: String,
+        expectedCheckIds: Set<String>? = null,
+    ): ReconciliationValidationResult {
+        val unwrapped = unwrapRawJson(rawOutput)
+        val obj = try {
+            json.parseToJsonElement(unwrapped.text).jsonObject
+        } catch (e: Exception) {
+            return ReconciliationValidationResult(
+                isValid = false,
+                schemaErrors = listOf("Invalid JSON object: ${e.message}"),
+                usedMarkdownFence = unwrapped.usedFence,
+                strippedThinkingWrapper = unwrapped.strippedThink,
+            )
+        }
+
+        val schemaErrors = mutableListOf<String>()
+        val semanticErrors = mutableListOf<String>()
+
+        val missing = RECONCILE_REQUIRED_KEYS - obj.keys
+        if (missing.isNotEmpty()) schemaErrors.add("Missing required keys: ${missing.sorted()}")
+        val extra = obj.keys - RECONCILE_REQUIRED_KEYS
+        if (extra.isNotEmpty()) schemaErrors.add("Unexpected keys: ${extra.sorted()}")
+
+        val version = strictString(obj["schema_version"], "schema_version", schemaErrors)
+        if (version != null && version != "1.0") schemaErrors.add("Unsupported schema_version: $version")
+
+        val status = strictString(obj["status"], "status", schemaErrors)
+        if (status != null && status !in ALLOWED_RECONCILE_STATUSES) {
+            schemaErrors.add("Invalid status: $status")
+        }
+        val updatedMd = strictString(obj["updated_markdown"], "updated_markdown", schemaErrors)
+        if (updatedMd != null && updatedMd.isBlank()) {
+            schemaErrors.add("updated_markdown must be non-empty.")
+        }
+
+        val changesElem = obj["changes"] as? JsonArray
+        if (changesElem == null) schemaErrors.add("changes must be an array.")
+
+        val unresolvedElem = obj["unresolved_check_ids"] as? JsonArray
+        if (unresolvedElem == null) schemaErrors.add("unresolved_check_ids must be an array.")
+
+        val parsedChanges = mutableListOf<ReconciliationChange>()
+        val changedIds = mutableSetOf<String>()
+        changesElem?.forEachIndexed { idx, item ->
+            val cObj = item as? JsonObject
+            if (cObj == null) {
+                schemaErrors.add("changes[$idx] must be an object.")
+                return@forEachIndexed
+            }
+            val cMissing = CHANGE_REQUIRED_KEYS - cObj.keys
+            if (cMissing.isNotEmpty()) schemaErrors.add("changes[$idx] missing: ${cMissing.sorted()}")
+            val cExtra = cObj.keys - CHANGE_REQUIRED_KEYS
+            if (cExtra.isNotEmpty()) schemaErrors.add("changes[$idx] extra keys: ${cExtra.sorted()}")
+
+            val checkId = strictString(cObj["check_id"], "changes[$idx].check_id", schemaErrors)
+            if (checkId != null && !CHECK_ID_RE.matches(checkId)) schemaErrors.add("Invalid check_id: $checkId")
+            if (checkId != null && !changedIds.add(checkId)) semanticErrors.add("Duplicate change check_id: $checkId")
+
+            val outcome = strictString(cObj["outcome"], "changes[$idx].outcome", schemaErrors)
+            if (outcome != null && outcome !in ALLOWED_CHANGE_OUTCOMES) schemaErrors.add("Invalid outcome: $outcome")
+
+            val summary = strictString(cObj["summary"], "changes[$idx].summary", schemaErrors)
+            if (summary != null && (summary.isBlank() || summary.length > 300)) {
+                schemaErrors.add("changes[$idx].summary must be 1..300 chars.")
+            }
+
+            val urlsArr = cObj["source_urls"] as? JsonArray
+            val urls = mutableListOf<String>()
+            if (urlsArr == null) {
+                schemaErrors.add("changes[$idx].source_urls must be an array.")
+            } else {
+                urlsArr.forEachIndexed { uIdx, uElem ->
+                    val u = strictString(uElem, "changes[$idx].source_urls[$uIdx]", schemaErrors)
+                    if (u != null) urls.add(u)
+                }
+            }
+
+            if (checkId != null && outcome != null && summary != null && urlsArr != null) {
+                parsedChanges.add(
+                    ReconciliationChange(
+                        checkId = checkId,
+                        outcome = outcome,
+                        summary = summary,
+                        sourceUrls = urls,
+                    ),
+                )
+            }
+        }
+
+        val unresolvedIds = mutableListOf<String>()
+        unresolvedElem?.forEachIndexed { idx, item ->
+            val id = strictString(item, "unresolved_check_ids[$idx]", schemaErrors)
+            if (id != null) {
+                if (!CHECK_ID_RE.matches(id)) schemaErrors.add("Invalid unresolved check id: $id")
+                unresolvedIds.add(id)
+            }
+        }
+
+        if (schemaErrors.isNotEmpty()) {
+            return ReconciliationValidationResult(
+                isValid = false,
+                schemaErrors = schemaErrors,
+                semanticErrors = semanticErrors,
+                usedMarkdownFence = unwrapped.usedFence,
+                strippedThinkingWrapper = unwrapped.strippedThink,
+            )
+        }
+
+        val md = updatedMd!!
+        val st = status!!
+        val unresolvedSet = unresolvedIds.toSet()
+        val overlap = (changedIds intersect unresolvedSet).sorted()
+        if (overlap.isNotEmpty()) {
+            semanticErrors.add("Checks listed in both changes and unresolved_check_ids: $overlap")
+        }
+
+        val remainingPlaceholders = extractPlaceholderIds(md).toSet()
+        val leftoverResolved = (remainingPlaceholders - unresolvedSet).sorted()
+        if (leftoverResolved.isNotEmpty()) {
+            semanticErrors.add("updated_markdown still contains resolved placeholders: $leftoverResolved")
+        }
+
+        val hasPremiseInvalidated = parsedChanges.any { it.outcome == "premise_invalidated" }
+        if (hasPremiseInvalidated && st != "rewritten_premise_changed") {
+            semanticErrors.add("premise_invalidated outcome requires status 'rewritten_premise_changed'.")
+        }
+        if (unresolvedSet.isNotEmpty() && st != "partially_resolved") {
+            semanticErrors.add("Non-empty unresolved_check_ids requires status 'partially_resolved'.")
+        }
+        if (unresolvedSet.isEmpty() && st == "partially_resolved") {
+            semanticErrors.add("status 'partially_resolved' requires at least one unresolved_check_id.")
+        }
+
+        if (expectedCheckIds != null) {
+            val accounted = changedIds + unresolvedSet
+            val missingIds = (expectedCheckIds - accounted).sorted()
+            if (missingIds.isNotEmpty()) {
+                semanticErrors.add("Missing check IDs in reconciliation output: $missingIds")
+            }
+        }
+
+        val valid = schemaErrors.isEmpty() && semanticErrors.isEmpty()
+        val parsed = if (valid) {
+            ReconciliationResult(
+                schemaVersion = version!!,
+                status = st,
+                updatedMarkdown = md,
+                changes = parsedChanges,
+                unresolvedCheckIds = unresolvedIds,
+            )
+        } else {
+            null
+        }
+        return ReconciliationValidationResult(
+            isValid = valid,
+            parsed = parsed,
+            schemaErrors = schemaErrors,
+            semanticErrors = semanticErrors,
+            usedMarkdownFence = unwrapped.usedFence,
+            strippedThinkingWrapper = unwrapped.strippedThink,
+        )
+    }
+}

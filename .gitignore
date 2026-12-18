@@ -34,6 +34,7 @@ local.properties
 .cxx/
 captures/
 *.hprof
+android/third_party/llama.cpp/
 
 # Large ML / on-device LLM model weights (NEVER commit or bundle in APK assets)
 *.gguf

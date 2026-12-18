@@ -88,6 +88,39 @@ abstract class SyncV3BalancedModelAssetsTask : DefaultTask() {
     }
 }
 
+abstract class SyncOfflineFirstAssetsTask : DefaultTask() {
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val artifactFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun syncArtifacts() {
+        val expectedNames = setOf("v12_grpo_q4km_calibrator.json")
+        val resolved = artifactFiles.files
+        val missing = expectedNames - resolved.filter { it.isFile }.map { it.name }.toSet()
+        require(missing.isEmpty()) {
+            "Missing required shared/offline_first JSON artifact(s): $missing"
+        }
+        val extra = resolved.map { it.name }.toSet() - expectedNames
+        require(extra.isEmpty()) {
+            "Unexpected artifact(s) passed to SyncOfflineFirstAssetsTask: $extra"
+        }
+        val dstRoot = outputDir.get().asFile
+        fs.sync {
+            into(dstRoot)
+            into("offline_first") {
+                from(artifactFiles)
+            }
+        }
+    }
+}
+
 android {
     namespace = "com.hybridai.router.app"
     compileSdk = 35
@@ -150,6 +183,7 @@ kotlin {
 }
 
 val sharedRouterModelDir = rootProject.layout.projectDirectory.dir("../shared/router_model")
+val sharedOfflineFirstDir = rootProject.layout.projectDirectory.dir("../shared/offline_first")
 val routerArtifactFileNames = listOf(
     "router_model_v1.json",
     "pii_rules_v1.json",
@@ -183,11 +217,24 @@ androidComponents {
             syncV3Task,
             SyncV3BalancedModelAssetsTask::outputDir,
         )
+
+        val syncOfflineFirstTask = tasks.register<SyncOfflineFirstAssetsTask>(
+            "sync${capName}OfflineFirstAssets",
+        ) {
+            group = "build"
+            description = "Syncs shared/offline_first/v12_grpo_q4km_calibrator.json into generated ${variant.name} assets."
+            artifactFiles.from(sharedOfflineFirstDir.file("v12_grpo_q4km_calibrator.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            syncOfflineFirstTask,
+            SyncOfflineFirstAssetsTask::outputDir,
+        )
     }
 }
 
 dependencies {
     implementation(project(":router-core"))
+    implementation(project(":offline-first-core"))
     implementation(project(":telemetry"))
     implementation(project(":ondevice-llm"))
 

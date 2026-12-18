@@ -17,18 +17,26 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.font.FontFamily
@@ -49,6 +57,9 @@ fun TurnCard(
     onToggleRationale: (String) -> Unit,
     onDeepenInCloud: (String) -> Unit,
     modifier: Modifier = Modifier,
+    isOnline: Boolean = true,
+    onSyncOfflineTurn: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onToggleOfflineDiff: (String) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     val badgeColors = badgeColorsFor(turn.badge)
@@ -204,6 +215,18 @@ fun TurnCard(
                     }
                 }
 
+                turn.offlineFirst?.let { offline ->
+                    OfflineFirstPanel(
+                        turnId = turn.id,
+                        offline = offline,
+                        isOnline = isOnline,
+                        isBusy = turn.isStreaming || isQueryRunning || offline.isSyncing,
+                        onSyncLive = { onSyncOfflineTurn(turn.id, emptyMap()) },
+                        onSyncWithOverride = { overrides -> onSyncOfflineTurn(turn.id, overrides) },
+                        onToggleDiff = { onToggleOfflineDiff(turn.id) },
+                    )
+                }
+
                 if (!turn.errorMessage.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -331,6 +354,260 @@ fun TurnCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OfflineFirstPanel(
+    turnId: String,
+    offline: OfflineFirstTurnUi,
+    isOnline: Boolean,
+    isBusy: Boolean,
+    onSyncLive: () -> Unit,
+    onSyncWithOverride: (Map<String, String>) -> Unit,
+    onToggleDiff: () -> Unit,
+) {
+    var showOverrideDialog by remember(turnId) { mutableStateOf(false) }
+    val firstCheck = offline.checks.firstOrNull()
+    var overrideText by remember(turnId, firstCheck?.id) {
+        mutableStateOf("")
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = String.format(
+                    Locale.ROOT,
+                    "Offline-First v1.2 · %s · p_needs_check=%.2f (%s, %.2fms)",
+                    offline.answerGrounding,
+                    offline.calibratedProbability,
+                    offline.calibratorAction,
+                    offline.calibratorLatencyMs,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+
+            if (offline.checks.isNotEmpty()) {
+                Text(
+                    text = "Privacy Firewall (${offline.checks.size} check${if (offline.checks.size == 1) "" else "s"}):",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                offline.checks.forEach { check ->
+                    val statusTag = if (check.allowedByPrivacyGate) "ALLOWED" else "BLOCKED (PII)"
+                    val chipBg = if (check.allowedByPrivacyGate) {
+                        Color(0xFF144D36).copy(alpha = 0.16f)
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    }
+                    val chipFg = if (check.allowedByPrivacyGate) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = chipBg,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "[$statusTag] ${check.id} (${check.invalidationScope}): \"${check.query}\"",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Medium,
+                                color = chipFg,
+                            )
+                            if (check.blockReasons.isNotEmpty()) {
+                                Text(
+                                    text = "Blocked before network: ${check.blockReasons.joinToString(", ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            check.evidenceSummary?.takeIf { it.isNotBlank() }?.let { snippet ->
+                                Text(
+                                    text = "Retrieved: $snippet",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
+                    Button(
+                        onClick = onSyncLive,
+                        enabled = !isBusy && isOnline && hasAllowed,
+                    ) {
+                        Text(
+                            text = if (offline.isReconciled) "Re-Sync Live" else "Sync & Reconcile",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    if (firstCheck != null) {
+                        OutlinedButton(
+                            onClick = { showOverrideDialog = true },
+                            enabled = !isBusy,
+                        ) {
+                            Text(
+                                text = "Test Premise Flip",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+                if (!isOnline) {
+                    Text(
+                        text = "Offline mode active – flip HUD to Live Device to fetch live web facts, or tap Test Premise Flip.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Text(
+                    text = "Local complete – zero live checks needed (0 outbound queries).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+
+            if (offline.isReconciled) {
+                HorizontalDivider()
+                val modeHeadline = if (offline.premiseInvalidated) {
+                    "Premise Invalidated – ${offline.reconciliationMode}"
+                } else {
+                    "Reconciled – ${offline.reconciliationMode ?: "updated_in_place"}"
+                }
+                Text(
+                    text = modeHeadline,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (offline.premiseInvalidated) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
+                )
+                offline.changeSummary?.takeIf { it.isNotBlank() }?.let { summary ->
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (offline.diffLines.isNotEmpty()) {
+                    TextButton(onClick = onToggleDiff) {
+                        Text(
+                            text = if (offline.isDiffExpanded) "Hide Before / After Diff" else "Show Before / After Diff",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    if (offline.isDiffExpanded) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                offline.diffLines.forEach { line ->
+                                    val (bg, fg) = when (line.prefix) {
+                                        "-" -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f) to
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        "+" -> Color(0xFF144D36).copy(alpha = 0.18f) to
+                                            MaterialTheme.colorScheme.secondary
+                                        else -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = bg,
+                                    ) {
+                                        Text(
+                                            text = "${line.prefix} ${line.text}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = fg,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOverrideDialog && firstCheck != null) {
+        AlertDialog(
+            onDismissRequest = { showOverrideDialog = false },
+            title = { Text("Test Premise Flip (${firstCheck.id})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter a contradicting or custom retrieved fact for \"${firstCheck.query}\" to test local reconciliation and premise rewrites on-device:",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = overrideText,
+                        onValueChange = { overrideText = it },
+                        label = { Text("Simulated retrieved fact") },
+                        placeholder = { Text("e.g. Python 3.14 kept the GIL enabled by default; free-threading is opt-in.") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = overrideText.trim()
+                        if (cleaned.isNotEmpty()) {
+                            showOverrideDialog = false
+                            onSyncWithOverride(mapOf(firstCheck.id to cleaned))
+                        }
+                    },
+                    enabled = overrideText.isNotBlank(),
+                ) {
+                    Text("Reconcile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOverrideDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 

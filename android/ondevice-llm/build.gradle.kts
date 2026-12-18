@@ -6,6 +6,43 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val requestedTasks = gradle.startParameter.taskNames
+val pureJvmOnlyInvocation = requestedTasks.isNotEmpty() && requestedTasks.all { task ->
+    task.startsWith(":offline-first-core:") || task.startsWith(":router-core:")
+}
+val enableLlamaJni = (project.findProperty("enableLlamaJni")?.toString()?.toBooleanStrictOrNull() ?: true) &&
+    !pureJvmOnlyInvocation
+
+val resolvedLlamaCppDir: File? = if (enableLlamaJni) {
+    val explicitPath = project.findProperty("LLAMA_CPP_DIR")?.toString()
+        ?: System.getenv("LLAMA_CPP_DIR")
+    val targetDir = if (!explicitPath.isNullOrBlank()) {
+        file(explicitPath)
+    } else {
+        rootProject.file("third_party/llama.cpp")
+    }
+    if (!File(targetDir, "CMakeLists.txt").isFile) {
+        val setupScript = rootProject.file("../scripts/setup_llama_cpp.sh")
+        if (setupScript.isFile) {
+            logger.lifecycle("Auto-syncing pinned llama.cpp into ${targetDir.absolutePath}...")
+            val proc = ProcessBuilder("bash", setupScript.absolutePath, targetDir.absolutePath)
+                .directory(rootProject.projectDir.parentFile)
+                .inheritIO()
+                .start()
+            val exitCode = proc.waitFor()
+            if (exitCode != 0) {
+                throw GradleException(
+                    "Failed to auto-sync pinned llama.cpp (exit $exitCode). " +
+                        "Run ./scripts/setup_llama_cpp.sh or build with -PenableLlamaJni=false.",
+                )
+            }
+        }
+    }
+    targetDir.takeIf { File(it, "CMakeLists.txt").isFile }
+} else {
+    null
+}
+
 android {
     namespace = "com.hybridai.router.ondevice"
     compileSdk = 35
@@ -13,6 +50,29 @@ android {
 
     defaultConfig {
         minSdk = 24
+        if (resolvedLlamaCppDir != null) {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
+            externalNativeBuild {
+                cmake {
+                    cppFlags += listOf("-std=c++17", "-O3")
+                    arguments += "-DLLAMA_CPP_DIR=${resolvedLlamaCppDir.absolutePath}"
+                    if (project.findProperty("enableLlamaVulkan")?.toString()?.toBoolean() == true) {
+                        arguments += "-DENABLE_LLAMA_VULKAN=ON"
+                    }
+                }
+            }
+        }
+    }
+
+    if (resolvedLlamaCppDir != null) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
     }
 
     lint {
