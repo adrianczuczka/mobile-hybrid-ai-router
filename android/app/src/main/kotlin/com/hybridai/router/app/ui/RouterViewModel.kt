@@ -1731,7 +1731,7 @@ class RouterViewModel(
             ?.takeIf { it.isNotEmpty() }
             ?.joinToString(" · ") { "${it.checkId} (${it.outcome}): ${it.summary}" }
         val premiseInvalidated = rec.reconciliation?.status == "rewritten_premise_changed" ||
-            rec.reconciliation?.changes?.any { it.outcome == "contradicted_premise" } == true
+            rec.reconciliation?.changes?.any { it.outcome == "premise_invalidated" } == true
         val offlineUi = OfflineFirstTurnUi(
             answerGrounding = rec.draft.answerGrounding,
             calibratedProbability = rec.calibratedProbability,

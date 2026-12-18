@@ -501,7 +501,7 @@ private fun OfflineFirstPanel(
                 val modeHeadline = if (offline.premiseInvalidated) {
                     "Premise Invalidated – ${offline.reconciliationMode}"
                 } else {
-                    "Reconciled – ${offline.reconciliationMode ?: "updated_in_place"}"
+                    "Reconciled – ${offline.reconciliationMode ?: "updated_slots"}"
                 }
                 Text(
                     text = modeHeadline,

@@ -99,8 +99,7 @@ class OfflineFirstCoordinatorTest {
               "status": "partially_resolved",
               "updated_markdown": "Hi Sarah, confirming our Q3 budget. The current ECB deposit rate is 2.25% (internal status {{check:c2}} kept private).",
               "changes": [
-                {"check_id": "c1", "outcome": "filled", "summary": "Inserted current ECB deposit facility rate (2.25%).", "source_urls": ["https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/"]},
-                {"check_id": "c2", "outcome": "unresolved", "summary": "Blocked by on-device Privacy Firewall.", "source_urls": []}
+                {"check_id": "c1", "outcome": "filled", "summary": "Inserted current ECB deposit facility rate (2.25%).", "source_urls": ["https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/"]}
               ],
               "unresolved_check_ids": ["c2"]
             }
@@ -172,7 +171,7 @@ class OfflineFirstCoordinatorTest {
               "status": "rewritten_premise_changed",
               "updated_markdown": "Correction: Python 3.14 keeps the GIL enabled by default; free-threaded mode remains opt-in.",
               "changes": [
-                {"check_id": "c1", "outcome": "contradicted_premise", "summary": "Core premise contradicted; rewrote update to reflect opt-in free-threading.", "source_urls": []}
+                {"check_id": "c1", "outcome": "premise_invalidated", "summary": "Core premise contradicted; rewrote update to reflect opt-in free-threading.", "source_urls": []}
               ],
               "unresolved_check_ids": []
             }
