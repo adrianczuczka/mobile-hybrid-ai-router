@@ -36,17 +36,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +76,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -138,78 +136,68 @@ fun HybridRouterScreen(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
                 title = {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { modePickerOpen = true }
-                            .padding(vertical = 2.dp, horizontal = 2.dp),
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = uiState.routingStrategy.displayLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = "Switch routing mode",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        val subtitle = when {
-                            !uiState.isRouterReady -> "Warming router..."
-                            uiState.telemetryHud.isLocalLoaded -> "Local model ready"
-                            else -> "Tap Settings to load model"
-                        }
                         Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (uiState.telemetryHud.isLocalLoaded) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
+                            text = uiState.routingStrategy.displayLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Switch routing mode",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 },
                 actions = {
-                    // Compact live Online/Offline status pill toggling Controls & Telemetry
+                    // Quiet when online (just a subtle status dot); shows label only when Offline or Simulating
+                    val showStatusText = !uiState.telemetryHud.isOnline || uiState.telemetryHud.isSimulatedOverride
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = if (showStatusText) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            Color.Transparent
+                        },
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { controlsExpanded = !controlsExpanded },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (showStatusText) 10.dp else 8.dp,
+                                vertical = 6.dp,
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(7.dp)
+                                    .size(8.dp)
                                     .clip(CircleShape)
                                     .background(onlineDotColor),
                             )
-                            Text(
-                                text = when {
-                                    uiState.telemetryHud.isSimulatedOverride ->
+                            if (showStatusText) {
+                                Text(
+                                    text = if (uiState.telemetryHud.isSimulatedOverride) {
                                         uiState.telemetryHud.overridePreset.displayLabel
-                                    uiState.telemetryHud.isOnline -> "Online"
-                                    else -> "Offline"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                                    } else {
+                                        "Offline"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
 
@@ -232,18 +220,48 @@ fun HybridRouterScreen(
             )
         },
         bottomBar = {
-            PromptInputBar(
-                promptInput = uiState.promptInput,
-                isQueryRunning = uiState.isQueryRunning,
-                placeholderText = if (uiState.routingStrategy == RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
-                    "Ask anything – works offline"
-                } else {
-                    "Ask on-device or cloud research..."
-                },
-                onPromptChanged = viewModel::onPromptChanged,
-                onSubmit = { viewModel.submitPrompt() },
-                onCancel = viewModel::cancelActiveQuery,
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                // Thumb-zone quick starter chips right above the composer when starting fresh
+                if (uiState.turns.isEmpty() && !uiState.isQueryRunning) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QUICK_SUGGESTIONS.forEach { (label, prompt) ->
+                            AssistChip(
+                                onClick = { viewModel.submitPrompt(prompt) },
+                                shape = RoundedCornerShape(999.dp),
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                PromptInputBar(
+                    promptInput = uiState.promptInput,
+                    isQueryRunning = uiState.isQueryRunning,
+                    placeholderText = if (uiState.routingStrategy == RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
+                        "Ask anything – works offline"
+                    } else {
+                        "Ask anything..."
+                    },
+                    onPromptChanged = viewModel::onPromptChanged,
+                    onSubmit = { viewModel.submitPrompt() },
+                    onCancel = viewModel::cancelActiveQuery,
+                )
+            }
         },
     ) { innerPadding ->
         Column(
@@ -300,7 +318,7 @@ fun HybridRouterScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = "Allow Cloud mode permits unredacted prompts (including PII) to be sent to the cloud backend.",
+                            text = "Allow Cloud permits unredacted prompts (including PII) to be sent to cloud.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
@@ -344,30 +362,24 @@ fun HybridRouterScreen(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
                 if (uiState.turns.isEmpty()) {
-                    EmptyRouterState(
+                    MinimalEmptyState(
                         isLocalLoaded = uiState.telemetryHud.isLocalLoaded,
-                        selectedStrategy = uiState.routingStrategy,
+                        isOnline = uiState.telemetryHud.isOnline,
                         onOpenModels = { viewModel.setSettingsSheetOpen(true) },
-                        onSelectOfflineFirst = {
-                            viewModel.setRoutingStrategy(RoutingStrategy.OFFLINE_FIRST_RECONCILE)
-                        },
-                        onPickSample = { sample -> viewModel.submitPrompt(sample) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         items(
                             items = uiState.turns,
@@ -456,6 +468,43 @@ fun HybridRouterScreen(
             onConnectLlamaServer = viewModel::connectLlamaServer,
             onGgufDownloadUrlChanged = viewModel::updateGgufDownloadUrl,
         )
+    }
+}
+
+@Composable
+private fun MinimalEmptyState(
+    isLocalLoaded: Boolean,
+    isOnline: Boolean,
+    onOpenModels: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = if (isOnline) "Ready offline" else "Working offline",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Drafts stay private on your phone and update automatically once you reconnect.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (!isLocalLoaded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FilledTonalButton(onClick = onOpenModels) {
+                    Text("Load local model")
+                }
+            }
+        }
     }
 }
 
@@ -627,163 +676,11 @@ private val STRATEGY_CHIP_ITEMS: List<Pair<RoutingStrategy, String>> = listOf(
     RoutingStrategy.ALWAYS_CLOUD_WEB to "Always Cloud",
 )
 
-private data class SamplePromptCard(
-    val title: String,
-    val subtitle: String,
-    val prompt: String,
+private val QUICK_SUGGESTIONS: List<Pair<String, String>> = listOf(
+    "Private reply + live rate" to "Draft a concise reply to Sarah Chen at Acme Robotics (account IBAN DE89 3704 0044 0532 0130 00) confirming our Q3 budget and quoting today's European Central Bank deposit facility rate.",
+    "Fact-check Python 3.14" to "Write a brief update for our engineering team explaining that Python 3.14 removed the GIL completely by default and listing two things to verify before upgrading.",
+    "Summarize notes" to "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
 )
-
-private val SAMPLE_PROMPT_CARDS: List<SamplePromptCard> = listOf(
-    SamplePromptCard(
-        title = "Private reply + live rate",
-        subtitle = "Keeps name & IBAN local, auto-syncs ECB rate",
-        prompt = "Draft a concise reply to Sarah Chen at Acme Robotics (account IBAN DE89 3704 0044 0532 0130 00) confirming our Q3 budget and quoting today's European Central Bank deposit facility rate.",
-    ),
-    SamplePromptCard(
-        title = "Fact-check a claim",
-        subtitle = "Tests premise-critical verification & diff",
-        prompt = "Write a brief update for our engineering team explaining that Python 3.14 removed the GIL completely by default and listing two things to verify before upgrading.",
-    ),
-    SamplePromptCard(
-        title = "Summarize locally",
-        subtitle = "Pure on-device edit, zero outbound queries",
-        prompt = "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
-    ),
-    SamplePromptCard(
-        title = "Cloud web research",
-        subtitle = "Compare Spanner, CockroachDB & Aurora DSQL",
-        prompt = "Compare Google Cloud Spanner, CockroachDB, and Amazon Aurora DSQL for globally distributed financial workloads with citations.",
-    ),
-)
-
-@Composable
-private fun EmptyRouterState(
-    isLocalLoaded: Boolean,
-    selectedStrategy: RoutingStrategy,
-    onOpenModels: () -> Unit,
-    onSelectOfflineFirst: () -> Unit,
-    onPickSample: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Private offline, synced online",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "Draft immediately with zero signal. Pending public checks update automatically once you reconnect.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (!isLocalLoaded) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Get started in 2 taps",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                    Text(
-                        text = "Download Offline-First Qwen3 4B v1.2 (2.4 GB) in Settings and tap Load to run completely offline anywhere.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenModels) {
-                            Text("Open Models")
-                        }
-                        if (selectedStrategy != RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
-                            AssistChip(
-                                onClick = onSelectOfflineFirst,
-                                label = { Text("Use Offline-First") },
-                            )
-                        }
-                    }
-                }
-            }
-        } else if (selectedStrategy != RoutingStrategy.OFFLINE_FIRST_RECONCILE) {
-            AssistChip(
-                onClick = onSelectOfflineFirst,
-                label = { Text("Switch to Offline-First mode") },
-            )
-        }
-
-        Text(
-            text = "Try asking",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SAMPLE_PROMPT_CARDS.chunked(2).forEach { rowCards ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    rowCards.forEach { card ->
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onPickSample(card.prompt) },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 1.dp,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = card.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = card.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun PromptInputBar(
@@ -811,7 +708,7 @@ private fun PromptInputBar(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp,
+                tonalElevation = 1.dp,
             ) {
                 Row(
                     modifier = Modifier
