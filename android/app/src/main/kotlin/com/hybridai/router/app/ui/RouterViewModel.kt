@@ -1916,6 +1916,17 @@ class RouterViewModel(
                         }
                     }
                 },
+                onPartialDraft = { partialMarkdown ->
+                    if (!activeCtx.cancelHandled.get()) {
+                        _uiState.update { current ->
+                            current.copy(
+                                turns = current.turns.map { t ->
+                                    if (t.id == turnId) t.copy(answer = partialMarkdown) else t
+                                },
+                            )
+                        }
+                    }
+                },
             )
         }
         if (activeCtx.cancelHandled.get()) return

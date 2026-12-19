@@ -31,6 +31,7 @@ struct OfflineLlamaSession {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     int32_t n_ctx = 4096;
+    std::vector<llama_token> cached_tokens;
     std::atomic<bool> cancel_requested{false};
     std::mutex generate_mutex;
 
@@ -211,9 +212,10 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeLoadModel(
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = n_ctx > 0 ? n_ctx : 4096;
+    cparams.n_ctx = n_ctx > 0 ? n_ctx : 2048;
     cparams.n_threads = n_threads > 0 ? n_threads : 4;
     cparams.n_threads_batch = cparams.n_threads;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
 
     llama_context * ctx = llama_init_from_model(model, cparams);
     if (ctx == nullptr) {
@@ -261,7 +263,6 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeGenerateStream(
 
     std::lock_guard<std::mutex> lock(session->generate_mutex);
     session->cancel_requested.store(false);
-    llama_memory_clear(llama_get_memory(session->ctx), true);
 
     jmethodID on_token_method = nullptr;
     if (j_token_listener != nullptr) {
@@ -319,11 +320,35 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeGenerateStream(
         return env->NewStringUTF("");
     }
 
-    // Decode prompt in n_batch-safe chunks
+    // Reuse KV cache across turns for the shared static system prompt prefix (leaves >= 1 token to decode).
+    size_t common_len = 0;
+    const size_t max_common = std::min(
+        session->cached_tokens.size(),
+        prompt_tokens.size() > 0 ? prompt_tokens.size() - 1 : static_cast<size_t>(0)
+    );
+    while (common_len < max_common && session->cached_tokens[common_len] == prompt_tokens[common_len]) {
+        common_len += 1;
+    }
+
+    llama_memory_t mem = llama_get_memory(session->ctx);
+    if (common_len > 0) {
+        if (!llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(common_len), -1)) {
+            llama_memory_clear(mem, true);
+            common_len = 0;
+            session->cached_tokens.clear();
+        } else {
+            session->cached_tokens.resize(common_len);
+        }
+    } else {
+        llama_memory_clear(mem, true);
+        session->cached_tokens.clear();
+    }
+
+    // Decode remaining prompt tokens in responsive chunks so cancellation is prompt.
     const int32_t n_batch = static_cast<int32_t>(llama_n_batch(session->ctx));
-    const int32_t chunk_size = n_batch > 0 ? n_batch : 512;
-    llama_pos cur_pos = 0;
-    for (int32_t offset = 0; offset < n_prompt; offset += chunk_size) {
+    const int32_t chunk_size = std::min<int32_t>(n_batch > 0 ? n_batch : 512, 256);
+    llama_pos cur_pos = static_cast<llama_pos>(common_len);
+    for (int32_t offset = static_cast<int32_t>(common_len); offset < n_prompt; offset += chunk_size) {
         if (session->cancel_requested.load()) {
             llama_batch_ext_free(batch);
             return env->NewStringUTF("");
@@ -332,9 +357,16 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeGenerateStream(
         batch_set_tokens(batch, prompt_tokens.data() + offset, count, cur_pos);
         if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             LOGE("Prompt decode failed at offset=%d count=%d", offset, count);
+            llama_memory_clear(mem, true);
+            session->cached_tokens.clear();
             llama_batch_ext_free(batch);
             return env->NewStringUTF("");
         }
+        session->cached_tokens.insert(
+            session->cached_tokens.end(),
+            prompt_tokens.begin() + offset,
+            prompt_tokens.begin() + offset + count
+        );
         cur_pos += count;
     }
 
@@ -429,8 +461,11 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeGenerateStream(
         batch_set_tokens(batch, &tok, 1, cur_pos);
         if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             LOGE("Token decode failed at step=%d", i);
+            llama_memory_clear(mem, true);
+            session->cached_tokens.clear();
             break;
         }
+        session->cached_tokens.push_back(tok);
         cur_pos += 1;
     }
 

@@ -77,7 +77,7 @@ object ModelCatalog {
         // llama.cpp memory-maps GGUF weights from flash (LLAMA_LOAD_MODE_MMAP), so only KV cache +
         // compute buffers allocate anonymous RAM and Android reclaims cached apps on demand.
         minFreeRamMb = 1792,
-        recommendedMaxTokens = 4096,
+        recommendedMaxTokens = 2048,
         requiresAuth = false,
         huggingFaceRepo = "adriczuczka/offline-first-qwen3-4b-v1.2-gguf",
         quantization = "imatrix-Q4_K_M",

@@ -56,8 +56,12 @@ android {
             }
             externalNativeBuild {
                 cmake {
-                    cppFlags += listOf("-std=c++17", "-O3")
-                    arguments += "-DLLAMA_CPP_DIR=${resolvedLlamaCppDir.absolutePath}"
+                    cFlags += listOf("-O3", "-DNDEBUG")
+                    cppFlags += listOf("-std=c++17", "-O3", "-DNDEBUG")
+                    arguments += listOf(
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DLLAMA_CPP_DIR=${resolvedLlamaCppDir.absolutePath}",
+                    )
                     if (project.findProperty("enableLlamaVulkan")?.toString()?.toBoolean() == true) {
                         arguments += "-DENABLE_LLAMA_VULKAN=ON"
                     }

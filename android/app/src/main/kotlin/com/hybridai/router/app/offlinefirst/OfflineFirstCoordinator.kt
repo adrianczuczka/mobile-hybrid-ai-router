@@ -44,6 +44,7 @@ class OfflineFirstCoordinator(
         turnId: String,
         userPrompt: String,
         onStage: (String) -> Unit = {},
+        onPartialDraft: (String) -> Unit = {},
     ): Result<OfflineFirstTurnResult> = runCatching {
         val engineState = localLlmEngine.availability.value
         val modelId = when (engineState) {
@@ -55,7 +56,7 @@ class OfflineFirstCoordinator(
             )
         }
 
-        onStage("Generating offline-first draft on-device (GBNF JSON)...")
+        onStage("Reading prompt on-device...")
         val startNanos = clock.elapsedRealtimeNanos()
         var completedText: String? = null
         var errorMessage: String? = null
@@ -63,6 +64,8 @@ class OfflineFirstCoordinator(
         var maxEntropy: Double? = null
         var prefix8Entropy: Double? = null
         var streamedTokens = 0
+        val rawBuffer = StringBuilder()
+        var lastEmittedPartial = ""
 
         localLlmEngine.generateConstrainedStream(
             prompt = userPrompt,
@@ -74,8 +77,14 @@ class OfflineFirstCoordinator(
             when (event) {
                 is LocalStreamEvent.Token -> {
                     streamedTokens += 1
-                    if (streamedTokens == 1 || streamedTokens % 12 == 0) {
-                        onStage("Drafting on-device (GBNF JSON · $streamedTokens tokens)...")
+                    rawBuffer.append(event.text)
+                    val partial = extractPartialJsonStringField(rawBuffer.toString(), "draft_markdown")
+                    if (!partial.isNullOrEmpty() && partial != lastEmittedPartial) {
+                        lastEmittedPartial = partial
+                        onPartialDraft(partial)
+                    }
+                    if (streamedTokens == 1 || streamedTokens % 8 == 0) {
+                        onStage("Drafting on-device ($streamedTokens tokens)...")
                     }
                 }
                 is LocalStreamEvent.Completed -> {
@@ -423,5 +432,56 @@ class OfflineFirstCoordinator(
             action = action,
             latencyMs = 0.0,
         )
+    }
+
+    companion object {
+        /**
+         * Incrementally extracts and unescapes the string value of [fieldName] from an
+         * in-progress JSON object buffer so the UI can stream clean prose live while GBNF
+         * JSON decoding is still running.
+         */
+        internal fun extractPartialJsonStringField(rawJson: String, fieldName: String): String? {
+            val keyToken = "\"$fieldName\""
+            val keyIdx = rawJson.indexOf(keyToken)
+            if (keyIdx < 0) return null
+            var i = keyIdx + keyToken.length
+            val n = rawJson.length
+            while (i < n && rawJson[i].isWhitespace()) i += 1
+            if (i >= n || rawJson[i] != ':') return null
+            i += 1
+            while (i < n && rawJson[i].isWhitespace()) i += 1
+            if (i >= n || rawJson[i] != '"') return null
+            i += 1
+
+            val out = StringBuilder()
+            while (i < n) {
+                val ch = rawJson[i]
+                if (ch == '"') break
+                if (ch == '\\') {
+                    if (i + 1 >= n) break
+                    when (val esc = rawJson[i + 1]) {
+                        '"' -> { out.append('"'); i += 2 }
+                        '\\' -> { out.append('\\'); i += 2 }
+                        '/' -> { out.append('/'); i += 2 }
+                        'n' -> { out.append('\n'); i += 2 }
+                        'r' -> { out.append('\r'); i += 2 }
+                        't' -> { out.append('\t'); i += 2 }
+                        'b' -> { out.append('\b'); i += 2 }
+                        'f' -> { out.append('\u000C'); i += 2 }
+                        'u' -> {
+                            if (i + 6 > n) break
+                            val code = rawJson.substring(i + 2, i + 6).toIntOrNull(16)
+                            if (code != null) out.append(code.toChar())
+                            i += 6
+                        }
+                        else -> { out.append(esc); i += 2 }
+                    }
+                } else {
+                    out.append(ch)
+                    i += 1
+                }
+            }
+            return out.toString()
+        }
     }
 }

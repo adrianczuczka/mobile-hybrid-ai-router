@@ -45,8 +45,12 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_RPC OFF CACHE BOOL "" FORCE)
 
 if(ANDROID)
-    # Cross-compiling for Android ARM64/x86_64: disable host-native CPU probing
+    # Cross-compiling for Android ARM64/x86_64: disable host-native CPU probing and
+    # enable ARMv8.2 fp16+dotprod SIMD kernels (including q4_K_8x4 weight repacking) on arm64-v8a.
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(GGML_CPU_ARM_ARCH "armv8.2-a+fp16+dotprod" CACHE STRING "" FORCE)
+    endif()
 endif()
 
 if(ENABLE_LLAMA_VULKAN)

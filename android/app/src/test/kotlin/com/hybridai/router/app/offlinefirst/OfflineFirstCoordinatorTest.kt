@@ -245,4 +245,23 @@ class OfflineFirstCoordinatorTest {
             client.connectionPool.evictAll()
         }
     }
+
+    @Test
+    fun extractPartialJsonStringFieldStreamsUnescapedMarkdownIncrementally() {
+        assertEquals(null, OfflineFirstCoordinator.extractPartialJsonStringField("""{"schema_version":"1.0","draft""", "draft_markdown"))
+        assertEquals(
+            "Hi Sarah,\nRate: {{check:c1}}",
+            OfflineFirstCoordinator.extractPartialJsonStringField(
+                """{"schema_version": "1.0", "draft_markdown": "Hi Sarah,\nRate: {{check:c1}}""",
+                "draft_markdown",
+            ),
+        )
+        assertEquals(
+            "Quoted \"ok\"\\",
+            OfflineFirstCoordinator.extractPartialJsonStringField(
+                """{"draft_markdown":"Quoted \"ok\"\\""",
+                "draft_markdown",
+            ),
+        )
+    }
 }
