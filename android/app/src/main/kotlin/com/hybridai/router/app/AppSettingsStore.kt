@@ -20,6 +20,9 @@ data class AppSettings(
     val localEngineRuntime: LocalEngineRuntimeKind = LocalEngineRuntimeKind.LITERT_LM,
     val llamaServerBaseUrl: String = AppSettingsStore.DEFAULT_LLAMA_SERVER_URL,
     val ggufDownloadUrl: String = "",
+    val diagnosticsGistToken: String = "",
+    val diagnosticsGistId: String = "",
+    val diagnosticsGistUrl: String = "",
 )
 
 interface SettingsRepository {
@@ -33,6 +36,8 @@ interface SettingsRepository {
     fun updateLocalEngineRuntime(runtime: LocalEngineRuntimeKind) {}
     fun updateLlamaServerBaseUrl(url: String) {}
     fun updateGgufDownloadUrl(url: String) {}
+    fun updateDiagnosticsGistToken(token: String) {}
+    fun updateDiagnosticsGistMeta(gistId: String, gistUrl: String) {}
 }
 
 /**
@@ -97,6 +102,22 @@ class AppSettingsStore(
         _settings.update { it.copy(ggufDownloadUrl = cleaned) }
     }
 
+    override fun updateDiagnosticsGistToken(token: String) {
+        val cleaned = token.trim()
+        prefs.edit().putString(KEY_DIAGNOSTICS_GIST_TOKEN, cleaned).apply()
+        _settings.update { it.copy(diagnosticsGistToken = cleaned) }
+    }
+
+    override fun updateDiagnosticsGistMeta(gistId: String, gistUrl: String) {
+        val cleanId = gistId.trim()
+        val cleanUrl = gistUrl.trim()
+        prefs.edit()
+            .putString(KEY_DIAGNOSTICS_GIST_ID, cleanId)
+            .putString(KEY_DIAGNOSTICS_GIST_URL, cleanUrl)
+            .apply()
+        _settings.update { it.copy(diagnosticsGistId = cleanId, diagnosticsGistUrl = cleanUrl) }
+    }
+
     private fun readInitialSettings(): AppSettings {
         val url = prefs.getString(KEY_BACKEND_URL, null)
             ?.takeIf { it.isNotBlank() }
@@ -118,6 +139,9 @@ class AppSettingsStore(
             ?.takeIf { it.isNotBlank() }
             ?: DEFAULT_LLAMA_SERVER_URL
         val ggufDownloadUrl = prefs.getString(KEY_GGUF_DOWNLOAD_URL, "") ?: ""
+        val diagnosticsGistToken = prefs.getString(KEY_DIAGNOSTICS_GIST_TOKEN, "") ?: ""
+        val diagnosticsGistId = prefs.getString(KEY_DIAGNOSTICS_GIST_ID, "") ?: ""
+        val diagnosticsGistUrl = prefs.getString(KEY_DIAGNOSTICS_GIST_URL, "") ?: ""
         return AppSettings(
             backendBaseUrl = url,
             apiAuthToken = token,
@@ -127,6 +151,9 @@ class AppSettingsStore(
             localEngineRuntime = localRuntime,
             llamaServerBaseUrl = llamaServerUrl,
             ggufDownloadUrl = ggufDownloadUrl,
+            diagnosticsGistToken = diagnosticsGistToken,
+            diagnosticsGistId = diagnosticsGistId,
+            diagnosticsGistUrl = diagnosticsGistUrl,
         )
     }
 
@@ -141,5 +168,8 @@ class AppSettingsStore(
         private const val KEY_LOCAL_ENGINE_RUNTIME: String = "local_engine_runtime"
         private const val KEY_LLAMA_SERVER_URL: String = "llama_server_base_url"
         private const val KEY_GGUF_DOWNLOAD_URL: String = "gguf_download_url"
+        private const val KEY_DIAGNOSTICS_GIST_TOKEN: String = "diagnostics_gist_token"
+        private const val KEY_DIAGNOSTICS_GIST_ID: String = "diagnostics_gist_id"
+        private const val KEY_DIAGNOSTICS_GIST_URL: String = "diagnostics_gist_url"
     }
 }

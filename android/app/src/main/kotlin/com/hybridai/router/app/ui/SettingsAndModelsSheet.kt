@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -83,13 +85,20 @@ fun SettingsAndModelsSheet(
     onLlamaServerUrlChanged: (String) -> Unit = {},
     onConnectLlamaServer: () -> Unit = {},
     onGgufDownloadUrlChanged: (String) -> Unit = {},
+    onDiagnosticsGistTokenChanged: (String) -> Unit = {},
+    onSyncDiagnosticsToGist: () -> Unit = {},
+    onReadDiagnosticsJsonl: () -> String = { "" },
+    onClearDiagnostics: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val clipboard = LocalClipboardManager.current
     var showRuntimeSection by rememberSaveable {
         mutableStateOf(settings.localEngineRuntime == LocalEngineRuntimeKind.LLAMA_SERVER_HTTP)
     }
     var showAdvancedModels by rememberSaveable { mutableStateOf(false) }
     var showCloudBackend by rememberSaveable { mutableStateOf(false) }
+    var showDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var copiedDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showTelemetry by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -374,6 +383,112 @@ fun SettingsAndModelsSheet(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Collapsible Section 4.5: Offline-First Phone Diagnostics & Live Gist Sync
+            CollapsibleSectionHeader(
+                title = "Diagnostics & Live Logs",
+                subtitle = "${settings.diagnosticsEventCount} event(s) · numeric metrics only, no prompts/PII",
+                expanded = showDiagnostics,
+                onToggle = { showDiagnostics = !showDiagnostics },
+            )
+            AnimatedVisibility(visible = showDiagnostics) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Logs GPU/CPU backend, load time, TTFT, tok/s, RAM, thermal state, and sanitized errors (never prompts or drafts). Copy directly or add a GitHub 'gist' token to auto-sync to a private Gist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val text = onReadDiagnosticsJsonl()
+                                if (text.isNotBlank()) {
+                                    clipboard.setText(AnnotatedString(text))
+                                    copiedDiagnostics = true
+                                }
+                            },
+                            enabled = settings.diagnosticsEventCount > 0,
+                        ) {
+                            Icon(
+                                imageVector = if (copiedDiagnostics) Icons.Filled.Check else Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (copiedDiagnostics) "Copied" else "Copy Diagnostics")
+                        }
+                        if (settings.diagnosticsEventCount > 0) {
+                            TextButton(onClick = {
+                                copiedDiagnostics = false
+                                onClearDiagnostics()
+                            }) {
+                                Text("Clear")
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = settings.diagnosticsGistToken,
+                        onValueChange = onDiagnosticsGistTokenChanged,
+                        label = { Text("GitHub Gist Token (optional, 'gist' scope)") },
+                        placeholder = { Text("ghp_... or github_pat_...") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Button(
+                        onClick = onSyncDiagnosticsToGist,
+                        enabled = settings.diagnosticsGistToken.isNotBlank() &&
+                            settings.diagnosticsEventCount > 0 &&
+                            settings.diagnosticsSyncStatus !is DiagnosticsSyncUi.Syncing,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sync to Private Gist")
+                    }
+
+                    when (val sync = settings.diagnosticsSyncStatus) {
+                        DiagnosticsSyncUi.Idle -> {
+                            if (settings.diagnosticsGistUrl.isNotBlank()) {
+                                Text(
+                                    text = "Private Gist: ${settings.diagnosticsGistUrl}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
+                        }
+
+                        DiagnosticsSyncUi.Syncing -> CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+
+                        is DiagnosticsSyncUi.Synced -> Text(
+                            text = "Synced ${sync.uploadedLines} event(s) to private Gist:\n${sync.gistUrl}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+
+                        is DiagnosticsSyncUi.Error -> Text(
+                            text = sync.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }

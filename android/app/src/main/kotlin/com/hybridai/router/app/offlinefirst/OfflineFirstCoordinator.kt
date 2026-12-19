@@ -19,6 +19,9 @@ data class OfflineFirstTurnResult(
     val record: OfflineDraftRecord,
     val diffLines: List<DiffLine> = emptyList(),
     val warnings: List<String> = emptyList(),
+    val ttftMs: Double? = null,
+    val tokenCount: Int? = null,
+    val decodeTokensPerSec: Double? = null,
 )
 
 /**
@@ -63,6 +66,9 @@ class OfflineFirstCoordinator(
         var meanLogprob: Double? = null
         var maxEntropy: Double? = null
         var prefix8Entropy: Double? = null
+        var completedTtftMs: Double? = null
+        var completedTokens: Int? = null
+        var completedTokPerSec: Double? = null
         var streamedTokens = 0
         val rawBuffer = StringBuilder()
         var lastEmittedPartial = ""
@@ -92,6 +98,9 @@ class OfflineFirstCoordinator(
                     meanLogprob = event.meanTokenLogprob
                     maxEntropy = event.maxTokenEntropy
                     prefix8Entropy = event.prefix8TokenEntropy
+                    completedTtftMs = event.ttftMs
+                    completedTokens = event.tokenCount
+                    completedTokPerSec = event.decodeTokensPerSec
                 }
                 is LocalStreamEvent.Error -> {
                     errorMessage = event.message
@@ -160,7 +169,13 @@ class OfflineFirstCoordinator(
             draftLatencyMs = draftLatencyMs,
         )
         queueRepository.saveDraft(record)
-        OfflineFirstTurnResult(record = record, warnings = warnings)
+        OfflineFirstTurnResult(
+            record = record,
+            warnings = warnings,
+            ttftMs = completedTtftMs,
+            tokenCount = completedTokens ?: streamedTokens,
+            decodeTokensPerSec = completedTokPerSec,
+        )
     }
 
     suspend fun syncAndReconcile(
@@ -329,6 +344,9 @@ class OfflineFirstCoordinator(
         var errorMessage: String? = null
 
         var recStreamedTokens = 0
+        var recTtftMs: Double? = null
+        var recTokens: Int? = null
+        var recTokPerSec: Double? = null
         val recRawBuffer = StringBuilder()
         var lastEmittedReconciled = ""
         localLlmEngine.generateConstrainedStream(
@@ -351,7 +369,12 @@ class OfflineFirstCoordinator(
                         onStage("Reconciling on-device ($recStreamedTokens tokens)...")
                     }
                 }
-                is LocalStreamEvent.Completed -> completedText = event.fullText
+                is LocalStreamEvent.Completed -> {
+                    completedText = event.fullText
+                    recTtftMs = event.ttftMs
+                    recTokens = event.tokenCount
+                    recTokPerSec = event.decodeTokensPerSec
+                }
                 is LocalStreamEvent.Error -> errorMessage = event.message
             }
         }
@@ -397,6 +420,9 @@ class OfflineFirstCoordinator(
             record = updatedRecord,
             diffLines = diff,
             warnings = warnings,
+            ttftMs = recTtftMs,
+            tokenCount = recTokens ?: recStreamedTokens,
+            decodeTokensPerSec = recTokPerSec,
         )
     }
 

@@ -1,5 +1,6 @@
 package com.hybridai.router.app.ui
 
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,8 +9,11 @@ import com.hybridai.router.app.RouterInitState
 import com.hybridai.router.app.SettingsRepository
 import com.hybridai.router.app.network.CloudResearchClient
 import com.hybridai.router.app.network.CloudResearchGateway
+import com.hybridai.router.app.offlinefirst.DiagnosticsUploader
 import com.hybridai.router.app.offlinefirst.OfflineDraftStatus
 import com.hybridai.router.app.offlinefirst.OfflineFirstCoordinator
+import com.hybridai.router.app.offlinefirst.OfflineFirstDiagnosticEvent
+import com.hybridai.router.app.offlinefirst.OfflineFirstDiagnosticsStore
 import com.hybridai.router.app.offlinefirst.OfflineFirstTurnResult
 import com.hybridai.router.app.orchestrator.DemoTelemetryOverride
 import com.hybridai.router.app.orchestrator.DemoTelemetryPreset
@@ -79,6 +83,8 @@ class RouterViewModel(
     private val unloadModelHandler: suspend () -> Unit = { localLlmEngine.unload() },
     private val offlineFirstCoordinator: OfflineFirstCoordinator? = null,
     private val networkStateFlow: StateFlow<NetworkContext>? = null,
+    private val diagnosticsStore: OfflineFirstDiagnosticsStore? = null,
+    private val diagnosticsUploader: DiagnosticsUploader? = null,
 ) : ViewModel() {
 
     private data class TurnExecutionMemory(
@@ -118,6 +124,9 @@ class RouterViewModel(
                 backendBaseUrl = initialSettings.backendBaseUrl,
                 authToken = initialSettings.apiAuthToken,
                 selectedBackend = initialSettings.preferredBackend,
+                diagnosticsGistToken = initialSettings.diagnosticsGistToken,
+                diagnosticsGistUrl = initialSettings.diagnosticsGistUrl,
+                diagnosticsEventCount = runCatching { diagnosticsStore?.count() ?: 0 }.getOrDefault(0),
                 localEngineRuntime = initialSettings.localEngineRuntime,
                 llamaServerBaseUrl = initialSettings.llamaServerBaseUrl,
                 ggufDownloadUrl = initialSettings.ggufDownloadUrl,
@@ -697,6 +706,18 @@ class RouterViewModel(
                 result.fold(
                     onSuccess = { snapshot ->
                         autoSyncFailedTurnIds.remove(turnId)
+                        recordOfflineDiagnostic(
+                            eventType = "reconcile_turn",
+                            modelId = snapshot.record.modelId,
+                            runtimeId = snapshot.record.runtimeId,
+                            ttftMs = snapshot.ttftMs,
+                            totalMs = snapshot.record.reconcileLatencyMs,
+                            tokens = snapshot.tokenCount,
+                            tokPerSec = snapshot.decodeTokensPerSec,
+                            checkCount = snapshot.record.checks.size,
+                            blockedCheckCount = snapshot.record.checks.count { !it.allowedByPrivacyGate },
+                            reconcileStatus = snapshot.record.reconciliation?.status,
+                        )
                         val updatedTurn = mapOfflineSnapshotToTurnUi(
                             snapshot = snapshot,
                             privacyMode = _uiState.value.privacyMode,
@@ -722,6 +743,10 @@ class RouterViewModel(
                     },
                     onFailure = { err ->
                         autoSyncFailedTurnIds.add(turnId)
+                        recordOfflineDiagnostic(
+                            eventType = "reconcile_turn",
+                            errorMessage = err.message ?: "Background auto-sync failed.",
+                        )
                         _uiState.update { current ->
                             current.copy(
                                 turns = current.turns.map { t ->
@@ -814,6 +839,18 @@ class RouterViewModel(
                     }
                     result.fold(
                         onSuccess = { snapshot ->
+                            recordOfflineDiagnostic(
+                                eventType = "reconcile_turn",
+                                modelId = snapshot.record.modelId,
+                                runtimeId = snapshot.record.runtimeId,
+                                ttftMs = snapshot.ttftMs,
+                                totalMs = snapshot.record.reconcileLatencyMs,
+                                tokens = snapshot.tokenCount,
+                                tokPerSec = snapshot.decodeTokensPerSec,
+                                checkCount = snapshot.record.checks.size,
+                                blockedCheckCount = snapshot.record.checks.count { !it.allowedByPrivacyGate },
+                                reconcileStatus = snapshot.record.reconciliation?.status,
+                            )
                             val updatedTurn = mapOfflineSnapshotToTurnUi(
                                 snapshot = snapshot,
                                 privacyMode = _uiState.value.privacyMode,
@@ -833,6 +870,10 @@ class RouterViewModel(
                             }
                         },
                         onFailure = { err ->
+                            recordOfflineDiagnostic(
+                                eventType = "reconcile_turn",
+                                errorMessage = err.message ?: "Offline reconciliation failed.",
+                            )
                             _uiState.update { current ->
                                 current.copy(
                                     turns = current.turns.map { t ->
@@ -1315,12 +1356,25 @@ class RouterViewModel(
                 }
             }
 
+            val loadStartNs = System.nanoTime()
             val loadResult = withContext(ioDispatcher) {
                 localLlmEngine.loadModel(config)
             }
+            val loadMs = ((System.nanoTime() - loadStartNs).coerceAtLeast(1L)) / 1_000_000.0
             loadResult.fold(
                 onSuccess = {
                     val active = localLlmEngine.availability.value
+                    val readyState = active as? EngineState.Ready
+                    recordOfflineDiagnostic(
+                        eventType = "model_load",
+                        modelId = modelId,
+                        runtimeId = readyState?.runtime ?: localLlmEngine.runtimeId,
+                        requestedBackend = preferredBackend.name,
+                        activeBackend = readyState?.activeBackend?.name,
+                        fellBackFromGpu = readyState?.fellBackFromGpu,
+                        fallbackReason = readyState?.fallbackReason,
+                        loadMs = loadMs,
+                    )
                     val note = if (active is EngineState.Ready && active.fellBackFromGpu) {
                         "Loaded $modelId on CPU fallback (${active.fallbackReason ?: "GPU unavailable"})."
                     } else if (active is EngineState.Ready) {
@@ -1338,6 +1392,14 @@ class RouterViewModel(
                     }
                 },
                 onFailure = { err ->
+                    recordOfflineDiagnostic(
+                        eventType = "model_load",
+                        modelId = modelId,
+                        runtimeId = localLlmEngine.runtimeId,
+                        requestedBackend = preferredBackend.name,
+                        loadMs = loadMs,
+                        errorMessage = err.message ?: "Failed to load $modelId.",
+                    )
                     _uiState.update { current ->
                         current.copy(
                             settings = current.settings.copy(
@@ -1494,6 +1556,174 @@ class RouterViewModel(
             }
             _uiState.update { current ->
                 current.copy(settings = current.settings.copy(telemetryExportStatus = outcome))
+            }
+        }
+    }
+
+    fun updateDiagnosticsGistToken(token: String) {
+        val cleaned = token.trim()
+        settingsRepository.updateDiagnosticsGistToken(cleaned)
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    diagnosticsGistToken = cleaned,
+                    diagnosticsSyncStatus = DiagnosticsSyncUi.Idle,
+                ),
+            )
+        }
+    }
+
+    fun readDiagnosticsJsonl(): String =
+        runCatching { diagnosticsStore?.readJsonl().orEmpty() }.getOrDefault("")
+
+    fun clearDiagnostics() {
+        viewModelScope.launch {
+            withContext(ioDispatcher) {
+                runCatching { diagnosticsStore?.clear() }
+            }
+            _uiState.update { current ->
+                current.copy(
+                    settings = current.settings.copy(
+                        diagnosticsEventCount = 0,
+                        diagnosticsSyncStatus = DiagnosticsSyncUi.Idle,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun syncDiagnosticsToGist(userInitiated: Boolean = true) {
+        val store = diagnosticsStore ?: return
+        val uploader = diagnosticsUploader ?: return
+        if (!diagnosticsSyncInFlight.compareAndSet(false, true)) return
+
+        if (userInitiated) {
+            _uiState.update { current ->
+                current.copy(
+                    settings = current.settings.copy(diagnosticsSyncStatus = DiagnosticsSyncUi.Syncing),
+                )
+            }
+        }
+        viewModelScope.launch {
+            try {
+                val jsonl = withContext(ioDispatcher) { store.readJsonl() }
+                if (jsonl.isBlank()) {
+                    if (userInitiated) {
+                        _uiState.update { current ->
+                            current.copy(
+                                settings = current.settings.copy(
+                                    diagnosticsSyncStatus = DiagnosticsSyncUi.Error("No diagnostic events recorded yet."),
+                                ),
+                            )
+                        }
+                    }
+                    return@launch
+                }
+                val existingId = settingsRepository.currentSettings().diagnosticsGistId.takeIf { it.isNotBlank() }
+                val res = withContext(ioDispatcher) {
+                    uploader.uploadJsonl(jsonlContent = jsonl, existingRemoteId = existingId)
+                }
+                res.fold(
+                    onSuccess = { receipt ->
+                        settingsRepository.updateDiagnosticsGistMeta(receipt.remoteId, receipt.remoteUrl)
+                        _uiState.update { current ->
+                            current.copy(
+                                settings = current.settings.copy(
+                                    diagnosticsGistUrl = receipt.remoteUrl,
+                                    diagnosticsSyncStatus = DiagnosticsSyncUi.Synced(
+                                        gistUrl = receipt.remoteUrl,
+                                        uploadedLines = receipt.uploadedLines,
+                                    ),
+                                ),
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        if (userInitiated) {
+                            _uiState.update { current ->
+                                current.copy(
+                                    settings = current.settings.copy(
+                                        diagnosticsSyncStatus = DiagnosticsSyncUi.Error(
+                                            err.message ?: "Diagnostics upload failed.",
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+            } finally {
+                diagnosticsSyncInFlight.set(false)
+            }
+        }
+    }
+
+    private val diagnosticsSyncInFlight = AtomicBoolean(false)
+
+    private fun recordOfflineDiagnostic(
+        eventType: String,
+        modelId: String? = null,
+        runtimeId: String? = null,
+        requestedBackend: String? = null,
+        activeBackend: String? = null,
+        fellBackFromGpu: Boolean? = null,
+        fallbackReason: String? = null,
+        loadMs: Double? = null,
+        ttftMs: Double? = null,
+        totalMs: Double? = null,
+        tokens: Int? = null,
+        tokPerSec: Double? = null,
+        checkCount: Int? = null,
+        blockedCheckCount: Int? = null,
+        reconcileStatus: String? = null,
+        calibratedUncertainty: Double? = null,
+        errorMessage: String? = null,
+    ) {
+        val store = diagnosticsStore ?: return
+        val hud = _uiState.value.telemetryHud
+        val ready = localLlmEngine.availability.value as? EngineState.Ready
+        val deviceLabel = listOfNotNull(
+            Build.MANUFACTURER?.takeIf { it.isNotBlank() },
+            Build.MODEL?.takeIf { it.isNotBlank() },
+        ).joinToString(" ").ifBlank { "Android" }
+
+        val event = OfflineFirstDiagnosticEvent(
+            eventType = eventType,
+            deviceModel = deviceLabel,
+            androidSdk = Build.VERSION.SDK_INT,
+            modelId = modelId ?: ready?.modelId,
+            runtimeId = runtimeId ?: ready?.runtime ?: localLlmEngine.runtimeId,
+            requestedBackend = requestedBackend,
+            activeBackend = activeBackend ?: ready?.activeBackend?.name,
+            fellBackFromGpu = fellBackFromGpu ?: ready?.fellBackFromGpu,
+            fallbackReason = fallbackReason ?: ready?.fallbackReason,
+            loadMs = loadMs,
+            ttftMs = ttftMs,
+            totalMs = totalMs,
+            tokens = tokens,
+            tokPerSec = tokPerSec,
+            checkCount = checkCount,
+            blockedCheckCount = blockedCheckCount,
+            reconcileStatus = reconcileStatus,
+            calibratedUncertainty = calibratedUncertainty,
+            availMemMb = hud.availMemMb.takeIf { it > 0 },
+            thermalStatus = hud.thermalStatus.wireValue,
+            batteryPct = hud.batteryPct.takeIf { it > 0 },
+            isOnline = hud.isOnline,
+            errorMessage = errorMessage?.take(240),
+        )
+        viewModelScope.launch {
+            val count = withContext(ioDispatcher) {
+                runCatching { store.record(event) }.getOrDefault(0)
+            }
+            _uiState.update { current ->
+                current.copy(
+                    settings = current.settings.copy(diagnosticsEventCount = count),
+                )
+            }
+            val token = settingsRepository.currentSettings().diagnosticsGistToken
+            if (token.isNotBlank() && _uiState.value.telemetryHud.isOnline) {
+                syncDiagnosticsToGist(userInitiated = false)
             }
         }
     }
@@ -1950,6 +2180,18 @@ class RouterViewModel(
         if (activeCtx.cancelHandled.get()) return
         result.fold(
             onSuccess = { snapshot ->
+                recordOfflineDiagnostic(
+                    eventType = "draft_turn",
+                    modelId = snapshot.record.modelId,
+                    runtimeId = snapshot.record.runtimeId,
+                    ttftMs = snapshot.ttftMs,
+                    totalMs = snapshot.record.draftLatencyMs,
+                    tokens = snapshot.tokenCount,
+                    tokPerSec = snapshot.decodeTokensPerSec,
+                    checkCount = snapshot.record.checks.size,
+                    blockedCheckCount = snapshot.record.checks.count { !it.allowedByPrivacyGate },
+                    calibratedUncertainty = snapshot.record.calibratedProbability,
+                )
                 val turnUi = mapOfflineSnapshotToTurnUi(
                     snapshot = snapshot,
                     privacyMode = privacyMode,
@@ -1962,6 +2204,10 @@ class RouterViewModel(
                 }
             },
             onFailure = { err ->
+                recordOfflineDiagnostic(
+                    eventType = "draft_turn",
+                    errorMessage = err.message ?: "Offline-first draft failed.",
+                )
                 finalizeUnexpectedTurnError(
                     turnId = turnId,
                     message = err.message ?: "Offline-First draft failed.",
@@ -2109,6 +2355,8 @@ class RouterViewModel(
                 unloadModelHandler = { container.unloadLocalModelAsync().join() },
                 offlineFirstCoordinator = container.offlineFirstCoordinator,
                 networkStateFlow = container.deviceContextCollector.networkState,
+                diagnosticsStore = container.offlineFirstDiagnosticsStore,
+                diagnosticsUploader = container.diagnosticsUploader,
             ) as T
         }
     }

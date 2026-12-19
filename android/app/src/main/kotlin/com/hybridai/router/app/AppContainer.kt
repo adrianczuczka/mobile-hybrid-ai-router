@@ -4,9 +4,12 @@ import android.content.Context
 import com.hybridai.router.app.network.CloudBackendConfig
 import com.hybridai.router.app.network.CloudResearchClient
 import com.hybridai.router.app.network.CloudResearchGateway
+import com.hybridai.router.app.offlinefirst.DiagnosticsUploader
+import com.hybridai.router.app.offlinefirst.GitHubGistDiagnosticsUploader
 import com.hybridai.router.app.offlinefirst.LiveOfflineCheckSearchGateway
 import com.hybridai.router.app.offlinefirst.OfflineCheckSearchClient
 import com.hybridai.router.app.offlinefirst.OfflineFirstCoordinator
+import com.hybridai.router.app.offlinefirst.OfflineFirstDiagnosticsStore
 import com.hybridai.router.app.offlinefirst.OfflineQueueRepository
 import com.hybridai.router.app.offlinefirst.SqliteOfflineDraftQueueStore
 import com.hybridai.router.app.orchestrator.HybridQueryOrchestrator
@@ -122,6 +125,19 @@ class AppContainer internal constructor(
             searchClient = offlineCheckSearchClient,
             calibratorProvider = { offlineCalibrator },
             clock = clock,
+        )
+    }
+
+    val offlineFirstDiagnosticsStore: OfflineFirstDiagnosticsStore by lazy {
+        OfflineFirstDiagnosticsStore(
+            file = File(File(applicationContext.filesDir, "diagnostics"), "offline_first_diagnostics.jsonl"),
+        )
+    }
+
+    val diagnosticsUploader: DiagnosticsUploader by lazy {
+        GitHubGistDiagnosticsUploader(
+            okHttpClient = okHttpClient,
+            tokenProvider = { settingsStore.currentSettings().diagnosticsGistToken },
         )
     }
 

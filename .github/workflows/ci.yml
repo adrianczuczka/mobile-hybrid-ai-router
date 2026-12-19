@@ -130,4 +130,7 @@ jobs:
           uv sync --frozen --python 3.12 --all-packages --all-extras
 
       - name: Run full offline opaque-box E2E suite (F1-F22)
+        env:
+          # E2E validates JVM/Robolectric/parity/packaging contracts; Vulkan + KleidiAI APK is built and verified in android-build-and-parity.
+          ORG_GRADLE_PROJECT_enableLlamaVulkan: "false"
         run: .venv/bin/pytest --strict-markers tests/e2e -m "not live_network" -v

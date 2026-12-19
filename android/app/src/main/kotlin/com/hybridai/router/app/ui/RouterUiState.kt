@@ -200,6 +200,13 @@ sealed interface TelemetryExportUi {
     data class Error(val message: String) : TelemetryExportUi
 }
 
+sealed interface DiagnosticsSyncUi {
+    data object Idle : DiagnosticsSyncUi
+    data object Syncing : DiagnosticsSyncUi
+    data class Synced(val gistUrl: String, val uploadedLines: Int) : DiagnosticsSyncUi
+    data class Error(val message: String) : DiagnosticsSyncUi
+}
+
 data class SettingsSheetUi(
     val isOpen: Boolean = false,
     val backendBaseUrl: String = BuildConfig.DEFAULT_BACKEND_URL,
@@ -215,6 +222,10 @@ data class SettingsSheetUi(
     val sideloadModelIdInput: String = ModelCatalog.DEFAULT.id,
     val sideloadPathInput: String = "",
     val telemetryExportStatus: TelemetryExportUi = TelemetryExportUi.Idle,
+    val diagnosticsGistToken: String = "",
+    val diagnosticsGistUrl: String = "",
+    val diagnosticsEventCount: Int = 0,
+    val diagnosticsSyncStatus: DiagnosticsSyncUi = DiagnosticsSyncUi.Idle,
     val modelActionError: String? = null,
     val modelActionNotice: String? = null,
 )

@@ -467,6 +467,10 @@ fun HybridRouterScreen(
             onLlamaServerUrlChanged = viewModel::updateLlamaServerBaseUrl,
             onConnectLlamaServer = viewModel::connectLlamaServer,
             onGgufDownloadUrlChanged = viewModel::updateGgufDownloadUrl,
+            onDiagnosticsGistTokenChanged = viewModel::updateDiagnosticsGistToken,
+            onSyncDiagnosticsToGist = { viewModel.syncDiagnosticsToGist(userInitiated = true) },
+            onReadDiagnosticsJsonl = viewModel::readDiagnosticsJsonl,
+            onClearDiagnostics = viewModel::clearDiagnostics,
         )
     }
 }
