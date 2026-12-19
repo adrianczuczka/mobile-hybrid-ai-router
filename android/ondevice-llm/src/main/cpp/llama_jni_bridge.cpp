@@ -203,6 +203,8 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeLoadModel(
 
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = n_gpu_layers;
+    mparams.use_mmap = true;
+    mparams.use_mlock = false;
     llama_model * model = llama_model_load_from_file(model_path.c_str(), mparams);
     if (model == nullptr) {
         LOGE("Failed to load GGUF model: %s", model_path.c_str());

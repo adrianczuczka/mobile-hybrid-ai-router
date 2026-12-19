@@ -37,4 +37,16 @@ class ModelCatalogTest {
         assertNull(ModelCatalog.findById("nonexistent-model"))
         assertNotNull(ModelCatalog.findById("gemma3-1b-it-int4"))
     }
+
+    @Test
+    fun ggufCatalogSpecUsesMmapFriendlyRamThresholdAndValidMetadata() {
+        val spec = ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM
+        val hex64 = Regex("^[0-9a-f]{64}$")
+        assertTrue(spec.fileName.endsWith(".gguf"))
+        assertFalse(spec.requiresAuth)
+        assertTrue(spec.downloadUrl.startsWith("https://huggingface.co/"))
+        assertEquals(1792, spec.minFreeRamMb)
+        assertTrue(spec.sha256 != null && hex64.matches(spec.sha256))
+        assertEquals(spec, ModelCatalog.findById(spec.id))
+    }
 }

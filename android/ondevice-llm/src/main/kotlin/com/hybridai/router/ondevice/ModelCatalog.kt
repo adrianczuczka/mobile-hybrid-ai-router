@@ -74,7 +74,9 @@ object ModelCatalog {
         downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf/resolve/main/qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
         expectedSizeBytes = 2_497_288_224L,
         sha256 = "8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc",
-        minFreeRamMb = 3584,
+        // llama.cpp memory-maps GGUF weights from flash (use_mmap=true), so only KV cache +
+        // compute buffers allocate anonymous RAM and Android reclaims cached apps on demand.
+        minFreeRamMb = 1792,
         recommendedMaxTokens = 4096,
         requiresAuth = false,
         huggingFaceRepo = "adriczuczka/offline-first-qwen3-4b-v1.2-gguf",
