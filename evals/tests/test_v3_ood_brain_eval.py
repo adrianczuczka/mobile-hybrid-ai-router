@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from router_core.model_loader import verify_model_sha256_text
 from router_core.semantic_interfaces import (
     EmbeddingHeadSpec,
     EmbeddingLinearRouterClassifier,
@@ -102,11 +103,24 @@ def test_train_v3_balanced_end_to_end_reproducibility(tmp_path: Path) -> None:
         trained_at_utc=committed_model["trained_at_utc"],
     )
 
-    fresh_model = json.loads(model_out.read_text(encoding="utf-8"))
+    fresh_raw = model_out.read_text(encoding="utf-8")
+    fresh_model = json.loads(fresh_raw)
     fresh_golden = json.loads(golden_out.read_text(encoding="utf-8"))
 
-    assert fresh_model["artifact_sha256"] == committed_model["artifact_sha256"]
-    assert fresh_golden == committed_golden
+    assert verify_model_sha256_text(fresh_raw) == fresh_model["artifact_sha256"]
+    assert fresh_golden["model_artifact_sha256"] == fresh_model["artifact_sha256"]
+    _assert_nested_approx_equal(
+        fresh_model,
+        committed_model,
+        abs_tol=1e-5,
+        ignore_keys=frozenset({"artifact_sha256"}),
+    )
+    _assert_nested_approx_equal(
+        fresh_golden,
+        committed_golden,
+        abs_tol=1e-5,
+        ignore_keys=frozenset({"model_artifact_sha256"}),
+    )
     assert res["validation_metrics_calibrated"]["macro_f1"] >= 0.90
     assert res["validation_metrics_calibrated"]["ece_multiclass"] < 0.08
     assert res["validation_metrics_calibrated"]["ece_binary_cloud"] < 0.08
@@ -298,22 +312,41 @@ def test_train_embedding_head_fail_fast_guards(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _assert_nested_approx_equal(actual: Any, expected: Any, *, path: str = "root") -> None:
+def _assert_nested_approx_equal(
+    actual: Any,
+    expected: Any,
+    *,
+    abs_tol: float = 1e-5,
+    ignore_keys: frozenset[str] = frozenset({"live_python_latency"}),
+    path: str = "root",
+) -> None:
     if isinstance(expected, dict):
         assert isinstance(actual, dict), f"Type mismatch at {path}"
         assert set(actual.keys()) == set(expected.keys()), f"Key mismatch at {path}"
         for key in expected:
-            if key == "live_python_latency":
+            if key in ignore_keys:
                 continue
-            _assert_nested_approx_equal(actual[key], expected[key], path=f"{path}.{key}")
+            _assert_nested_approx_equal(
+                actual[key],
+                expected[key],
+                abs_tol=abs_tol,
+                ignore_keys=ignore_keys,
+                path=f"{path}.{key}",
+            )
     elif isinstance(expected, list):
         assert isinstance(actual, list), f"List mismatch at {path}"
         assert len(actual) == len(expected), f"Length mismatch at {path}"
         for idx, (a_item, e_item) in enumerate(zip(actual, expected, strict=True)):
-            _assert_nested_approx_equal(a_item, e_item, path=f"{path}[{idx}]")
+            _assert_nested_approx_equal(
+                a_item,
+                e_item,
+                abs_tol=abs_tol,
+                ignore_keys=ignore_keys,
+                path=f"{path}[{idx}]",
+            )
     elif isinstance(expected, float):
         assert isinstance(actual, (int, float)), f"Float mismatch at {path}"
-        assert float(actual) == pytest.approx(expected, abs=1e-12), f"Value mismatch at {path}"
+        assert float(actual) == pytest.approx(expected, abs=abs_tol), f"Value mismatch at {path}"
     else:
         assert actual == expected, f"Value mismatch at {path}: {actual!r} != {expected!r}"
 

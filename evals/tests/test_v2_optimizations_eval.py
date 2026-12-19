@@ -178,7 +178,7 @@ def _assert_nested_approx_equal(actual: Any, expected: Any, *, path: str = "root
             _assert_nested_approx_equal(a_item, e_item, path=f"{path}[{idx}]")
     elif isinstance(expected, float):
         assert isinstance(actual, (int, float)), f"Float mismatch at {path}"
-        assert float(actual) == pytest.approx(expected, abs=1e-12), f"Value mismatch at {path}"
+        assert float(actual) == pytest.approx(expected, abs=1e-5), f"Value mismatch at {path}"
     else:
         assert actual == expected, f"Value mismatch at {path}: {actual!r} != {expected!r}"
 

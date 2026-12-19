@@ -25,8 +25,7 @@ jobs:
       - name: Install uv and workspace packages
         run: |
           pip install uv
-          uv venv .venv --python 3.12
-          uv pip install --python .venv/bin/python -e ./router_core -e ./backend[dev] -e ./evals[dev]
+          uv sync --frozen --python 3.12 --all-packages --all-extras
 
       - name: Lint & Typecheck (ruff + mypy)
         run: |
@@ -112,8 +111,7 @@ jobs:
       - name: Install Python workspace
         run: |
           pip install uv
-          uv venv .venv --python 3.12
-          uv pip install --python .venv/bin/python -e ./router_core -e ./backend[dev] -e ./evals[dev]
+          uv sync --frozen --python 3.12 --all-packages --all-extras
 
       - name: Run full offline opaque-box E2E suite (F1-F22)
         run: .venv/bin/pytest --strict-markers tests/e2e -m "not live_network" -v

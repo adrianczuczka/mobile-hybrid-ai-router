@@ -25,8 +25,7 @@ help:
 	@echo "  make backend-dev   Start local FastAPI cloud research agent on :8000"
 
 setup:
-	uv venv .venv --python 3.12
-	uv pip install --python .venv/bin/python -e ./router_core -e ./backend[dev] -e ./evals[dev]
+	uv sync --frozen --python 3.12 --all-packages --all-extras
 	uv pip install --python .venv/bin/python --no-deps -e ./research_lab
 
 lint:

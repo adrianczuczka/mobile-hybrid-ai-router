@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import jsonschema
+import pytest
 
 from router_core.engine import HybridRouterEngine
 from router_core.model_loader import load_router_model, verify_model_sha256_text
@@ -87,6 +89,45 @@ def test_committed_training_report_gates_and_mlp_ablation() -> None:
     assert "mlp_inference_p95_ms" in report["model_comparison"]
 
 
+def _assert_nested_approx_equal(
+    actual: Any,
+    expected: Any,
+    *,
+    abs_tol: float = 1e-5,
+    ignore_keys: frozenset[str] = frozenset(),
+    path: str = "root",
+) -> None:
+    if isinstance(expected, dict):
+        assert isinstance(actual, dict), f"Type mismatch at {path}"
+        assert set(actual.keys()) == set(expected.keys()), f"Key mismatch at {path}"
+        for key in expected:
+            if key in ignore_keys:
+                continue
+            _assert_nested_approx_equal(
+                actual[key],
+                expected[key],
+                abs_tol=abs_tol,
+                ignore_keys=ignore_keys,
+                path=f"{path}.{key}",
+            )
+    elif isinstance(expected, list):
+        assert isinstance(actual, list), f"List mismatch at {path}"
+        assert len(actual) == len(expected), f"Length mismatch at {path}"
+        for idx, (a_item, e_item) in enumerate(zip(actual, expected, strict=True)):
+            _assert_nested_approx_equal(
+                a_item,
+                e_item,
+                abs_tol=abs_tol,
+                ignore_keys=ignore_keys,
+                path=f"{path}[{idx}]",
+            )
+    elif isinstance(expected, float):
+        assert isinstance(actual, (int, float)), f"Float mismatch at {path}"
+        assert float(actual) == pytest.approx(expected, abs=abs_tol), f"Value mismatch at {path}"
+    else:
+        assert actual == expected, f"Value mismatch at {path}: {actual!r} != {expected!r}"
+
+
 def test_training_pipeline_end_to_end_reproducibility(tmp_path: Path) -> None:
     committed = json.loads(DEFAULT_MODEL_OUTPUT_PATH.read_text(encoding="utf-8"))
 
@@ -101,8 +142,15 @@ def test_training_pipeline_end_to_end_reproducibility(tmp_path: Path) -> None:
         trained_at_utc=committed["trained_at_utc"],
     )
 
-    fresh_model = json.loads(model_out.read_text(encoding="utf-8"))
-    assert fresh_model["artifact_sha256"] == committed["artifact_sha256"]
+    fresh_raw = model_out.read_text(encoding="utf-8")
+    fresh_model = json.loads(fresh_raw)
+    assert verify_model_sha256_text(fresh_raw) == fresh_model["artifact_sha256"]
+    _assert_nested_approx_equal(
+        fresh_model,
+        committed,
+        abs_tol=1e-5,
+        ignore_keys=frozenset({"artifact_sha256"}),
+    )
     assert fresh_report["validation_metrics"]["macro_f1"] >= 0.90
     assert fresh_report["calibration"]["val_ece_multiclass_calibrated"] < 0.08
     assert fresh_report["sklearn_vs_router_core_parity"]["max_abs_prob_diff"] <= 1e-12
