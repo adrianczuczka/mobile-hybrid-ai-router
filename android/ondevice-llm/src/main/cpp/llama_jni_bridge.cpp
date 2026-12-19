@@ -2,6 +2,7 @@
 
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <dlfcn.h>
 #define LOG_TAG "LlamaOfflineJni"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -9,6 +10,11 @@
 #include <cstdio>
 #define LOGI(...) do { std::fprintf(stderr, "[LlamaOfflineJni INFO] " __VA_ARGS__); std::fprintf(stderr, "\n"); } while (0)
 #define LOGE(...) do { std::fprintf(stderr, "[LlamaOfflineJni ERROR] " __VA_ARGS__); std::fprintf(stderr, "\n"); } while (0)
+#endif
+
+#if defined(__ANDROID__) && defined(GGML_USE_VULKAN) && (__ANDROID_API__ < 29)
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan_core.h>
 #endif
 
 #include <algorithm>
@@ -26,6 +32,45 @@
 #include "llama.h"
 #include "json.h"
 #include "json-schema-to-grammar.h"
+
+#if defined(__ANDROID__) && defined(GGML_USE_VULKAN) && (__ANDROID_API__ < 29)
+// Android NDK API 24-28 libvulkan.so stubs do not export Vulkan 1.1 vkGetPhysicalDeviceFeatures2,
+// while ggml-vulkan.cpp calls it directly. Resolve dynamically from system libvulkan.so on Android
+// 10+ (preserving full Vulkan 1.1-1.4 feature probing) and fall back cleanly on API 24-28.
+extern "C" __attribute__((visibility("hidden")))
+VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures2(
+    VkPhysicalDevice physicalDevice,
+    VkPhysicalDeviceFeatures2 * pFeatures
+) {
+    static std::once_flag init_flag;
+    static PFN_vkGetPhysicalDeviceFeatures2 real_fn2 = nullptr;
+    static PFN_vkGetPhysicalDeviceFeatures real_fn1 = nullptr;
+    std::call_once(init_flag, []() {
+        void * lib = dlopen("libvulkan.so", RTLD_LAZY | RTLD_NOLOAD);
+        if (lib == nullptr) {
+            lib = dlopen("libvulkan.so", RTLD_LAZY);
+        }
+        if (lib != nullptr) {
+            real_fn2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+                dlsym(lib, "vkGetPhysicalDeviceFeatures2")
+            );
+            if (real_fn2 == nullptr) {
+                real_fn2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+                    dlsym(lib, "vkGetPhysicalDeviceFeatures2KHR")
+                );
+            }
+            real_fn1 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(
+                dlsym(lib, "vkGetPhysicalDeviceFeatures")
+            );
+        }
+    });
+    if (real_fn2 != nullptr) {
+        real_fn2(physicalDevice, pFeatures);
+    } else if (real_fn1 != nullptr && pFeatures != nullptr) {
+        real_fn1(physicalDevice, &pFeatures->features);
+    }
+}
+#endif
 
 namespace {
 
