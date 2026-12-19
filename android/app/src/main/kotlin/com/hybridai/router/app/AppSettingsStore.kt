@@ -139,9 +139,17 @@ class AppSettingsStore(
             ?.takeIf { it.isNotBlank() }
             ?: DEFAULT_LLAMA_SERVER_URL
         val ggufDownloadUrl = prefs.getString(KEY_GGUF_DOWNLOAD_URL, "") ?: ""
-        val diagnosticsGistToken = prefs.getString(KEY_DIAGNOSTICS_GIST_TOKEN, "") ?: ""
-        val diagnosticsGistId = prefs.getString(KEY_DIAGNOSTICS_GIST_ID, "") ?: ""
-        val diagnosticsGistUrl = prefs.getString(KEY_DIAGNOSTICS_GIST_URL, "") ?: ""
+        val diagnosticsGistToken = if (prefs.contains(KEY_DIAGNOSTICS_GIST_TOKEN)) {
+            prefs.getString(KEY_DIAGNOSTICS_GIST_TOKEN, "") ?: ""
+        } else {
+            BuildConfig.DEFAULT_DIAGNOSTICS_GIST_TOKEN
+        }
+        val diagnosticsGistId = prefs.getString(KEY_DIAGNOSTICS_GIST_ID, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.DEFAULT_DIAGNOSTICS_GIST_ID
+        val diagnosticsGistUrl = prefs.getString(KEY_DIAGNOSTICS_GIST_URL, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: if (diagnosticsGistId.isNotBlank()) "https://gist.github.com/$diagnosticsGistId" else ""
         return AppSettings(
             backendBaseUrl = url,
             apiAuthToken = token,

@@ -72,8 +72,21 @@ jobs:
       - name: Sync pinned llama.cpp (b13465) and Vulkan headers
         run: ./scripts/setup_llama_cpp.sh
 
+      - name: Restore persistent debug signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored persistent debug keystore (~/.android/debug.keystore)."
+          fi
+
       - name: Run all 5 Android module unit/Robolectric/parity tests & assembleDebug APK
         working-directory: android
+        env:
+          DIAGNOSTICS_GIST_TOKEN: ${{ secrets.DIAGNOSTICS_GIST_TOKEN }}
+          DIAGNOSTICS_GIST_ID: ${{ secrets.DIAGNOSTICS_GIST_ID }}
         run: ./gradlew :offline-first-core:test :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --no-daemon
 
       - name: Verify APK bundles libllama_offline_jni.so and zero LLM weight files

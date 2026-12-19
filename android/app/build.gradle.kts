@@ -135,14 +135,28 @@ android {
     }
 
     buildTypes {
+        val debugDiagToken = (
+            project.findProperty("DIAGNOSTICS_GIST_TOKEN")?.toString()
+                ?: System.getenv("DIAGNOSTICS_GIST_TOKEN")
+                ?: ""
+            ).trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        val debugDiagGistId = (
+            project.findProperty("DIAGNOSTICS_GIST_ID")?.toString()
+                ?: System.getenv("DIAGNOSTICS_GIST_ID")
+                ?: ""
+            ).trim().replace("\\", "\\\\").replace("\"", "\\\"")
         debug {
             buildConfigField("String", "DEFAULT_BACKEND_URL", "\"http://10.0.2.2:8000\"")
             buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "true")
+            buildConfigField("String", "DEFAULT_DIAGNOSTICS_GIST_TOKEN", "\"$debugDiagToken\"")
+            buildConfigField("String", "DEFAULT_DIAGNOSTICS_GIST_ID", "\"$debugDiagGistId\"")
         }
         release {
             isMinifyEnabled = false
             buildConfigField("String", "DEFAULT_BACKEND_URL", "\"https://api.example.invalid\"")
             buildConfigField("boolean", "ALLOW_LOOPBACK_HTTP", "false")
+            buildConfigField("String", "DEFAULT_DIAGNOSTICS_GIST_TOKEN", "\"\"")
+            buildConfigField("String", "DEFAULT_DIAGNOSTICS_GIST_ID", "\"\"")
         }
     }
 
