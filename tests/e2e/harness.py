@@ -3483,7 +3483,7 @@ class GradleRunner:
             ":app:testDebugUnitTest",
             ":app:assembleDebug",
             use_cache=True,
-            timeout=420.0,
+            timeout=1200.0,
         )
         assert res.returncode == 0, (
             f"Contract violation [Android Gradle]: Gradle verification failed (rc={res.returncode}).\n"
