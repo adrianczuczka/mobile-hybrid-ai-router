@@ -25,5 +25,28 @@ if [[ "${ACTUAL_COMMIT}" != "${LLAMA_CPP_COMMIT}" ]]; then
 fi
 
 echo "Verified llama.cpp checkout at ${LLAMA_CPP_TAG} (${ACTUAL_COMMIT})."
+
+VULKAN_DIR="${ROOT_DIR}/android/third_party/vulkan-headers"
+VULKAN_INC_DIR="${VULKAN_DIR}/include"
+VULKAN_STAMP="${VULKAN_DIR}/.tag"
+if [[ ! -f "${VULKAN_INC_DIR}/vulkan/vulkan.hpp" || ! -f "${VULKAN_STAMP}" || "$(cat "${VULKAN_STAMP}")" != "${VULKAN_HEADERS_TAG}" ]]; then
+  echo "Syncing Khronos Vulkan-Headers + Vulkan-Hpp (${VULKAN_HEADERS_TAG}) into ${VULKAN_INC_DIR}..."
+  TMP_VK="$(mktemp -d)"
+  trap 'rm -rf "${TMP_VK}"' EXIT
+  curl -fsSL "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/${VULKAN_HEADERS_TAG}.tar.gz" -o "${TMP_VK}/vk-headers.tar.gz"
+  curl -fsSL "https://github.com/KhronosGroup/Vulkan-Hpp/archive/refs/tags/${VULKAN_HEADERS_TAG}.tar.gz" -o "${TMP_VK}/vk-hpp.tar.gz"
+  tar -xzf "${TMP_VK}/vk-headers.tar.gz" -C "${TMP_VK}"
+  tar -xzf "${TMP_VK}/vk-hpp.tar.gz" -C "${TMP_VK}"
+  rm -rf "${VULKAN_INC_DIR}"
+  mkdir -p "${VULKAN_INC_DIR}"
+  cp -R "${TMP_VK}"/Vulkan-Headers-*/include/vulkan "${VULKAN_INC_DIR}/"
+  cp -R "${TMP_VK}"/Vulkan-Headers-*/include/vk_video "${VULKAN_INC_DIR}/"
+  cp -R "${TMP_VK}"/Vulkan-Hpp-*/vulkan/* "${VULKAN_INC_DIR}/vulkan/"
+  printf '%s\n' "${VULKAN_HEADERS_TAG}" > "${VULKAN_STAMP}"
+  rm -rf "${TMP_VK}"
+  trap - EXIT
+fi
+
+echo "Verified Vulkan C/C++ headers (${VULKAN_HEADERS_TAG}) at ${VULKAN_INC_DIR}."
 echo "Build Android APK with on-device GGUF JNI support:"
 echo "  cd ${ROOT_DIR}/android && ./gradlew :app:installDebug -PenableLlamaJni=true"

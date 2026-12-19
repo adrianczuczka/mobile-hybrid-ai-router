@@ -70,7 +70,7 @@ class OfflineFirstCoordinator(
         localLlmEngine.generateConstrainedStream(
             prompt = userPrompt,
             systemPrompt = OfflineFirstContracts.DRAFT_SYSTEM_PROMPT,
-            maxTokens = 1024,
+            maxTokens = 640,
             jsonSchema = OfflineFirstContracts.OFFLINE_DRAFT_JSON_SCHEMA,
             disableThinking = true,
         ).collect { event ->
@@ -168,6 +168,7 @@ class OfflineFirstCoordinator(
         isOnline: Boolean,
         manualFactOverrides: Map<String, String> = emptyMap(),
         onStage: (String) -> Unit = {},
+        onPartialReconciled: (String) -> Unit = {},
     ): Result<OfflineFirstTurnResult> = runCatching {
         val existing = queueRepository.getDraft(turnId)
             ?: throw IllegalStateException("Offline draft '$turnId' not found in local SQLite queue.")
@@ -261,13 +262,13 @@ class OfflineFirstCoordinator(
                 )
             } else {
                 onStage("Fetching blinded public fact for ${check.id}: \"${check.query}\"...")
-                val snippets = searchClient.searchPublicFact(allowedCheck!!.query, maxResults = 3)
+                val snippets = searchClient.searchPublicFact(allowedCheck!!.query, maxResults = 2)
                 val items = snippets.map { s ->
                     RetrievedEvidenceItem(
                         checkId = check.id,
                         query = allowedCheck.query,
-                        title = s.title,
-                        snippet = s.snippet,
+                        title = s.title.take(80),
+                        snippet = s.snippet.take(220),
                         sourceUrl = s.sourceUrl,
                         isManualOverride = false,
                     )
@@ -328,17 +329,25 @@ class OfflineFirstCoordinator(
         var errorMessage: String? = null
 
         var recStreamedTokens = 0
+        val recRawBuffer = StringBuilder()
+        var lastEmittedReconciled = ""
         localLlmEngine.generateConstrainedStream(
             prompt = recPrompt,
             systemPrompt = OfflineFirstContracts.RECONCILIATION_SYSTEM_PROMPT,
-            maxTokens = 1024,
+            maxTokens = 512,
             jsonSchema = OfflineFirstContracts.RECONCILIATION_JSON_SCHEMA,
             disableThinking = true,
         ).collect { event ->
             when (event) {
                 is LocalStreamEvent.Token -> {
                     recStreamedTokens += 1
-                    if (recStreamedTokens == 1 || recStreamedTokens % 12 == 0) {
+                    recRawBuffer.append(event.text)
+                    val partial = extractPartialJsonStringField(recRawBuffer.toString(), "updated_markdown")
+                    if (!partial.isNullOrEmpty() && partial != lastEmittedReconciled) {
+                        lastEmittedReconciled = partial
+                        onPartialReconciled(partial)
+                    }
+                    if (recStreamedTokens == 1 || recStreamedTokens % 8 == 0) {
                         onStage("Reconciling on-device ($recStreamedTokens tokens)...")
                     }
                 }

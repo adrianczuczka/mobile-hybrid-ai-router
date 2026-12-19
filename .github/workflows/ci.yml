@@ -55,13 +55,21 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Cache pinned llama.cpp checkout
+      - name: Cache pinned llama.cpp and Vulkan headers
         uses: actions/cache@v4
         with:
-          path: android/third_party/llama.cpp
-          key: llama-cpp-${{ hashFiles('android/third_party/llama_cpp_pin.env') }}
+          path: |
+            android/third_party/llama.cpp
+            android/third_party/vulkan-headers
+          key: llama-cpp-vk-${{ hashFiles('android/third_party/llama_cpp_pin.env') }}
 
-      - name: Sync pinned llama.cpp (b13465)
+      - name: Cache Android NDK CMake build (.cxx)
+        uses: actions/cache@v4
+        with:
+          path: android/ondevice-llm/.cxx
+          key: llama-cxx-v1-${{ hashFiles('android/third_party/llama_cpp_pin.env', 'android/ondevice-llm/src/main/cpp/CMakeLists.txt', 'android/ondevice-llm/src/main/cpp/llama_jni_bridge.cpp', 'android/ondevice-llm/build.gradle.kts') }}
+
+      - name: Sync pinned llama.cpp (b13465) and Vulkan headers
         run: ./scripts/setup_llama_cpp.sh
 
       - name: Run all 5 Android module unit/Robolectric/parity tests & assembleDebug APK
@@ -99,13 +107,21 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Cache pinned llama.cpp checkout
+      - name: Cache pinned llama.cpp and Vulkan headers
         uses: actions/cache@v4
         with:
-          path: android/third_party/llama.cpp
-          key: llama-cpp-${{ hashFiles('android/third_party/llama_cpp_pin.env') }}
+          path: |
+            android/third_party/llama.cpp
+            android/third_party/vulkan-headers
+          key: llama-cpp-vk-${{ hashFiles('android/third_party/llama_cpp_pin.env') }}
 
-      - name: Sync pinned llama.cpp (b13465)
+      - name: Cache Android NDK CMake build (.cxx)
+        uses: actions/cache@v4
+        with:
+          path: android/ondevice-llm/.cxx
+          key: llama-cxx-v1-${{ hashFiles('android/third_party/llama_cpp_pin.env', 'android/ondevice-llm/src/main/cpp/CMakeLists.txt', 'android/ondevice-llm/src/main/cpp/llama_jni_bridge.cpp', 'android/ondevice-llm/build.gradle.kts') }}
+
+      - name: Sync pinned llama.cpp (b13465) and Vulkan headers
         run: ./scripts/setup_llama_cpp.sh
 
       - name: Install Python workspace

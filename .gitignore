@@ -35,6 +35,7 @@ local.properties
 captures/
 *.hprof
 android/third_party/llama.cpp/
+android/third_party/vulkan-headers/
 
 # Large ML / on-device LLM model weights (NEVER commit or bundle in APK assets)
 *.gguf

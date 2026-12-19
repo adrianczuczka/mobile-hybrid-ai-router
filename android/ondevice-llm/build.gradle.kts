@@ -62,8 +62,15 @@ android {
                         "-DCMAKE_BUILD_TYPE=Release",
                         "-DLLAMA_CPP_DIR=${resolvedLlamaCppDir.absolutePath}",
                     )
-                    if (project.findProperty("enableLlamaVulkan")?.toString()?.toBoolean() == true) {
-                        arguments += "-DENABLE_LLAMA_VULKAN=ON"
+                    val enableVulkan = project.findProperty("enableLlamaVulkan")?.toString()?.toBooleanStrictOrNull() ?: true
+                    if (enableVulkan) {
+                        val vulkanIncludeDir = rootProject.file("third_party/vulkan-headers/include")
+                        if (File(vulkanIncludeDir, "vulkan/vulkan.hpp").isFile) {
+                            arguments += "-DENABLE_LLAMA_VULKAN=ON"
+                            arguments += "-DVULKAN_HEADERS_INCLUDE_DIR=${vulkanIncludeDir.absolutePath}"
+                        } else {
+                            logger.lifecycle("Vulkan-Hpp headers not found at ${vulkanIncludeDir.absolutePath}; building CPU-only JNI.")
+                        }
                     }
                 }
             }

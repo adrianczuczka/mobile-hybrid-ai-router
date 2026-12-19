@@ -16,6 +16,7 @@ class LlamaCppJniEngineTest {
     private class FakeNativeBridge(
         private val nativeLoaded: Boolean = true,
         private val handleToReturn: Long = 1234L,
+        private val usingGpu: Boolean = true,
         private val pieces: List<String> = listOf(
             """{"schema_version":"1.0","draft_markdown":"ok",""",
             """"answer_grounding":"user_text_only","offline_uncertainty":0.1,"pending_checks":[]}""",
@@ -28,6 +29,7 @@ class LlamaCppJniEngineTest {
 
         override fun isNativeLibraryLoaded(): Boolean = nativeLoaded
         override fun loadModel(modelPath: String, nCtx: Int, nThreads: Int, nGpuLayers: Int): Long = handleToReturn
+        override fun isUsingGpu(handle: Long): Boolean = usingGpu
         override fun generateStream(
             handle: Long,
             systemPrompt: String,
@@ -112,6 +114,26 @@ class LlamaCppJniEngineTest {
         engine.unload()
         assertEquals(listOf(99L), bridge.freedHandles)
         assertTrue(engine.availability.value is EngineState.Unloaded)
+        engine.close()
+    }
+
+    @Test
+    fun reportsCpuFallbackWhenVulkanGpuIsUnavailable() = runTest {
+        val bridge = FakeNativeBridge(nativeLoaded = true, handleToReturn = 77L, usingGpu = false)
+        val engine = LlamaCppJniEngine(bridge = bridge)
+        val file = tempFolder.newFile("qwen3-fallback.gguf").apply { writeText("gguf-bytes") }
+
+        val res = engine.loadModel(
+            LocalModelConfig(
+                modelId = "qwen3-v12",
+                modelPath = file.absolutePath,
+                preferredBackend = LlmBackend.GPU,
+            ),
+        )
+        assertTrue(res.isSuccess)
+        val ready = engine.availability.value as EngineState.Ready
+        assertEquals(LlmBackend.CPU, ready.activeBackend)
+        assertTrue(ready.fellBackFromGpu)
         engine.close()
     }
 }

@@ -44,6 +44,7 @@ data class LlamaCppGenerateOutput(
 interface LlamaCppNativeBridge {
     fun isNativeLibraryLoaded(): Boolean
     fun loadModel(modelPath: String, nCtx: Int, nThreads: Int, nGpuLayers: Int): Long
+    fun isUsingGpu(handle: Long): Boolean = false
     fun generateStream(
         handle: Long,
         systemPrompt: String,
@@ -68,6 +69,8 @@ class RealLlamaCppNativeBridge : LlamaCppNativeBridge {
 
     override fun loadModel(modelPath: String, nCtx: Int, nThreads: Int, nGpuLayers: Int): Long =
         nativeLoadModel(modelPath, nCtx, nThreads, nGpuLayers)
+
+    override fun isUsingGpu(handle: Long): Boolean = nativeIsUsingGpu(handle)
 
     override fun generateStream(
         handle: Long,
@@ -106,6 +109,7 @@ class RealLlamaCppNativeBridge : LlamaCppNativeBridge {
     override fun freeModel(handle: Long) = nativeFreeModel(handle)
 
     private external fun nativeLoadModel(modelPath: String, nCtx: Int, nThreads: Int, nGpuLayers: Int): Long
+    private external fun nativeIsUsingGpu(handle: Long): Boolean
     private external fun nativeGenerateStream(
         handle: Long,
         systemPrompt: String,
@@ -204,10 +208,14 @@ class LlamaCppJniEngine(
 
         nativeHandle.set(handle)
         loadedConfig = config
+        val gpuActive = runCatching { bridge.isUsingGpu(handle) }.getOrDefault(false)
+        val fellBack = config.preferredBackend == LlmBackend.GPU && !gpuActive
         _availability.value = EngineState.Ready(
             runtime = runtimeId,
             modelId = config.modelId,
-            activeBackend = config.preferredBackend,
+            activeBackend = if (gpuActive) LlmBackend.GPU else LlmBackend.CPU,
+            fellBackFromGpu = fellBack,
+            fallbackReason = if (fellBack) "Vulkan GPU unavailable; running on CPU" else null,
         )
         Result.success(Unit)
     }

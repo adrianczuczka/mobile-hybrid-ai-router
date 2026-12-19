@@ -19,6 +19,8 @@
 #include <limits>
 #include <mutex>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "llama.h"
@@ -31,6 +33,7 @@ struct OfflineLlamaSession {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     int32_t n_ctx = 4096;
+    bool used_gpu = false;
     std::vector<llama_token> cached_tokens;
     std::atomic<bool> cancel_requested{false};
     std::mutex generate_mutex;
@@ -130,11 +133,13 @@ void compute_token_uncertainty(
     }
     if (!std::isfinite(max_logit)) return;
 
+    const float cutoff = max_logit - 16.0f;  // exp(-16) ~ 1.1e-7; skips >99.9% of 151k vocab logits
     double sum_exp = 0.0;
     double weighted_logit = 0.0;
     for (int32_t v = 0; v < n_vocab; ++v) {
-        const double shifted = static_cast<double>(logits[v] - max_logit);
-        if (shifted < -30.0) continue;  // exp(-30) < 1e-13; negligible contribution
+        const float lv = logits[v];
+        if (lv < cutoff) continue;
+        const double shifted = static_cast<double>(lv - max_logit);
         const double e = std::exp(shifted);
         sum_exp += e;
         weighted_logit += e * shifted;
@@ -201,36 +206,61 @@ Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeLoadModel(
     });
 
     const std::string model_path = jstring_to_utf8(env, j_model_path);
+    const bool gpu_backend_present = llama_supports_gpu_offload();
+    int32_t active_gpu_layers = (n_gpu_layers > 0 && gpu_backend_present) ? n_gpu_layers : 0;
 
-    llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = n_gpu_layers;
-    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
-    llama_model * model = llama_model_load_from_file(model_path.c_str(), mparams);
-    if (model == nullptr) {
-        LOGE("Failed to load GGUF model: %s", model_path.c_str());
-        return 0L;
+    auto try_init_session = [&](int32_t ngl) -> std::pair<llama_model *, llama_context *> {
+        llama_model_params mparams = llama_model_default_params();
+        mparams.n_gpu_layers = ngl;
+        mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+        llama_model * m = llama_model_load_from_file(model_path.c_str(), mparams);
+        if (m == nullptr) {
+            return {nullptr, nullptr};
+        }
+        llama_context_params cparams = llama_context_default_params();
+        cparams.n_ctx = n_ctx > 0 ? n_ctx : 2048;
+        cparams.n_threads = n_threads > 0 ? n_threads : 4;
+        cparams.n_threads_batch = cparams.n_threads;
+        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        llama_context * c = llama_init_from_model(m, cparams);
+        if (c == nullptr) {
+            llama_model_free(m);
+            return {nullptr, nullptr};
+        }
+        return {m, c};
+    };
+
+    auto [model, ctx] = try_init_session(active_gpu_layers);
+    if (model == nullptr && active_gpu_layers > 0) {
+        LOGE("Vulkan GPU initialization failed for %s (ngl=%d); falling back to CPU.",
+             model_path.c_str(), active_gpu_layers);
+        active_gpu_layers = 0;
+        std::tie(model, ctx) = try_init_session(0);
     }
-
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = n_ctx > 0 ? n_ctx : 2048;
-    cparams.n_threads = n_threads > 0 ? n_threads : 4;
-    cparams.n_threads_batch = cparams.n_threads;
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
-
-    llama_context * ctx = llama_init_from_model(model, cparams);
-    if (ctx == nullptr) {
-        LOGE("Failed to initialize llama_context for: %s", model_path.c_str());
-        llama_model_free(model);
+    if (model == nullptr || ctx == nullptr) {
+        LOGE("Failed to load GGUF model: %s", model_path.c_str());
         return 0L;
     }
 
     auto * session = new OfflineLlamaSession();
     session->model = model;
     session->ctx = ctx;
-    session->n_ctx = cparams.n_ctx;
-    LOGI("Loaded GGUF model (%s) n_ctx=%d n_threads=%d n_gpu_layers=%d",
-         model_path.c_str(), session->n_ctx, cparams.n_threads, n_gpu_layers);
+    session->n_ctx = n_ctx > 0 ? n_ctx : 2048;
+    session->used_gpu = (active_gpu_layers > 0);
+    LOGI("Loaded GGUF model (%s) n_ctx=%d n_threads=%d n_gpu_layers=%d used_gpu=%d",
+         model_path.c_str(), session->n_ctx, n_threads > 0 ? n_threads : 4,
+         active_gpu_layers, session->used_gpu ? 1 : 0);
     return reinterpret_cast<jlong>(session);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_hybridai_router_ondevice_RealLlamaCppNativeBridge_nativeIsUsingGpu(
+    JNIEnv * /* env */,
+    jobject /* thiz */,
+    jlong handle
+) {
+    auto * session = reinterpret_cast<OfflineLlamaSession *>(handle);
+    return (session != nullptr && session->used_gpu) ? JNI_TRUE : JNI_FALSE;
 }
 
 /**

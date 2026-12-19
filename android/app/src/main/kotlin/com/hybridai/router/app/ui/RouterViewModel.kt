@@ -683,6 +683,15 @@ class RouterViewModel(
                                 )
                             }
                         },
+                        onPartialReconciled = { partialMarkdown ->
+                            _uiState.update { current ->
+                                current.copy(
+                                    turns = current.turns.map { t ->
+                                        if (t.id == turnId) t.copy(answer = partialMarkdown) else t
+                                    },
+                                )
+                            }
+                        },
                     )
                 }
                 result.fold(
@@ -788,6 +797,15 @@ class RouterViewModel(
                                             } else {
                                                 t
                                             }
+                                        },
+                                    )
+                                }
+                            },
+                            onPartialReconciled = { partialMarkdown ->
+                                _uiState.update { current ->
+                                    current.copy(
+                                        turns = current.turns.map { t ->
+                                            if (t.id == turnId) t.copy(answer = partialMarkdown) else t
                                         },
                                     )
                                 }

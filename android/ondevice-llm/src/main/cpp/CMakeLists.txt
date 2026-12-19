@@ -43,17 +43,29 @@ set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(LLAMA_HTTPLIB OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_RPC OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 
 if(ANDROID)
     # Cross-compiling for Android ARM64/x86_64: disable host-native CPU probing and
-    # enable ARMv8.2 fp16+dotprod SIMD kernels (including q4_K_8x4 weight repacking) on arm64-v8a.
+    # enable ARMv8.2 fp16+dotprod + Arm KleidiAI runtime-dispatched microkernels on arm64-v8a.
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
     if(ANDROID_ABI STREQUAL "arm64-v8a")
         set(GGML_CPU_ARM_ARCH "armv8.2-a+fp16+dotprod" CACHE STRING "" FORCE)
+        set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+    else()
+        set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
     endif()
 endif()
 
-if(ENABLE_LLAMA_VULKAN)
+# Enable Vulkan GPU offload on Android arm64-v8a (skip x86_64 emulator ABI to keep CI fast & lean).
+if(ENABLE_LLAMA_VULKAN AND (NOT ANDROID OR ANDROID_ABI STREQUAL "arm64-v8a"))
+    if(ANDROID AND DEFINED VULKAN_HEADERS_INCLUDE_DIR AND EXISTS "${VULKAN_HEADERS_INCLUDE_DIR}/vulkan/vulkan.hpp")
+        set(Vulkan_INCLUDE_DIR "${VULKAN_HEADERS_INCLUDE_DIR}" CACHE PATH "" FORCE)
+        find_library(ANDROID_VULKAN_LIB vulkan)
+        if(ANDROID_VULKAN_LIB)
+            set(Vulkan_LIBRARY "${ANDROID_VULKAN_LIB}" CACHE FILEPATH "" FORCE)
+        endif()
+    endif()
     set(GGML_VULKAN ON CACHE BOOL "" FORCE)
 else()
     set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
