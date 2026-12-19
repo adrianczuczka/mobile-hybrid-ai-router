@@ -27,9 +27,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -46,14 +50,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -70,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,9 +94,11 @@ fun HybridRouterScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val dark = isSystemInDarkTheme()
     var controlsExpanded by rememberSaveable { mutableStateOf(false) }
+    var modePickerOpen by rememberSaveable { mutableStateOf(false) }
 
     val showScrollToBottom by remember {
         derivedStateOf {
@@ -103,6 +114,14 @@ fun HybridRouterScreen(
         }
     }
 
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.dismissSnackbar()
+        }
+    }
+
     val onlineDotColor = when {
         uiState.telemetryHud.isSimulatedOverride -> MaterialTheme.colorScheme.error
         uiState.telemetryHud.isOnline -> if (dark) Color(0xFF5CE0CE) else Color(0xFF0D7668)
@@ -112,6 +131,7 @@ fun HybridRouterScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -119,20 +139,33 @@ fun HybridRouterScreen(
                 ),
                 title = {
                     Column(
-                        modifier = Modifier.clickable(enabled = !uiState.telemetryHud.isLocalLoaded) {
-                            viewModel.setSettingsSheetOpen(true)
-                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { modePickerOpen = true }
+                            .padding(vertical = 2.dp, horizontal = 2.dp),
                     ) {
-                        Text(
-                            text = "Hybrid AI",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = uiState.routingStrategy.displayLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "Switch routing mode",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                         val subtitle = when {
                             !uiState.isRouterReady -> "Warming router..."
-                            uiState.telemetryHud.isLocalLoaded ->
-                                "${uiState.routingStrategy.displayLabel} · Model ready"
-                            else -> "${uiState.routingStrategy.displayLabel} · Tap to load model"
+                            uiState.telemetryHud.isLocalLoaded -> "Local model ready"
+                            else -> "Tap Settings to load model"
                         }
                         Text(
                             text = subtitle,
@@ -148,7 +181,7 @@ fun HybridRouterScreen(
                     }
                 },
                 actions = {
-                    // Compact live Online/Offline status pill that toggles Controls & Telemetry
+                    // Compact live Online/Offline status pill toggling Controls & Telemetry
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -177,14 +210,14 @@ fun HybridRouterScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                        }
+                    }
+
+                    if (uiState.turns.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.startNewChat() }) {
                             Icon(
-                                imageVector = if (controlsExpanded) {
-                                    Icons.Filled.KeyboardArrowUp
-                                } else {
-                                    Icons.Filled.KeyboardArrowDown
-                                },
-                                contentDescription = "Toggle controls and telemetry",
-                                modifier = Modifier.size(14.dp),
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "New chat",
                             )
                         }
                     }
@@ -218,7 +251,6 @@ fun HybridRouterScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Progressive-disclosure Controls & Telemetry drawer (collapsed by default for clean chat)
             AnimatedVisibility(visible = controlsExpanded || uiState.telemetryHud.isSimulatedOverride) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -350,6 +382,12 @@ fun HybridRouterScreen(
                                 onSyncOfflineTurn = viewModel::syncAndReconcileOfflineTurn,
                                 onRetryOfflineAutoSync = viewModel::retryOfflineAutoSync,
                                 onToggleOfflineDiff = viewModel::toggleOfflineDiffExpanded,
+                                onOpenModels = { viewModel.setSettingsSheetOpen(true) },
+                                onRetryTurn = viewModel::retryTurn,
+                                onDeleteTurn = viewModel::deleteTurn,
+                                onShowFeedback = { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                },
                             )
                         }
                     }
@@ -384,6 +422,17 @@ fun HybridRouterScreen(
         }
     }
 
+    if (modePickerOpen) {
+        ModePickerSheet(
+            selectedStrategy = uiState.routingStrategy,
+            onSelect = { strategy ->
+                viewModel.setRoutingStrategy(strategy)
+                modePickerOpen = false
+            },
+            onDismiss = { modePickerOpen = false },
+        )
+    }
+
     if (uiState.settings.isOpen) {
         SettingsAndModelsSheet(
             settings = uiState.settings,
@@ -407,6 +456,90 @@ fun HybridRouterScreen(
             onConnectLlamaServer = viewModel::connectLlamaServer,
             onGgufDownloadUrlChanged = viewModel::updateGgufDownloadUrl,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModePickerSheet(
+    selectedStrategy: RoutingStrategy,
+    onSelect: (RoutingStrategy) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Choose Mode",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            STRATEGY_CHIP_ITEMS.forEach { (strategy, _) ->
+                val isSelected = strategy == selectedStrategy
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelect(strategy) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = strategy.displayLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text = strategy.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 }
 
@@ -540,7 +673,6 @@ private fun EmptyRouterState(
     ) {
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Clean hero greeting
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Private offline, synced online",
@@ -554,7 +686,6 @@ private fun EmptyRouterState(
             )
         }
 
-        // Actionable onboarding banner when no on-device model is loaded yet
         if (!isLocalLoaded) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -606,7 +737,6 @@ private fun EmptyRouterState(
             )
         }
 
-        // 2x2 Material 3 Suggestion Cards
         Text(
             text = "Try asking",
             style = MaterialTheme.typography.labelLarge,
@@ -701,6 +831,15 @@ private fun PromptInputBar(
                         },
                         textStyle = MaterialTheme.typography.bodyLarge,
                         maxLines = 5,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (!isQueryRunning && promptInput.isNotBlank()) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSubmit()
+                                }
+                            },
+                        ),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,

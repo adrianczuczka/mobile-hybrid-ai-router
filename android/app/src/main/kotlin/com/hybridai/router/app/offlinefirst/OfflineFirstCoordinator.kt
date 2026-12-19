@@ -390,6 +390,10 @@ class OfflineFirstCoordinator(
             OfflineFirstTurnResult(record = rec, diffLines = diff)
         }
 
+    fun deleteDraft(turnId: String) {
+        queueRepository.deleteDraft(turnId)
+    }
+
     private fun scoreWithCalibrator(
         draft: OfflineDraftResponse,
         userPrompt: String,

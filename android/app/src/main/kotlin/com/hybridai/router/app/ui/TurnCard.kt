@@ -1,6 +1,18 @@
 package com.hybridai.router.app.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,19 +31,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -55,12 +70,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.hybridai.router.app.ui.theme.badgeColorsFor
 import com.hybridai.router.core.CloudExecutionMode
@@ -68,8 +80,6 @@ import com.hybridai.router.core.RoutingTarget
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
-
-private val INLINE_CHECK_RE = Regex("""\{\{check:([A-Za-z0-9_-]+)\}\}""")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,12 +93,14 @@ fun TurnCard(
     onSyncOfflineTurn: (String, Map<String, String>) -> Unit = { _, _ -> },
     onRetryOfflineAutoSync: (String) -> Unit = {},
     onToggleOfflineDiff: (String) -> Unit = {},
+    onOpenModels: () -> Unit = {},
+    onRetryTurn: (String) -> Unit = {},
+    onDeleteTurn: (String) -> Unit = {},
+    onShowFeedback: (String) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
-    val badgeColors = badgeColorsFor(turn.badge)
-    val dark = isSystemInDarkTheme()
     var copiedFeedback by remember(turn.id) { mutableStateOf(false) }
 
     LaunchedEffect(copiedFeedback) {
@@ -135,9 +147,16 @@ fun TurnCard(
             }
         }
 
-        // Clean tonal assistant response card
+        // Clean tonal assistant response card with M3 Expressive spring resizing
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 1.dp,
@@ -148,32 +167,41 @@ fun TurnCard(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Header: semantic routing badge + compact latency/cost metrics
+                // Header: smooth animated semantic badge + plain-English PAIR status
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = badgeColors.container,
-                    ) {
-                        Text(
-                            text = turn.badge.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeColors.content,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                    AnimatedContent(
+                        targetState = turn.badge,
+                        transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                        label = "RoutingBadgeTransition",
+                    ) { badge ->
+                        val colors = badgeColorsFor(badge)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.container,
+                        ) {
+                            Text(
+                                text = badge.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.content,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
                     }
 
-                    turn.rationale?.let { rat ->
+                    val humanStatus = formatHumanHeaderStatus(turn)
+                    if (humanStatus.isNotEmpty()) {
                         Text(
-                            text = formatCompactMetrics(rat),
+                            text = humanStatus,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
@@ -265,20 +293,12 @@ fun TurnCard(
                     }
                 }
 
-                // Assistant answer text with styled inline {{check:c1}} pills
+                // Assistant answer rendered with real Markdown (headings, lists, code blocks, inline checks)
                 if (turn.answer.isNotBlank()) {
-                    val pillBg = if (dark) Color(0xFF533900) else Color(0xFFFFF0C2)
-                    val pillFg = if (dark) Color(0xFFFFDFA0) else Color(0xFF6B4700)
-                    val formattedAnswer = remember(turn.answer, dark) {
-                        formatDraftWithStyledChecks(turn.answer, pillBg, pillFg)
-                    }
-                    SelectionContainer {
-                        Text(
-                            text = formattedAnswer,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    MarkdownText(
+                        markdown = turn.answer,
+                        onCopyCode = { onShowFeedback("Code copied") },
+                    )
                 }
 
                 // Progressive-disclosure Offline-First status, Privacy Firewall & Diff card
@@ -296,28 +316,54 @@ fun TurnCard(
                     )
                 }
 
+                // PAIR graceful failure card with inline recovery actions
                 if (!turn.errorMessage.isNullOrBlank()) {
+                    val needsModelSetup = turn.errorMessage.contains("No local model", ignoreCase = true) ||
+                        turn.errorMessage.contains("Settings", ignoreCase = true) ||
+                        turn.errorMessage.contains("llama-server", ignoreCase = true)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Warning,
-                                contentDescription = "Error",
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = turn.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Warning,
+                                    contentDescription = "Error",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = turn.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                            if (!turn.isStreaming && !isQueryRunning) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (needsModelSetup) {
+                                        Button(onClick = onOpenModels) {
+                                            Text("Open Models", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    OutlinedButton(onClick = { onRetryTurn(turn.id) }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Retry", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -374,7 +420,7 @@ fun TurnCard(
                     }
                 }
 
-                // Subtle action footer: Copy, Why?, Deepen in Cloud
+                // Subtle action footer: Copy, Why?, Deepen in Cloud, Delete
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -390,6 +436,7 @@ fun TurnCard(
                                     clipboard.setText(AnnotatedString(turn.answer))
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     copiedFeedback = true
+                                    onShowFeedback("Copied to clipboard")
                                 },
                             ) {
                                 Icon(
@@ -429,12 +476,30 @@ fun TurnCard(
                         }
                     }
 
-                    if (showDeepenButton) {
-                        OutlinedButton(onClick = { onDeepenInCloud(turn.id) }) {
-                            Text(
-                                text = "Deepen in Cloud",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (showDeepenButton) {
+                            OutlinedButton(onClick = { onDeepenInCloud(turn.id) }) {
+                                Text(
+                                    text = "Deepen in Cloud",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                        if (!turn.isStreaming && !isQueryRunning) {
+                            IconButton(
+                                onClick = { onDeleteTurn(turn.id) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Remove turn",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -452,31 +517,28 @@ fun TurnCard(
     }
 }
 
-private fun formatDraftWithStyledChecks(
-    text: String,
-    pillBg: Color,
-    pillFg: Color,
-): AnnotatedString = buildAnnotatedString {
-    var cursor = 0
-    for (match in INLINE_CHECK_RE.findAll(text)) {
-        if (match.range.first > cursor) {
-            append(text.substring(cursor, match.range.first))
+private fun formatHumanHeaderStatus(turn: ChatTurnUi): String {
+    if (turn.isStreaming) return "Working..."
+    val offline = turn.offlineFirst
+    if (offline != null) {
+        return when {
+            offline.isSyncing -> "Syncing..."
+            offline.premiseInvalidated -> "Premise updated"
+            offline.isReconciled -> {
+                val srcCount = turn.citations.size
+                if (srcCount > 0) "Updated · $srcCount source${if (srcCount == 1) "" else "s"}" else "Updated"
+            }
+            offline.checks.isEmpty() -> "Local · high confidence"
+            else -> "${offline.checks.size} check${if (offline.checks.size == 1) "" else "s"} queued"
         }
-        val checkId = match.groupValues[1]
-        withStyle(
-            SpanStyle(
-                background = pillBg,
-                color = pillFg,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-            ),
-        ) {
-            append(" [pending: $checkId] ")
-        }
-        cursor = match.range.last + 1
     }
-    if (cursor < text.length) {
-        append(text.substring(cursor))
+    return when (turn.badge) {
+        RoutingBadgeKind.CLOUD, RoutingBadgeKind.CASCADED, RoutingBadgeKind.USER_DEEPENED -> {
+            if (turn.citations.isNotEmpty()) "${turn.citations.size} sources" else "Cloud"
+        }
+        RoutingBadgeKind.LOCAL, RoutingBadgeKind.OFFLINE_LOCAL, RoutingBadgeKind.PRIVACY_LOCAL -> "On-device"
+        RoutingBadgeKind.CO_GEN_SPLIT -> "Private split"
+        else -> ""
     }
 }
 
@@ -500,6 +562,22 @@ private fun OfflineFirstPanel(
     val firstCheck = offline.checks.firstOrNull()
     var overrideText by remember(turnId, firstCheck?.id) { mutableStateOf("") }
 
+    val pulseAlpha = if (offline.isSyncing) {
+        val transition = rememberInfiniteTransition(label = "SyncDotPulse")
+        val anim by transition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 700),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "PulseAlpha",
+        )
+        anim
+    } else {
+        1.0f
+    }
+
     val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
     val statusDotColor = when {
         offline.isSyncing -> MaterialTheme.colorScheme.primary
@@ -522,7 +600,14 @@ private fun OfflineFirstPanel(
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -532,7 +617,6 @@ private fun OfflineFirstPanel(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Single-line human-readable status bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -541,6 +625,7 @@ private fun OfflineFirstPanel(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
+                        .alpha(pulseAlpha)
                         .clip(CircleShape)
                         .background(statusDotColor),
                 )
@@ -575,7 +660,6 @@ private fun OfflineFirstPanel(
                 )
             }
 
-            // Compact progressive-disclosure toggles (Privacy Firewall, Diff, Premise Flip)
             if (offline.checks.isNotEmpty() || offline.diffLines.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -631,7 +715,6 @@ private fun OfflineFirstPanel(
                 }
             }
 
-            // Collapsible Privacy Firewall details
             AnimatedVisibility(visible = showFirewallDetails && offline.checks.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -695,7 +778,6 @@ private fun OfflineFirstPanel(
                 }
             }
 
-            // Collapsible Before / After Diff card
             AnimatedVisibility(visible = offline.isDiffExpanded && offline.diffLines.isNotEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -965,16 +1047,6 @@ private fun RationaleBreakdownPanel(rationale: RationaleUi) {
             }
         }
     }
-}
-
-private fun formatCompactMetrics(rationale: RationaleUi): String {
-    val parts = mutableListOf(String.format(Locale.ROOT, "R %.1fms", rationale.routerMs))
-    rationale.ttftMs?.let { parts.add(String.format(Locale.ROOT, "TTFT %.0fms", it)) }
-    val cost = rationale.actualCostUsd ?: rationale.estimatedCostUsd
-    if (cost != null) {
-        parts.add(String.format(Locale.ROOT, "$%.4f", cost))
-    }
-    return parts.joinToString(" · ")
 }
 
 internal fun openSafeCitationUrl(uriHandler: UriHandler, rawUrl: String): Boolean {

@@ -229,6 +229,7 @@ data class RouterUiState(
     val telemetryHud: TelemetryHudUi = TelemetryHudUi(),
     val settings: SettingsSheetUi = SettingsSheetUi(),
     val bannerMessage: String? = null,
+    val snackbarMessage: String? = null,
     val sessionId: String = "",
     val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     val sessionCacheTurnCount: Int = 0,

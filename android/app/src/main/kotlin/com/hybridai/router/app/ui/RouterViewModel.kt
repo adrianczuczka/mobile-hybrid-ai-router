@@ -693,6 +693,11 @@ class RouterViewModel(
                             privacyMode = _uiState.value.privacyMode,
                             expandDiffByDefault = true,
                         )
+                        val notice = if (updatedTurn.offlineFirst?.premiseInvalidated == true) {
+                            "Rewrote draft – retrieved fact changed the premise"
+                        } else {
+                            "Updated offline draft with live facts"
+                        }
                         _uiState.update { current ->
                             current.copy(
                                 turns = current.turns.map { t ->
@@ -702,6 +707,7 @@ class RouterViewModel(
                                         t
                                     }
                                 },
+                                snackbarMessage = notice,
                             )
                         }
                     },
@@ -964,6 +970,57 @@ class RouterViewModel(
 
     fun dismissBanner() {
         _uiState.update { it.copy(bannerMessage = null) }
+    }
+
+    fun dismissSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    fun startNewChat() {
+        cancelActiveQuery()
+        synchronized(queryStateLock) {
+            autoSyncJob?.cancel()
+            autoSyncJob = null
+        }
+        val toRemoveFromDb = _uiState.value.turns
+            .filter { it.offlineFirst != null }
+            .map { it.id }
+        turnMemories.clear()
+        autoSyncFailedTurnIds.clear()
+        orchestrator.resetSessionState()
+        _uiState.update {
+            it.copy(
+                turns = emptyList(),
+                bannerMessage = null,
+                sessionCacheTurnCount = orchestrator.sessionCacheTurnCount(),
+            )
+        }
+        val coordinator = offlineFirstCoordinator
+        if (coordinator != null && toRemoveFromDb.isNotEmpty()) {
+            viewModelScope.launch(ioDispatcher) {
+                toRemoveFromDb.forEach { id -> runCatching { coordinator.deleteDraft(id) } }
+            }
+        }
+    }
+
+    fun deleteTurn(turnId: String) {
+        turnMemories.remove(turnId)
+        autoSyncFailedTurnIds.remove(turnId)
+        _uiState.update { current ->
+            current.copy(turns = current.turns.filterNot { it.id == turnId })
+        }
+        offlineFirstCoordinator?.let { coordinator ->
+            viewModelScope.launch(ioDispatcher) {
+                runCatching { coordinator.deleteDraft(turnId) }
+            }
+        }
+    }
+
+    fun retryTurn(turnId: String) {
+        val target = _uiState.value.turns.firstOrNull { it.id == turnId } ?: return
+        val prompt = target.prompt
+        deleteTurn(turnId)
+        submitPrompt(prompt)
     }
 
     fun setSettingsSheetOpen(open: Boolean) {

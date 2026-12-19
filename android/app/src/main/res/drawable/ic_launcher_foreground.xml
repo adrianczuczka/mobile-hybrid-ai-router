@@ -4,14 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Hybrid Router stylized branching node glyph within adaptive safe zone -->
+    <!-- Adaptive-safe emblem: rounded local core + sync ring accent -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,54 L54,34 L74,54 L54,74 Z" />
+        android:pathData="M54,28 C68.36,28 80,39.64 80,54 C80,68.36 68.36,80 54,80 C39.64,80 28,68.36 28,54 C28,39.64 39.64,28 54,28 Z M54,36 C44.06,36 36,44.06 36,54 C36,63.94 44.06,72 54,72 C63.94,72 72,63.94 72,54 C72,44.06 63.94,36 54,36 Z" />
     <path
-        android:fillColor="#4FC3F7"
-        android:pathData="M44,54 L54,44 L64,54 L54,64 Z" />
+        android:fillColor="#5CE0CE"
+        android:pathData="M54,42 L66,54 L54,66 L42,54 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M24,52 L34,52 L34,56 L24,56 Z M74,52 L84,52 L84,56 L74,56 Z" />
+        android:pathData="M54,47.5 L60.5,54 L54,60.5 L47.5,54 Z" />
 </vector>
