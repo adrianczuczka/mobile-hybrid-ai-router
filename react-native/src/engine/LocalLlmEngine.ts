@@ -314,7 +314,10 @@ export interface LlamaRnCompletionTokenProb {
 }
 
 export interface LlamaRnCompletionParams {
-  messages: LlamaRnCompletionMessage[];
+  messages?: LlamaRnCompletionMessage[];
+  prompt?: string;
+  jinja?: boolean;
+  json_schema?: string;
   n_predict?: number;
   temperature?: number;
   top_k?: number;
@@ -334,6 +337,57 @@ export interface LlamaRnCompletionParams {
   /** Top-K raw softmax probabilities (`n_probs: 5, post_sampling_probs: false`) for live entropy. */
   n_probs?: number;
   post_sampling_probs?: boolean;
+}
+
+/**
+ * Strips numeric range keywords (`minimum`/`maximum`) from floating-point `type: "number"`
+ * properties so `llama.cpp`'s `json-schema-to-grammar` converter never throws `std::runtime_error`.
+ * Application-side validators (`validateOfflineDraft`, `validateReconciliationResult`) enforce
+ * exact `[0.0, 1.0]` bounds after generation.
+ */
+export function sanitizeJsonSchemaForLlamaCpp(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map((item) => sanitizeJsonSchemaForLlamaCpp(item));
+  }
+  if (!schema || typeof schema !== "object") {
+    return schema;
+  }
+  const src = schema as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const isFloatNumber = src.type === "number";
+  for (const [key, value] of Object.entries(src)) {
+    if (
+      isFloatNumber &&
+      (key === "minimum" ||
+        key === "maximum" ||
+        key === "exclusiveMinimum" ||
+        key === "exclusiveMaximum")
+    ) {
+      continue;
+    }
+    out[key] = sanitizeJsonSchemaForLlamaCpp(value);
+  }
+  return out;
+}
+
+/**
+ * Formats a direct ChatML / Qwen3 prompt matching Android `llama_jni_bridge.cpp`'s
+ * `format_qwen3_chat()`, bypassing `llama.rn` Jinja template grammar triggers if the
+ * Jinja `response_format` path throws a native `std::runtime_error`.
+ */
+export function formatDirectChatMlPrompt(
+  messages: readonly LlamaRnCompletionMessage[],
+  disableThinking: boolean,
+): string {
+  let prompt = "";
+  for (const msg of messages) {
+    prompt += `<|im_start|>${msg.role}\n${msg.content}<|im_end|>\n`;
+  }
+  prompt += "<|im_start|>assistant\n";
+  if (disableThinking) {
+    prompt += "<think>\n\n</think>\n\n";
+  }
+  return prompt;
 }
 
 export interface LlamaRnTokenData {
@@ -421,6 +475,8 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
   private loadedConfig: LocalModelConfig | null = null;
   private activeBackend: LlmBackend = "metal";
   private fellBackFromGpu = false;
+  private completionTier: "jinja_schema" | "direct_schema" | "direct_unconstrained" =
+    "jinja_schema";
   private closed = false;
   private cancelRequested = false;
 
@@ -456,6 +512,7 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
     if (this.context) {
       await this.unload();
     }
+    this.completionTier = "jinja_schema";
 
     const requestedBackend: LlmBackend = config.preferredBackend ?? "metal";
     const requestedGpuLayers =
@@ -566,55 +623,122 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
     }
     messages.push({ role: "user", content: options.prompt });
 
-    const params: LlamaRnCompletionParams = {
-      messages,
+    const baseSampling: Omit<LlamaRnCompletionParams, "messages" | "prompt"> = {
       n_predict: options.maxTokens ?? 512,
       temperature: options.jsonSchema ? 0.0 : (cfg.temperature ?? 0.7),
       top_k: cfg.topK ?? 40,
       top_p: cfg.topP ?? 0.95,
-      enable_thinking: !disableThinking,
-      reasoning_format: disableThinking ? "none" : "auto",
-      chat_template_kwargs: { enable_thinking: !disableThinking },
       n_probs: 5,
       post_sampling_probs: false,
     };
 
-    if (options.jsonSchema) {
-      params.response_format = {
-        type: "json_schema",
-        json_schema: {
-          name: "offline_first_contract",
-          strict: true,
-          schema: JSON.parse(options.jsonSchema) as Record<string, unknown>,
-        },
+    const sanitizedSchemaObj = options.jsonSchema
+      ? (sanitizeJsonSchemaForLlamaCpp(JSON.parse(options.jsonSchema)) as Record<
+          string,
+          unknown
+        >)
+      : null;
+    const sanitizedSchemaStr = sanitizedSchemaObj
+      ? JSON.stringify(sanitizedSchemaObj)
+      : null;
+
+    const buildTierParams = (
+      tier: "jinja_schema" | "direct_schema" | "direct_unconstrained",
+    ): LlamaRnCompletionParams => {
+      if (tier === "jinja_schema") {
+        const p: LlamaRnCompletionParams = {
+          ...baseSampling,
+          messages,
+          enable_thinking: !disableThinking,
+          reasoning_format: disableThinking ? "none" : "auto",
+          chat_template_kwargs: { enable_thinking: !disableThinking },
+        };
+        if (sanitizedSchemaObj) {
+          p.response_format = {
+            type: "json_schema",
+            json_schema: {
+              name: "offline_first_contract",
+              strict: true,
+              schema: sanitizedSchemaObj,
+            },
+          };
+        }
+        return p;
+      }
+
+      const directPrompt = formatDirectChatMlPrompt(messages, disableThinking);
+      const p: LlamaRnCompletionParams = {
+        ...baseSampling,
+        prompt: directPrompt,
+        stop: ["<|im_end|>", "<|endoftext|>"],
       };
-    }
+      if (tier === "direct_schema" && sanitizedSchemaStr) {
+        p.json_schema = sanitizedSchemaStr;
+      }
+      return p;
+    };
+
+    const tiersToTry: Array<"jinja_schema" | "direct_schema" | "direct_unconstrained"> =
+      sanitizedSchemaObj
+        ? this.completionTier === "direct_unconstrained"
+          ? ["direct_unconstrained"]
+          : this.completionTier === "direct_schema"
+            ? ["direct_schema", "direct_unconstrained"]
+            : ["jinja_schema", "direct_schema", "direct_unconstrained"]
+        : this.completionTier === "jinja_schema"
+          ? ["jinja_schema", "direct_unconstrained"]
+          : ["direct_unconstrained"];
 
     try {
-      const result = await ctx.completion(params, (data) => {
-        if (ttftMs === null) {
-          ttftMs = Math.max(0.0, this.nowMs() - startMs);
-        }
-        if (data.top_logprobs !== undefined) {
-          const lps = extractTopLogprobsValues(data.top_logprobs);
-          if (lps.length > 0) {
-            tokenEntropies.push(computeTopKEntropy(lps));
-          }
-        } else if (data.completion_probabilities && data.completion_probabilities.length > 0) {
-          for (const entry of data.completion_probabilities) {
-            const probs = (entry.probs ?? []).map((p) => p.prob);
-            if (probs.length > 0) {
-              tokenEntropies.push(computeTopKEntropyFromProbs(probs));
+      let result: LlamaRnCompletionResult | null = null;
+      let lastError: unknown = null;
+
+      for (const tier of tiersToTry) {
+        const tierParams = buildTierParams(tier);
+        try {
+          result = await ctx.completion(tierParams, (data) => {
+            if (ttftMs === null) {
+              ttftMs = Math.max(0.0, this.nowMs() - startMs);
             }
+            if (data.top_logprobs !== undefined) {
+              const lps = extractTopLogprobsValues(data.top_logprobs);
+              if (lps.length > 0) {
+                tokenEntropies.push(computeTopKEntropy(lps));
+              }
+            } else if (
+              data.completion_probabilities &&
+              data.completion_probabilities.length > 0
+            ) {
+              for (const entry of data.completion_probabilities) {
+                const probs = (entry.probs ?? []).map((p) => p.prob);
+                if (probs.length > 0) {
+                  tokenEntropies.push(computeTopKEntropyFromProbs(probs));
+                }
+              }
+            }
+            onEvent({
+              type: "token",
+              text: data.token,
+              tokenIndex,
+            });
+            tokenIndex += 1;
+          });
+          this.completionTier = tier;
+          lastError = null;
+          break;
+        } catch (tierErr) {
+          lastError = tierErr;
+          // Only fall back to a simpler completion tier if the native call failed
+          // before streaming any tokens and was not cancelled by the user.
+          if (tokenIndex > 0 || this.cancelRequested) {
+            throw tierErr;
           }
         }
-        onEvent({
-          type: "token",
-          text: data.token,
-          tokenIndex,
-        });
-        tokenIndex += 1;
-      });
+      }
+
+      if (!result) {
+        throw lastError ?? new Error("On-device completion failed.");
+      }
 
       if (
         tokenEntropies.length === 0 &&
@@ -689,6 +813,7 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
 
   async unload(): Promise<void> {
     this.cancelRequested = true;
+    this.completionTier = "jinja_schema";
     const ctx = this.context;
     this.context = null;
     this.loadedConfig = null;

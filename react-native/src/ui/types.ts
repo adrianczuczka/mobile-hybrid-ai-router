@@ -227,6 +227,9 @@ export function resolveStatusPill(
 ): StatusPillSpec {
   const offline = turn.offlineFirst;
   if (!offline) {
+    if (turn.errorMessage && turn.errorMessage.trim().length > 0) {
+      return { label: "Generation failed", tone: "danger" };
+    }
     return { label: "Answered locally", tone: "verified" };
   }
 
@@ -294,6 +297,9 @@ export function resolveDetailsBadge(
 ): { label: string; tone: StatusPillTone } {
   const offline = turn.offlineFirst;
   if (!offline) {
+    if (turn.errorMessage && turn.errorMessage.trim().length > 0) {
+      return { label: "Error", tone: "danger" };
+    }
     return { label: "Local", tone: "verified" };
   }
   if (offline.premiseInvalidated && offline.isReconciled) {

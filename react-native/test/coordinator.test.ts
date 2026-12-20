@@ -14,15 +14,18 @@ import {
   ModelCatalog,
   OpenAiCompatLocalLlmEngine,
   computeTopKEntropy,
+  sanitizeJsonSchemaForLlamaCpp,
   type ConstrainedGenerationOptions,
   type EngineState,
   type EngineStateListener,
+  type LlamaRnCompletionParams,
   type LlamaRnContext,
   type LlamaRnInitParams,
   type LocalLlmEngine,
   type LocalModelConfig,
   type LocalStreamEvent,
 } from "../src/engine/LocalLlmEngine.ts";
+import { resolveStatusPill } from "../src/ui/types.ts";
 import {
   LiveOfflineCheckSearchGateway,
   type OfflineCheckSearchClient,
@@ -839,4 +842,91 @@ test("LiveOfflineCheckSearchGateway falls back from DuckDuckGo to Wikipedia and 
   assert.equal(results[1].title, "European Central Bank");
   assert.equal(results[1].snippet, 'The ECB sets "key" rates.');
   assert.equal(results[1].sourceUrl, "https://en.wikipedia.org/wiki/European_Central_Bank");
+});
+
+test("sanitizeJsonSchemaForLlamaCpp strips float number bounds while preserving constraints", () => {
+  const parsed = JSON.parse(OFFLINE_DRAFT_JSON_SCHEMA) as Record<string, unknown>;
+  const sanitized = sanitizeJsonSchemaForLlamaCpp(parsed) as Record<string, any>;
+  assert.equal(sanitized.properties.offline_uncertainty.type, "number");
+  assert.equal(sanitized.properties.offline_uncertainty.minimum, undefined);
+  assert.equal(sanitized.properties.offline_uncertainty.maximum, undefined);
+  assert.equal(sanitized.properties.pending_checks.items.properties.model_uncertainty.minimum, undefined);
+  assert.equal(sanitized.properties.pending_checks.items.properties.id.pattern, "^c[0-9]+$");
+  assert.deepEqual(sanitized.properties.schema_version.enum, ["1.0"]);
+});
+
+test("LlamaRnLocalLlmEngine recovers from std::runtime_error Jinja/grammar failure and caches working tier", async () => {
+  const seenParams: LlamaRnCompletionParams[] = [];
+  const fakeContext: LlamaRnContext = {
+    async completion(params, onToken) {
+      seenParams.push(params);
+      if (params.messages) {
+        throw new Error("Unknown error (exception type: std::runtime_error)");
+      }
+      const text = '{"schema_version":"1.0","draft_markdown":"Hello!","answer_grounding":"user_text_only","offline_uncertainty":0.05,"pending_checks":[]}';
+      onToken?.({ token: text });
+      return { text, tokens_predicted: 12 };
+    },
+    async release() {},
+  };
+
+  const engine = new LlamaRnLocalLlmEngine({
+    loader: async () => ({
+      async initLlama() {
+        return fakeContext;
+      },
+    }),
+  });
+  await engine.loadModel({
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id,
+    modelPath: "/tmp/model.gguf",
+  });
+
+  const events1: LocalStreamEvent[] = [];
+  await engine.generateConstrainedStream(
+    { prompt: "Test", systemPrompt: "System", jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA },
+    (e) => events1.push(e),
+  );
+
+  // First call failed Jinja tier -> fell back to direct ChatML prompt + json_schema
+  assert.equal(seenParams.length, 2);
+  assert.ok(seenParams[0].messages && seenParams[0].response_format);
+  assert.ok(seenParams[1].prompt?.includes("<think>\n\n</think>"));
+  assert.ok(seenParams[1].json_schema);
+  assert.equal(seenParams[1].messages, undefined);
+  assert.equal(events1.at(-1)?.type, "completed");
+
+  // Second turn goes straight to cached direct_schema tier without wasting a retry
+  const events2: LocalStreamEvent[] = [];
+  await engine.generateConstrainedStream(
+    { prompt: "Second test", systemPrompt: "System", jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA },
+    (e) => events2.push(e),
+  );
+  assert.equal(seenParams.length, 3);
+  assert.equal(seenParams[2].messages, undefined);
+  assert.ok(seenParams[2].prompt && seenParams[2].json_schema);
+  assert.equal(events2.at(-1)?.type, "completed");
+});
+
+test("resolveStatusPill reports Generation failed instead of Answered locally on error turns", () => {
+  const pill = resolveStatusPill(
+    {
+      id: "err-1",
+      prompt: "Test",
+      answer: "",
+      isStreaming: false,
+      streamingStage: null,
+      errorMessage: "Unknown error (exception type: std::runtime_error)",
+      citations: [],
+      warnings: [],
+      ttftMs: null,
+      decodeTokensPerSec: null,
+      draftLatencyMs: null,
+      reconcileLatencyMs: null,
+      offlineFirst: null,
+    },
+    false,
+  );
+  assert.equal(pill.label, "Generation failed");
+  assert.equal(pill.tone, "danger");
 });
