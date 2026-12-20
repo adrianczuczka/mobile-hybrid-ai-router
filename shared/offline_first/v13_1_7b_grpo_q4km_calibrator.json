@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "feature_names": [
+    "offline_uncertainty_logit"
+  ],
+  "means": [
+    2.16121555
+  ],
+  "stds": [
+    3.29968406
+  ],
+  "weights": [
+    4.4646873
+  ],
+  "bias": 3.87162793,
+  "l2_reg": 0.001,
+  "background_verify_threshold": 0.25,
+  "defer_threshold": 0.65,
+  "metadata": {
+    "examples": 386,
+    "k_folds": 5,
+    "feature_set": "platt_1f",
+    "raw_metrics": {
+      "adaptive_ece": 0.027435,
+      "uniform_ece": 0.022254,
+      "brier_score": 0.008485,
+      "log_loss": 0.047526,
+      "auroc": 0.999425
+    },
+    "oof_calibrated_metrics": {
+      "adaptive_ece": 0.008897,
+      "uniform_ece": 0.005068,
+      "brier_score": 0.00759,
+      "log_loss": 0.033601,
+      "auroc": 0.999174
+    }
+  }
+}

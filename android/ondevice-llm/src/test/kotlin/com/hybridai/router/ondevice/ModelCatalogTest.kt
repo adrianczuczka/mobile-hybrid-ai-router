@@ -40,13 +40,22 @@ class ModelCatalogTest {
 
     @Test
     fun ggufCatalogSpecUsesMmapFriendlyRamThresholdAndValidMetadata() {
-        val spec = ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM
         val hex64 = Regex("^[0-9a-f]{64}$")
+        val mobile17b = ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM
+        assertTrue(mobile17b.fileName.endsWith(".gguf"))
+        assertFalse(mobile17b.requiresAuth)
+        assertTrue(mobile17b.downloadUrl.startsWith("https://huggingface.co/"))
+        assertEquals(1536, mobile17b.minFreeRamMb)
+        assertTrue(mobile17b.sha256 != null && hex64.matches(mobile17b.sha256))
+        assertEquals(mobile17b, ModelCatalog.findById(mobile17b.id))
+
+        val spec = ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM
         assertTrue(spec.fileName.endsWith(".gguf"))
         assertFalse(spec.requiresAuth)
         assertTrue(spec.downloadUrl.startsWith("https://huggingface.co/"))
         assertEquals(1792, spec.minFreeRamMb)
         assertTrue(spec.sha256 != null && hex64.matches(spec.sha256))
         assertEquals(spec, ModelCatalog.findById(spec.id))
+        assertEquals(2, ModelCatalog.GGUF_MODELS.size)
     }
 }

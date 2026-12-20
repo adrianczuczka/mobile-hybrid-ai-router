@@ -173,9 +173,14 @@ fun SettingsAndModelsSheet(
             }
 
             settings.catalogModels.forEach { item ->
+                val tierLabel = when (item.spec.id) {
+                    ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id -> "Recommended · 1.7B Fast Mobile"
+                    ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id -> "4B Higher Recall · Offline-First"
+                    else -> null
+                }
                 ModelCatalogCard(
                     item = item,
-                    recommended = item.spec.id == ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id,
+                    tierBadgeLabel = tierLabel,
                     onDownload = { onDownloadModel(item.spec) },
                     onCancelDownload = { onCancelDownload(item.spec.id) },
                     onLoad = { onLoadModel(item.spec.id) },
@@ -625,14 +630,15 @@ private fun CollapsibleSectionHeader(
 @Composable
 private fun ModelCatalogCard(
     item: CatalogModelItemUi,
-    recommended: Boolean,
+    tierBadgeLabel: String?,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onLoad: () -> Unit,
     onUnload: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val containerColor = if (recommended) {
+    val isFeatured = tierBadgeLabel != null
+    val containerColor = if (isFeatured) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
@@ -642,7 +648,7 @@ private fun ModelCatalogCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = containerColor,
-        tonalElevation = if (recommended) 2.dp else 0.dp,
+        tonalElevation = if (isFeatured) 2.dp else 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -659,13 +665,13 @@ private fun ModelCatalogCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    if (recommended) {
+                    if (tierBadgeLabel != null) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.primary,
                         ) {
                             Text(
-                                text = "Recommended · Offline-First",
+                                text = tierBadgeLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

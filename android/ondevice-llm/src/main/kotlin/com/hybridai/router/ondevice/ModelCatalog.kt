@@ -67,6 +67,20 @@ object ModelCatalog {
         quantization = "INT4",
     )
 
+    val OFFLINE_FIRST_QWEN3_1_7B_Q4KM: ModelSpec = ModelSpec(
+        id = "offline-first-qwen3-1.7b-v13-q4km",
+        displayName = "Offline-First Qwen3 1.7B v1.3 (GGUF Q4_K_M)",
+        fileName = "qwen3_1_7b_offline_first_v13_grpo-imatrix-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-1.7b-v1.3-gguf/resolve/main/qwen3_1_7b_offline_first_v13_grpo-imatrix-Q4_K_M.gguf",
+        expectedSizeBytes = 1_107_414_848L,
+        sha256 = "f6ef0d8f06514928c2396b231cabd72d988b18ae402c18f3c0ab7b44d0cf1fed",
+        minFreeRamMb = 1536,
+        recommendedMaxTokens = 2048,
+        requiresAuth = false,
+        huggingFaceRepo = "adriczuczka/offline-first-qwen3-1.7b-v1.3-gguf",
+        quantization = "imatrix-Q4_K_M",
+    )
+
     val OFFLINE_FIRST_QWEN3_4B_Q4KM: ModelSpec = ModelSpec(
         id = "offline-first-qwen3-4b-v12-q4km",
         displayName = "Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)",
@@ -94,6 +108,7 @@ object ModelCatalog {
      * Kept separate from [ALL] so the LiteRT-LM downloadable catalog contract stays unchanged.
      */
     val GGUF_MODELS: List<ModelSpec> = listOf(
+        OFFLINE_FIRST_QWEN3_1_7B_Q4KM,
         OFFLINE_FIRST_QWEN3_4B_Q4KM,
     )
 
