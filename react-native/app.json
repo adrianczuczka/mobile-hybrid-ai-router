@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "Offline-First AI",
-    "slug": "offline-first-mobile",
+    "slug": "hybrid-ai",
+    "owner": "adrian-czuczka",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -27,6 +28,15 @@
       "expo-sqlite",
       "expo-asset",
       [
+        "llama.rn",
+        {
+          "enableEntitlements": true,
+          "entitlementsProfile": "production",
+          "forceCxx20": true,
+          "enableOpenCLAndHexagon": true
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {
@@ -37,6 +47,11 @@
           }
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "1e4193e8-0768-4e6b-9d3b-fb5750628ec4"
+      }
+    }
   }
 }

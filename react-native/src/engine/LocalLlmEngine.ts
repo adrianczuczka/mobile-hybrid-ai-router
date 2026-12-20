@@ -231,6 +231,28 @@ export function computeTopKEntropy(logprobs: readonly number[]): number {
 }
 
 /**
+ * Computes exact top-K renormalized Shannon entropy (in nats) from raw softmax
+ * probabilities returned by `llama.rn` (`n_probs: 5, post_sampling_probs: false`).
+ * Mathematically identical to `computeTopKEntropy(log(probs))`.
+ */
+export function computeTopKEntropyFromProbs(probs: readonly number[]): number {
+  const positive: number[] = [];
+  for (const p of probs) {
+    if (Number.isFinite(p) && p > 0) positive.push(p);
+  }
+  if (positive.length === 0) return 0.0;
+  let total = 0.0;
+  for (const p of positive) total += p;
+  if (total <= 0.0) return 0.0;
+  let ent = 0.0;
+  for (const p of positive) {
+    const q = p / total;
+    if (q > 0.0) ent -= q * Math.log(q);
+  }
+  return Math.max(0.0, ent);
+}
+
+/**
  * Extracts finite logprobs from either OpenAI's array format
  * (`[{ token: "a", logprob: -0.1 }, ...]`) or object/map format (`{ "a": -0.1, ... }`).
  */
@@ -286,6 +308,11 @@ export interface LlamaRnCompletionMessage {
   content: string;
 }
 
+export interface LlamaRnCompletionTokenProb {
+  content?: string;
+  probs?: ReadonlyArray<{ tok_id?: number; tok_str?: string; prob: number }>;
+}
+
 export interface LlamaRnCompletionParams {
   messages: LlamaRnCompletionMessage[];
   n_predict?: number;
@@ -294,6 +321,8 @@ export interface LlamaRnCompletionParams {
   top_p?: number;
   stop?: string[];
   enable_thinking?: boolean;
+  reasoning_format?: "none" | "auto" | "deepseek";
+  chat_template_kwargs?: Record<string, string | number | boolean>;
   response_format?: {
     type: "json_schema" | "json_object";
     json_schema?: {
@@ -302,22 +331,23 @@ export interface LlamaRnCompletionParams {
       schema: Record<string, unknown>;
     };
   };
-  /**
-   * Upgrade seam for a future custom C++ JSI TurboModule exposing full top-5 logit entropy.
-   * Upstream `llama.rn` ignores this field and returns null entropies, causing the
-   * dual-branch calibrator to select its validated 10-feature no-entropy branch (ECE 0.0068).
-   */
+  /** Top-K raw softmax probabilities (`n_probs: 5, post_sampling_probs: false`) for live entropy. */
   n_probs?: number;
+  post_sampling_probs?: boolean;
 }
 
 export interface LlamaRnTokenData {
   token: string;
+  /** Native top-K probabilities returned by `llama.rn` >= 0.13 when `n_probs > 0`. */
+  completion_probabilities?: ReadonlyArray<LlamaRnCompletionTokenProb>;
   /** Optional top-K logprobs provided by a custom C++ JSI TurboModule seam. */
   top_logprobs?: ReadonlyArray<{ token?: string; logprob: number }> | Record<string, number>;
 }
 
 export interface LlamaRnCompletionResult {
   text: string;
+  /** Filtered content text from `llama.rn` >= 0.13 (strips reasoning wrapper if present). */
+  content?: string;
   tokens_predicted?: number;
   timings?: {
     prompt_ms?: number;
@@ -327,6 +357,7 @@ export interface LlamaRnCompletionResult {
   stopped_eos?: boolean;
   stopped_limit?: boolean;
   interrupted?: boolean;
+  completion_probabilities?: ReadonlyArray<LlamaRnCompletionTokenProb>;
   /** Optional pre-computed top-5 entropy metrics from a future custom C++ JSI TurboModule. */
   max_token_entropy?: number | null;
   prefix8_token_entropy?: number | null;
@@ -349,8 +380,11 @@ export type LlamaRnLoader = () => Promise<LlamaRnModuleBinding>;
 
 export async function defaultLlamaRnLoader(): Promise<LlamaRnModuleBinding> {
   try {
-    const moduleName = "llama.rn";
-    const mod = (await import(/* @vite-ignore */ moduleName)) as Partial<LlamaRnModuleBinding>;
+    // Use a literal `require("llama.rn")` inside try/catch so Metro statically bundles
+    // the native binding in release/EAS builds while Node.js unit tests (which pass a
+    // mock loader) still load this pure-TypeScript file without error.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require("llama.rn") as Partial<LlamaRnModuleBinding>;
     if (typeof mod.initLlama === "function") {
       return mod as LlamaRnModuleBinding;
     }
@@ -359,7 +393,7 @@ export async function defaultLlamaRnLoader(): Promise<LlamaRnModuleBinding> {
   }
   throw new Error(
     "llama.rn native binding is unavailable in this runtime. " +
-      "Build with Expo Dev Client (`npx expo run:ios` or `npx expo run:android`) " +
+      "Build with Expo Dev Client or EAS (`eas build --platform android --profile preview`) " +
       "or pass a custom LlamaRnLoader.",
   );
 }
@@ -539,7 +573,10 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
       top_k: cfg.topK ?? 40,
       top_p: cfg.topP ?? 0.95,
       enable_thinking: !disableThinking,
+      reasoning_format: disableThinking ? "none" : "auto",
+      chat_template_kwargs: { enable_thinking: !disableThinking },
       n_probs: 5,
+      post_sampling_probs: false,
     };
 
     if (options.jsonSchema) {
@@ -563,6 +600,13 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
           if (lps.length > 0) {
             tokenEntropies.push(computeTopKEntropy(lps));
           }
+        } else if (data.completion_probabilities && data.completion_probabilities.length > 0) {
+          for (const entry of data.completion_probabilities) {
+            const probs = (entry.probs ?? []).map((p) => p.prob);
+            if (probs.length > 0) {
+              tokenEntropies.push(computeTopKEntropyFromProbs(probs));
+            }
+          }
         }
         onEvent({
           type: "token",
@@ -571,6 +615,19 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
         });
         tokenIndex += 1;
       });
+
+      if (
+        tokenEntropies.length === 0 &&
+        result.completion_probabilities &&
+        result.completion_probabilities.length > 0
+      ) {
+        for (const entry of result.completion_probabilities) {
+          const probs = (entry.probs ?? []).map((p) => p.prob);
+          if (probs.length > 0) {
+            tokenEntropies.push(computeTopKEntropyFromProbs(probs));
+          }
+        }
+      }
 
       const totalLatencyMs = Math.max(0.1, this.nowMs() - startMs);
       const tokenCount = result.tokens_predicted ?? Math.max(1, tokenIndex);
@@ -586,9 +643,14 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
             Math.min(8, tokenEntropies.length)
           : null;
 
+      const resolvedText =
+        typeof result.content === "string" && result.content.trim().length > 0
+          ? result.content
+          : result.text;
+
       onEvent({
         type: "completed",
-        fullText: result.text,
+        fullText: resolvedText,
         tokenCount,
         ttftMs: ttftMs ?? result.timings?.prompt_ms ?? totalLatencyMs,
         totalLatencyMs,
