@@ -42,7 +42,7 @@ import {
 } from "../storage/OfflineDraftStore";
 import { ModelsSettingsModal } from "./ModelsSettingsModal";
 import { TurnCard } from "./TurnCard";
-import { useAppTheme } from "./theme";
+import { TOUCH_TARGETS, useAppTheme } from "./theme";
 import {
   toChatTurnView,
   type ChatTurnView,
@@ -776,6 +776,7 @@ export function ChatScreen(): React.JSX.Element {
       >
         <Text
           numberOfLines={1}
+          accessibilityRole="header"
           style={[
             theme.typography.titleMedium,
             { color: theme.colors.textPrimary },
@@ -872,6 +873,7 @@ export function ChatScreen(): React.JSX.Element {
         {turns.length === 0 ? (
           <View style={styles.emptyState}>
             <Text
+              accessibilityRole="header"
               style={[
                 theme.typography.headlineSmall,
                 styles.centeredText,
@@ -894,6 +896,8 @@ export function ChatScreen(): React.JSX.Element {
             {!isLocalLoaded && (
               <Pressable
                 onPress={() => setSettingsOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Load local model"
                 style={[
                   styles.tonalButton,
                   {
@@ -917,6 +921,7 @@ export function ChatScreen(): React.JSX.Element {
               <Pressable
                 onPress={() => void handleOpenSavedDrafts()}
                 accessibilityRole="button"
+                accessibilityLabel={`Open saved offline ${queuedOfflineDraftCount === 1 ? "draft" : "drafts"} (${queuedOfflineDraftCount})`}
                 style={[
                   styles.savedDraftsChip,
                   {
@@ -968,7 +973,11 @@ export function ChatScreen(): React.JSX.Element {
 
         {/* Transient feedback toast */}
         {feedbackToast && (
-          <View style={styles.toastWrapper} pointerEvents="none">
+          <View
+            style={styles.toastWrapper}
+            pointerEvents="none"
+            accessibilityLiveRegion="polite"
+          >
             <View
               style={[
                 styles.toastPill,
@@ -1002,6 +1011,8 @@ export function ChatScreen(): React.JSX.Element {
               <Pressable
                 key={item.label}
                 onPress={() => void submitPrompt(item.prompt)}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
                 style={[
                   styles.suggestionChip,
                   {
@@ -1044,6 +1055,7 @@ export function ChatScreen(): React.JSX.Element {
               onChangeText={setPromptInput}
               placeholder="Ask anything – works offline"
               placeholderTextColor={theme.colors.textTertiary}
+              accessibilityLabel="Message prompt"
               multiline
               maxLength={4000}
               returnKeyType="send"
@@ -1070,7 +1082,7 @@ export function ChatScreen(): React.JSX.Element {
               >
                 <Text
                   style={[
-                    theme.typography.titleSmall,
+                    theme.typography.titleMedium,
                     { color: theme.colors.surfaceLowest },
                   ]}
                 >
@@ -1083,6 +1095,7 @@ export function ChatScreen(): React.JSX.Element {
                 disabled={promptInput.trim().length === 0}
                 accessibilityRole="button"
                 accessibilityLabel="Send prompt"
+                accessibilityState={{ disabled: promptInput.trim().length === 0 }}
                 style={[
                   styles.sendButton,
                   {
@@ -1095,7 +1108,7 @@ export function ChatScreen(): React.JSX.Element {
               >
                 <Text
                   style={[
-                    theme.typography.titleSmall,
+                    theme.typography.titleMedium,
                     {
                       color:
                         promptInput.trim().length > 0
@@ -1174,28 +1187,34 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   topBarButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   emptyState: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 32,
-    gap: 12,
+    paddingHorizontal: 28,
+    gap: 14,
   },
   centeredText: {
     textAlign: "center",
   },
   tonalButton: {
     marginTop: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    minHeight: TOUCH_TARGETS.comfortableSize,
+    justifyContent: "center",
+    paddingHorizontal: 22,
+    paddingVertical: 12,
   },
   savedDraftsChip: {
     marginTop: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   listContent: {
@@ -1207,11 +1226,11 @@ const styles = StyleSheet.create({
   },
   toastWrapper: {
     alignItems: "center",
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   toastPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
   },
   suggestionsScroll: {
     flexGrow: 0,
@@ -1222,8 +1241,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   suggestionChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   composerOuter: {
@@ -1235,21 +1256,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     borderRadius: 28,
-    paddingLeft: 16,
+    paddingLeft: 18,
     paddingRight: 6,
     paddingVertical: 6,
     gap: 8,
   },
   composerInput: {
     flex: 1,
-    maxHeight: 120,
-    paddingTop: 8,
-    paddingBottom: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    maxHeight: 140,
+    paddingTop: 10,
+    paddingBottom: 10,
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: TOUCH_TARGETS.comfortableSize,
+    height: TOUCH_TARGETS.comfortableSize,
+    borderRadius: TOUCH_TARGETS.comfortableSize / 2,
     alignItems: "center",
     justifyContent: "center",
   },

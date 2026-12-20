@@ -16,7 +16,8 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useAppTheme, type AppTheme } from "./theme";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { TOUCH_TARGETS, useAppTheme, type AppTheme } from "./theme";
 import {
   isSafeHttpUrl,
   resolveDetailsBadge,
@@ -64,6 +65,7 @@ export function MessageDetailsModal({
   onDelete,
 }: MessageDetailsModalProps): React.JSX.Element {
   const theme = useAppTheme();
+  const insets = useSafeAreaInsets();
   const offline = turn.offlineFirst;
   const firstCheck = offline?.checks[0] ?? null;
 
@@ -155,6 +157,7 @@ export function MessageDetailsModal({
               borderTopLeftRadius: theme.radii.xl,
               borderTopRightRadius: theme.radii.xl,
               borderColor: theme.colors.borderSubtle,
+              paddingBottom: Math.max(24, insets.bottom + 12),
             },
           ]}
         >
@@ -168,6 +171,7 @@ export function MessageDetailsModal({
           <View style={styles.headerRow}>
             <View style={styles.headerTitleGroup}>
               <Text
+                accessibilityRole="header"
                 style={[
                   theme.typography.titleMedium,
                   { color: theme.colors.textPrimary },
@@ -198,7 +202,7 @@ export function MessageDetailsModal({
             </View>
             <Pressable
               onPress={onClose}
-              hitSlop={10}
+              hitSlop={TOUCH_TARGETS.compactHitSlop}
               accessibilityRole="button"
               accessibilityLabel="Close"
               style={[
@@ -208,8 +212,8 @@ export function MessageDetailsModal({
             >
               <Text
                 style={[
-                  theme.typography.labelLarge,
-                  { color: theme.colors.textSecondary },
+                  theme.typography.titleMedium,
+                  { color: theme.colors.textPrimary },
                 ]}
               >
                 ×
@@ -278,6 +282,7 @@ export function MessageDetailsModal({
                   onChangeText={setOverrideText}
                   placeholder="e.g. Python 3.14 kept the GIL enabled by default; free-threading is opt-in."
                   placeholderTextColor={theme.colors.textTertiary}
+                  accessibilityLabel="Contradicting fact override"
                   multiline
                   numberOfLines={4}
                   textAlignVertical="top"
@@ -297,6 +302,9 @@ export function MessageDetailsModal({
                   <Pressable
                     onPress={handleSubmitPremiseFlip}
                     disabled={overrideText.trim().length === 0}
+                    accessibilityRole="button"
+                    accessibilityLabel="Reconcile with contradicting fact"
+                    accessibilityState={{ disabled: overrideText.trim().length === 0 }}
                     style={[
                       styles.primaryButton,
                       {
@@ -310,7 +318,7 @@ export function MessageDetailsModal({
                   >
                     <Text
                       style={[
-                        theme.typography.labelMedium,
+                        theme.typography.labelLarge,
                         {
                           color:
                             overrideText.trim().length > 0
@@ -324,6 +332,8 @@ export function MessageDetailsModal({
                   </Pressable>
                   <Pressable
                     onPress={() => setShowPremiseFlipForm(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel premise flip"
                     style={[
                       styles.outlineButton,
                       {
@@ -429,7 +439,7 @@ export function MessageDetailsModal({
                           <Text
                             style={[
                               theme.typography.labelSmall,
-                              { color: cardFg, opacity: 0.85 },
+                              { color: cardFg },
                             ]}
                           >
                             {check.checkType} · {check.invalidationScope} · status:{" "}
@@ -563,7 +573,7 @@ export function MessageDetailsModal({
                           ]}
                         >
                           <Text
-                            numberOfLines={1}
+                            numberOfLines={2}
                             style={[
                               theme.typography.labelSmall,
                               { color: theme.colors.primary },
@@ -746,9 +756,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   closeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: TOUCH_TARGETS.minSize,
+    height: TOUCH_TARGETS.minSize,
+    borderRadius: TOUCH_TARGETS.minSize / 2,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -757,44 +767,48 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingBottom: 12,
-    gap: 14,
+    paddingBottom: 14,
+    gap: 16,
   },
   section: {
-    gap: 8,
+    gap: 10,
   },
   checkCard: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
   },
   evidenceBox: {
-    marginTop: 4,
-    padding: 8,
-    gap: 2,
+    marginTop: 6,
+    padding: 10,
+    gap: 4,
   },
   diffContainer: {
-    padding: 10,
-    gap: 3,
+    padding: 12,
+    gap: 4,
   },
   diffLine: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 4,
   },
   chipWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: 8,
   },
   sourceChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     maxWidth: "100%",
   },
   selectorChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderWidth: 1,
   },
   divider: {
@@ -807,22 +821,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    minHeight: TOUCH_TARGETS.comfortableSize,
+    justifyContent: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 12,
   },
   outlineButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   textButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   overrideInput: {
     borderWidth: 1,
-    minHeight: 92,
+    minHeight: 104,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
 });

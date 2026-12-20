@@ -3,7 +3,7 @@
  * (iOS Metal / Android Vulkan) and `llama-server` HTTP, loading Qwen3-1.7B or
  * Qwen3-4B GGUF weights, and toggling opt-in "Review checks before sending".
  */
-import React from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,9 +17,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { ModelCatalog, type EngineState } from "../engine/LocalLlmEngine";
-import { useAppTheme } from "./theme";
+import { TOUCH_TARGETS, useAppTheme } from "./theme";
 import type { ModelItemView, RuntimeMode } from "./types";
 
 export interface ModelsSettingsModalProps {
@@ -94,6 +95,8 @@ export function ModelsSettingsModal({
   onShowFeedback,
 }: ModelsSettingsModalProps): React.JSX.Element {
   const theme = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
   const accelBadge = Platform.OS === "ios" ? "iOS Metal" : "Android Vulkan";
   const isHttpConnected =
     runtimeMode === "llama_server_http" &&
@@ -132,6 +135,7 @@ export function ModelsSettingsModal({
               borderTopLeftRadius: theme.radii.xl,
               borderTopRightRadius: theme.radii.xl,
               borderColor: theme.colors.borderSubtle,
+              paddingBottom: Math.max(24, insets.bottom + 12),
             },
           ]}
         >
@@ -145,6 +149,7 @@ export function ModelsSettingsModal({
           <View style={styles.headerRow}>
             <View style={styles.headerTitleCol}>
               <Text
+                accessibilityRole="header"
                 style={[
                   theme.typography.headlineSmall,
                   { color: theme.colors.textPrimary },
@@ -153,9 +158,9 @@ export function ModelsSettingsModal({
                 Models &amp; Settings
               </Text>
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={[
-                  theme.typography.labelSmall,
+                  theme.typography.bodySmall,
                   { color: theme.colors.textSecondary },
                 ]}
               >
@@ -164,7 +169,7 @@ export function ModelsSettingsModal({
             </View>
             <Pressable
               onPress={onClose}
-              hitSlop={10}
+              hitSlop={TOUCH_TARGETS.compactHitSlop}
               accessibilityRole="button"
               accessibilityLabel="Close"
               style={[
@@ -174,8 +179,8 @@ export function ModelsSettingsModal({
             >
               <Text
                 style={[
-                  theme.typography.labelLarge,
-                  { color: theme.colors.textSecondary },
+                  theme.typography.titleMedium,
+                  { color: theme.colors.textPrimary },
                 ]}
               >
                 ×
@@ -190,6 +195,8 @@ export function ModelsSettingsModal({
           >
             {actionError && (
               <View
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
                 style={[
                   styles.noticeBox,
                   {
@@ -211,6 +218,7 @@ export function ModelsSettingsModal({
 
             {actionNotice && (
               <View
+                accessibilityLiveRegion="polite"
                 style={[
                   styles.noticeBox,
                   {
@@ -371,24 +379,6 @@ export function ModelsSettingsModal({
                             {roleTag}
                           </Text>
                         </View>
-                        <View
-                          style={[
-                            styles.rolePill,
-                            {
-                              backgroundColor: theme.colors.surfaceHighest,
-                              borderRadius: theme.radii.pill,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              theme.typography.labelSmall,
-                              { color: theme.colors.textSecondary },
-                            ]}
-                          >
-                            {accelBadge}
-                          </Text>
-                        </View>
                       </View>
 
                       {item.isLoaded && (
@@ -444,43 +434,30 @@ export function ModelsSettingsModal({
 
                     {runtimeMode === "llama_rn" && (
                       <>
-                        <TextInput
-                          value={item.localPath}
-                          onChangeText={(text) =>
-                            onUpdateModelPath(item.spec.id, text)
-                          }
-                          placeholder={`Local path to ${item.spec.fileName}`}
-                          placeholderTextColor={theme.colors.textTertiary}
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          style={[
-                            theme.typography.monoSmall,
-                            styles.inputField,
-                            {
-                              color: theme.colors.textPrimary,
-                              backgroundColor: theme.colors.surfaceLowest,
-                              borderColor: theme.colors.border,
-                              borderRadius: theme.radii.sm,
-                            },
-                          ]}
-                        />
-
                         {item.isDownloading && item.downloadProgress !== null && (
-                          <View style={{ gap: 4 }}>
+                          <View
+                            style={styles.progressColumn}
+                            accessibilityRole="progressbar"
+                            accessibilityValue={{
+                              min: 0,
+                              max: 100,
+                              now: Math.round(item.downloadProgress * 100),
+                            }}
+                          >
                             <View
-                              style={{
-                                height: 6,
-                                borderRadius: 999,
-                                backgroundColor: theme.colors.surfaceHighest,
-                                overflow: "hidden",
-                              }}
+                              style={[
+                                styles.progressTrack,
+                                { backgroundColor: theme.colors.surfaceHighest },
+                              ]}
                             >
                               <View
-                                style={{
-                                  height: "100%",
-                                  width: `${Math.round(item.downloadProgress * 100)}%`,
-                                  backgroundColor: theme.colors.primary,
-                                }}
+                                style={[
+                                  styles.progressFill,
+                                  {
+                                    width: `${Math.round(item.downloadProgress * 100)}%`,
+                                    backgroundColor: theme.colors.primary,
+                                  },
+                                ]}
                               />
                             </View>
                             <Text
@@ -498,6 +475,8 @@ export function ModelsSettingsModal({
                           {item.isDownloading ? (
                             <Pressable
                               onPress={() => onCancelDownload(item.spec.id)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Cancel downloading ${item.spec.displayName}`}
                               style={[
                                 styles.outlineButton,
                                 {
@@ -518,6 +497,8 @@ export function ModelsSettingsModal({
                           ) : !item.isInstalled ? (
                             <Pressable
                               onPress={() => onDownloadModel(item.spec.id)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Download ${item.spec.displayName}`}
                               style={[
                                 styles.primaryButton,
                                 {
@@ -528,7 +509,7 @@ export function ModelsSettingsModal({
                             >
                               <Text
                                 style={[
-                                  theme.typography.labelMedium,
+                                  theme.typography.labelLarge,
                                   { color: theme.colors.onPrimary },
                                 ]}
                               >
@@ -543,6 +524,8 @@ export function ModelsSettingsModal({
                           ) : item.isLoaded ? (
                             <Pressable
                               onPress={onUnloadModel}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Unload ${item.spec.displayName}`}
                               style={[
                                 styles.outlineButton,
                                 {
@@ -563,6 +546,8 @@ export function ModelsSettingsModal({
                           ) : (
                             <Pressable
                               onPress={() => onLoadLocalModel(item.spec.id)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Load ${item.spec.displayName} on ${accelBadge}`}
                               style={[
                                 styles.primaryButton,
                                 {
@@ -573,7 +558,7 @@ export function ModelsSettingsModal({
                             >
                               <Text
                                 style={[
-                                  theme.typography.labelMedium,
+                                  theme.typography.labelLarge,
                                   { color: theme.colors.onPrimary },
                                 ]}
                               >
@@ -585,6 +570,8 @@ export function ModelsSettingsModal({
                           {item.isInstalled && !item.isDownloading && (
                             <Pressable
                               onPress={() => onDeleteModel(item.spec.id)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Delete ${item.spec.displayName}`}
                               style={[
                                 styles.outlineButton,
                                 {
@@ -595,8 +582,8 @@ export function ModelsSettingsModal({
                             >
                               <Text
                                 style={[
-                                  theme.typography.labelSmall,
-                                  { color: theme.colors.dangerFg },
+                                  theme.typography.labelMedium,
+                                  { color: theme.colors.dangerDot },
                                 ]}
                               >
                                 Delete
@@ -606,8 +593,13 @@ export function ModelsSettingsModal({
 
                           <Pressable
                             onPress={() =>
-                              void handleCopyDownloadUrl(item.spec.downloadUrl)
+                              setExpandedPaths((prev) => ({
+                                ...prev,
+                                [item.spec.id]: !prev[item.spec.id],
+                              }))
                             }
+                            accessibilityRole="button"
+                            accessibilityLabel={`Toggle custom file path for ${item.spec.displayName}`}
                             style={[
                               styles.outlineButton,
                               {
@@ -618,14 +610,66 @@ export function ModelsSettingsModal({
                           >
                             <Text
                               style={[
-                                theme.typography.labelSmall,
+                                theme.typography.labelMedium,
                                 { color: theme.colors.textSecondary },
                               ]}
                             >
-                              Copy GGUF URL
+                              {expandedPaths[item.spec.id]
+                                ? "Hide path"
+                                : "Custom path"}
                             </Text>
                           </Pressable>
                         </View>
+
+                        {expandedPaths[item.spec.id] && (
+                          <View style={styles.customPathBox}>
+                            <TextInput
+                              value={item.localPath}
+                              onChangeText={(text) =>
+                                onUpdateModelPath(item.spec.id, text)
+                              }
+                              placeholder={`Local path to ${item.spec.fileName}`}
+                              placeholderTextColor={theme.colors.textTertiary}
+                              accessibilityLabel={`Local GGUF file path for ${item.spec.displayName}`}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              style={[
+                                theme.typography.monoSmall,
+                                styles.inputField,
+                                {
+                                  color: theme.colors.textPrimary,
+                                  backgroundColor: theme.colors.surfaceLowest,
+                                  borderColor: theme.colors.border,
+                                  borderRadius: theme.radii.sm,
+                                },
+                              ]}
+                            />
+                            <Pressable
+                              onPress={() =>
+                                void handleCopyDownloadUrl(item.spec.downloadUrl)
+                              }
+                              accessibilityRole="button"
+                              accessibilityLabel={`Copy GGUF URL for ${item.spec.displayName}`}
+                              style={[
+                                styles.outlineButton,
+                                {
+                                  borderColor: theme.colors.border,
+                                  borderRadius: theme.radii.sm,
+                                  alignSelf: "flex-start",
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  theme.typography.labelMedium,
+                                  { color: theme.colors.textSecondary },
+                                ]}
+                              >
+                                Copy GGUF URL
+                              </Text>
+                            </Pressable>
+                          </View>
+                        )}
                       </>
                     )}
                   </View>
@@ -729,6 +773,11 @@ export function ModelsSettingsModal({
                   <Pressable
                     onPress={onConnectLlamaServer}
                     disabled={isHttpLoading}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isHttpConnected ? "Reconnect llama-server" : "Connect llama-server"
+                    }
+                    accessibilityState={{ disabled: isHttpLoading }}
                     style={[
                       styles.primaryButton,
                       {
@@ -740,7 +789,7 @@ export function ModelsSettingsModal({
                   >
                     <Text
                       style={[
-                        theme.typography.labelMedium,
+                        theme.typography.labelLarge,
                         { color: theme.colors.onPrimary },
                       ]}
                     >
@@ -753,6 +802,8 @@ export function ModelsSettingsModal({
                   </Pressable>
                   <Pressable
                     onPress={onUnloadModel}
+                    accessibilityRole="button"
+                    accessibilityLabel="Disconnect llama-server"
                     style={[
                       styles.outlineButton,
                       {
@@ -805,6 +856,7 @@ export function ModelsSettingsModal({
               <Switch
                 value={reviewChecksBeforeSend}
                 onValueChange={onToggleReviewChecksBeforeSend}
+                accessibilityLabel="Review checks before sending"
                 trackColor={{
                   false: theme.colors.surfaceHighest,
                   true: theme.colors.primary,
@@ -873,9 +925,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   closeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: TOUCH_TARGETS.minSize,
+    height: TOUCH_TARGETS.minSize,
+    borderRadius: TOUCH_TARGETS.minSize / 2,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -885,10 +937,10 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 16,
-    gap: 14,
+    gap: 16,
   },
   noticeBox: {
-    padding: 10,
+    padding: 12,
   },
   section: {
     gap: 10,
@@ -899,8 +951,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   accelPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   runtimeRow: {
     flexDirection: "row",
@@ -908,14 +960,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   runtimeChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   modelCard: {
-    padding: 14,
+    padding: 16,
     borderWidth: 1,
-    gap: 8,
+    gap: 10,
   },
   modelHeaderRow: {
     flexDirection: "row",
@@ -930,13 +984,29 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rolePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  progressColumn: {
+    gap: 6,
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+  },
+  customPathBox: {
+    gap: 8,
+    marginTop: 4,
   },
   inputField: {
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.comfortableSize,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   modelActionsRow: {
     flexDirection: "row",
@@ -946,12 +1016,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   primaryButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    minHeight: TOUCH_TARGETS.comfortableSize,
+    justifyContent: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 12,
   },
   outlineButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   serverBox: {

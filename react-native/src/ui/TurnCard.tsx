@@ -26,7 +26,7 @@ import {
 } from "@hybrid-edge-ai/offline-first-core";
 import type { StoredCheckState } from "../storage/OfflineDraftStore";
 import { MessageDetailsModal } from "./MessageDetailsModal";
-import { useAppTheme, type AppTheme } from "./theme";
+import { TOUCH_TARGETS, useAppTheme, type AppTheme } from "./theme";
 import {
   resolveStatusPill,
   type ChatTurnView,
@@ -253,13 +253,15 @@ function InlineClaimText({
             <Text
               key={`claim-${seg.checkId}-${idx}`}
               onPress={onPressClaim}
-              style={{
-                backgroundColor: colors.bg,
-                color: colors.fg,
-                fontWeight: "600",
-                fontFamily: theme.typography.monoSmall.fontFamily,
-                fontSize: 12,
-              }}
+              accessibilityRole="button"
+              style={[
+                theme.typography.monoSmall,
+                {
+                  backgroundColor: colors.bg,
+                  color: colors.fg,
+                  fontWeight: "600",
+                },
+              ]}
             >
               {` [${seg.label}] `}
             </Text>
@@ -323,13 +325,14 @@ function AssistantProse({
                 </Text>
                 <Pressable
                   onPress={() => onCopyCode(block.code)}
-                  hitSlop={8}
+                  hitSlop={TOUCH_TARGETS.compactHitSlop}
                   accessibilityRole="button"
                   accessibilityLabel="Copy code"
+                  style={styles.codeCopyButton}
                 >
                   <Text
                     style={[
-                      theme.typography.labelSmall,
+                      theme.typography.labelMedium,
                       { color: theme.colors.primary },
                     ]}
                   >
@@ -575,6 +578,8 @@ export function TurnCard({
           offlineMeta.premiseInvalidated &&
           offlineMeta.isReconciled && (
             <View
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
               style={[
                 styles.bannerCard,
                 {
@@ -606,6 +611,8 @@ export function TurnCard({
               <View style={styles.bannerActions}>
                 <Pressable
                   onPress={() => setInspectorOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="View diff"
                   style={[
                     styles.bannerOutlineButton,
                     {
@@ -628,6 +635,8 @@ export function TurnCard({
                     onPress={() =>
                       void handleCopyText(turn.answer, "Copied updated answer")
                     }
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy updated answer"
                     style={[
                       styles.bannerSolidButton,
                       {
@@ -656,6 +665,9 @@ export function TurnCard({
             {isUnverifiedMemory && (
               <Pressable
                 onPress={() => setInspectorOpen(true)}
+                hitSlop={TOUCH_TARGETS.compactHitSlop}
+                accessibilityRole="button"
+                accessibilityLabel="Unverified memory, verify when online"
                 style={[
                   styles.eyebrowChip,
                   {
@@ -677,6 +689,9 @@ export function TurnCard({
             {isStale && (
               <Pressable
                 onPress={() => setInspectorOpen(true)}
+                hitSlop={TOUCH_TARGETS.compactHitSlop}
+                accessibilityRole="button"
+                accessibilityLabel="Stale over 24 hours, refresh when online"
                 style={[
                   styles.eyebrowChip,
                   {
@@ -738,6 +753,7 @@ export function TurnCard({
                 <Pressable
                   key={check.id}
                   onPress={() => setInspectorOpen(true)}
+                  hitSlop={TOUCH_TARGETS.compactHitSlop}
                   accessibilityRole="button"
                   accessibilityLabel={`Inspect ${resolved.label}`}
                   style={[
@@ -749,7 +765,7 @@ export function TurnCard({
                   ]}
                 >
                   <Text
-                    numberOfLines={1}
+                    numberOfLines={2}
                     style={[
                       theme.typography.labelSmall,
                       { color: chipColors.fg },
@@ -804,6 +820,9 @@ export function TurnCard({
                 <Pressable
                   onPress={() => onApproveOfflineSync(turn.id)}
                   disabled={!isOnline || isQueryRunning}
+                  accessibilityRole="button"
+                  accessibilityLabel={isOnline ? "Approve and Sync" : "Connect to Sync"}
+                  accessibilityState={{ disabled: !isOnline || isQueryRunning }}
                   style={[
                     styles.approvalPrimaryButton,
                     {
@@ -831,6 +850,8 @@ export function TurnCard({
                 </Pressable>
                 <Pressable
                   onPress={() => setInspectorOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Inspect checks"
                   style={[
                     styles.approvalOutlineButton,
                     {
@@ -855,6 +876,8 @@ export function TurnCard({
         {/* Inline error recovery card */}
         {turn.errorMessage && turn.errorMessage.trim().length > 0 && (
           <View
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
             style={[
               styles.bannerCard,
               {
@@ -877,6 +900,8 @@ export function TurnCard({
                 {needsModelSetup && (
                   <Pressable
                     onPress={onOpenModels}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open Models"
                     style={[
                       styles.bannerSolidButton,
                       {
@@ -903,6 +928,8 @@ export function TurnCard({
                       onRegenerate(turn.id);
                     }
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry"
                   style={[
                     styles.bannerOutlineButton,
                     {
@@ -930,6 +957,7 @@ export function TurnCard({
           <View style={styles.footerRow}>
             <Pressable
               onPress={() => setInspectorOpen(true)}
+              hitSlop={TOUCH_TARGETS.compactHitSlop}
               accessibilityRole="button"
               accessibilityLabel={`Open details: ${statusPill.label}`}
               style={[
@@ -942,7 +970,7 @@ export function TurnCard({
             >
               <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={[
                   theme.typography.labelSmall,
                   styles.statusPillLabel,
@@ -956,14 +984,14 @@ export function TurnCard({
             {turn.answer.trim().length > 0 && (
               <Pressable
                 onPress={() => void handleCopyText(turn.answer, "Copied")}
-                hitSlop={8}
+                hitSlop={TOUCH_TARGETS.compactHitSlop}
                 accessibilityRole="button"
                 accessibilityLabel="Copy answer"
                 style={styles.copyButton}
               >
                 <Text
                   style={[
-                    theme.typography.labelSmall,
+                    theme.typography.labelMedium,
                     {
                       color: copiedFeedback
                         ? theme.colors.primary
@@ -1024,9 +1052,9 @@ const styles = StyleSheet.create({
   },
   bannerCard: {
     width: "100%",
-    padding: 12,
+    padding: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+    gap: 10,
   },
   bannerActions: {
     flexDirection: "row",
@@ -1035,26 +1063,34 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   bannerOutlineButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   bannerSolidButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   chipWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: 8,
   },
   eyebrowChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   claimChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     maxWidth: "100%",
   },
   unverifiedProseRow: {
@@ -1069,7 +1105,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   proseColumn: {
-    gap: 6,
+    gap: 8,
   },
   headingText: {
     marginTop: 4,
@@ -1098,24 +1134,36 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingLeft: 14,
+    paddingRight: 6,
+    minHeight: TOUCH_TARGETS.minSize,
+  },
+  codeCopyButton: {
+    minHeight: TOUCH_TARGETS.minSize,
+    minWidth: TOUCH_TARGETS.minSize,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
   },
   codeBody: {
-    padding: 12,
+    padding: 14,
   },
   approvalCard: {
     width: "100%",
-    padding: 12,
-    gap: 8,
+    padding: 14,
+    gap: 10,
   },
   approvalPrimaryButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   approvalOutlineButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    minHeight: TOUCH_TARGETS.minSize,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderWidth: 1,
   },
   footerRow: {
@@ -1127,21 +1175,26 @@ const styles = StyleSheet.create({
   statusPill: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 6,
+    minHeight: TOUCH_TARGETS.minSize,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
     flexShrink: 1,
   },
   statusDot: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 999,
   },
   statusPillLabel: {
     flexShrink: 1,
   },
   copyButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    minHeight: TOUCH_TARGETS.minSize,
+    minWidth: TOUCH_TARGETS.minSize,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
 });
