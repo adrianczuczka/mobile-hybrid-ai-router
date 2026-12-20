@@ -127,6 +127,7 @@ class RouterViewModel(
                 diagnosticsGistToken = initialSettings.diagnosticsGistToken,
                 diagnosticsGistUrl = initialSettings.diagnosticsGistUrl,
                 diagnosticsEventCount = runCatching { diagnosticsStore?.count() ?: 0 }.getOrDefault(0),
+                reviewChecksBeforeSend = initialSettings.reviewChecksBeforeSend,
                 localEngineRuntime = initialSettings.localEngineRuntime,
                 llamaServerBaseUrl = initialSettings.llamaServerBaseUrl,
                 ggufDownloadUrl = initialSettings.ggufDownloadUrl,
@@ -148,6 +149,7 @@ class RouterViewModel(
     private val pendingCleanupJobs = LinkedHashSet<Job>()
     private var autoSyncJob: Job? = null
     private val autoSyncFailedTurnIds = ConcurrentHashMap.newKeySet<String>()
+    private val approvedAutoSyncTurnIds = ConcurrentHashMap.newKeySet<String>()
     private val wasOnlineForAutoSync = AtomicBoolean(false)
 
     private fun trackCleanupJobLocked(job: Job) {
@@ -606,6 +608,54 @@ class RouterViewModel(
         }
     }
 
+    fun setReviewChecksBeforeSend(enabled: Boolean) {
+        settingsRepository.updateReviewChecksBeforeSend(enabled)
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(reviewChecksBeforeSend = enabled),
+                turns = current.turns.map { t ->
+                    val offline = t.offlineFirst
+                    if (offline != null && !offline.isReconciled) {
+                        val awaiting = enabled &&
+                            t.id !in approvedAutoSyncTurnIds &&
+                            offline.checks.any { it.allowedByPrivacyGate && it.status == "pending" }
+                        t.copy(offlineFirst = offline.copy(isAwaitingApproval = awaiting))
+                    } else {
+                        t
+                    }
+                },
+            )
+        }
+        if (!enabled) {
+            scheduleAutoReconcilePendingDrafts()
+        }
+    }
+
+    fun approveOfflineTurnSync(turnId: String) {
+        approvedAutoSyncTurnIds.add(turnId)
+        autoSyncFailedTurnIds.remove(turnId)
+        _uiState.update { current ->
+            current.copy(
+                turns = current.turns.map { t ->
+                    val offline = t.offlineFirst
+                    if (t.id == turnId && offline != null) {
+                        t.copy(
+                            errorMessage = null,
+                            offlineFirst = offline.copy(isAwaitingApproval = false),
+                        )
+                    } else {
+                        t
+                    }
+                },
+            )
+        }
+        scheduleAutoReconcilePendingDrafts()
+    }
+
+    fun openSavedOfflineDrafts() {
+        hydratePersistedOfflineDrafts()
+    }
+
     fun retryOfflineAutoSync(turnId: String) {
         autoSyncFailedTurnIds.remove(turnId)
         _uiState.update { current ->
@@ -657,6 +707,9 @@ class RouterViewModel(
         val offline = turn.offlineFirst ?: return false
         if (offline.isReconciled || offline.isSyncing || turn.isStreaming) return false
         if (turn.id in autoSyncFailedTurnIds) return false
+        if (_uiState.value.settings.reviewChecksBeforeSend && turn.id !in approvedAutoSyncTurnIds) {
+            return false
+        }
         return offline.checks.any { it.allowedByPrivacyGate && it.status == "pending" }
     }
 
@@ -1063,9 +1116,6 @@ class RouterViewModel(
             autoSyncJob?.cancel()
             autoSyncJob = null
         }
-        val toRemoveFromDb = _uiState.value.turns
-            .filter { it.offlineFirst != null }
-            .map { it.id }
         turnMemories.clear()
         autoSyncFailedTurnIds.clear()
         orchestrator.resetSessionState()
@@ -1076,23 +1126,30 @@ class RouterViewModel(
                 sessionCacheTurnCount = orchestrator.sessionCacheTurnCount(),
             )
         }
-        val coordinator = offlineFirstCoordinator
-        if (coordinator != null && toRemoveFromDb.isNotEmpty()) {
-            viewModelScope.launch(ioDispatcher) {
-                toRemoveFromDb.forEach { id -> runCatching { coordinator.deleteDraft(id) } }
+        refreshQueuedOfflineDraftCount()
+    }
+
+    private fun refreshQueuedOfflineDraftCount() {
+        val coordinator = offlineFirstCoordinator ?: return
+        viewModelScope.launch {
+            val count = withContext(ioDispatcher) {
+                runCatching { coordinator.loadPersistedDrafts(limit = 50).size }.getOrDefault(0)
             }
+            _uiState.update { it.copy(queuedOfflineDraftCount = count) }
         }
     }
 
     fun deleteTurn(turnId: String) {
         turnMemories.remove(turnId)
         autoSyncFailedTurnIds.remove(turnId)
+        approvedAutoSyncTurnIds.remove(turnId)
         _uiState.update { current ->
             current.copy(turns = current.turns.filterNot { it.id == turnId })
         }
         offlineFirstCoordinator?.let { coordinator ->
             viewModelScope.launch(ioDispatcher) {
                 runCatching { coordinator.deleteDraft(turnId) }
+                refreshQueuedOfflineDraftCount()
             }
         }
     }
@@ -2158,7 +2215,10 @@ class RouterViewModel(
             _uiState.update { current ->
                 val existingIds = current.turns.map { it.id }.toSet()
                 val newTurns = restoredTurns.filter { it.id !in existingIds }
-                if (newTurns.isEmpty()) current else current.copy(turns = newTurns + current.turns)
+                current.copy(
+                    turns = if (newTurns.isEmpty()) current.turns else newTurns + current.turns,
+                    queuedOfflineDraftCount = persisted.size,
+                )
             }
             scheduleAutoReconcilePendingDrafts()
         }
@@ -2224,6 +2284,7 @@ class RouterViewModel(
                         turns = current.turns.map { t -> if (t.id == turnId) turnUi else t },
                     )
                 }
+                refreshQueuedOfflineDraftCount()
             },
             onFailure = { err ->
                 recordOfflineDiagnostic(
@@ -2292,6 +2353,10 @@ class RouterViewModel(
             ?.joinToString(" · ") { "${it.checkId} (${it.outcome}): ${it.summary}" }
         val premiseInvalidated = rec.reconciliation?.status == "rewritten_premise_changed" ||
             rec.reconciliation?.changes?.any { it.outcome == "premise_invalidated" } == true
+        val awaitingApproval = _uiState.value.settings.reviewChecksBeforeSend &&
+            rec.reconciliation == null &&
+            rec.turnId !in approvedAutoSyncTurnIds &&
+            rec.checks.any { it.allowedByPrivacyGate && it.status == "pending" }
         val offlineUi = OfflineFirstTurnUi(
             answerGrounding = rec.draft.answerGrounding,
             calibratedProbability = rec.calibratedProbability,
@@ -2307,6 +2372,8 @@ class RouterViewModel(
             diffLines = diffUis,
             isDiffExpanded = expandDiffByDefault && diffUis.isNotEmpty(),
             isSyncing = false,
+            createdAtMs = rec.createdAtMs,
+            isAwaitingApproval = awaitingApproval,
         )
         val rationale = RationaleUi(
             primaryReason = rec.reconciliation?.status ?: rec.draft.answerGrounding,

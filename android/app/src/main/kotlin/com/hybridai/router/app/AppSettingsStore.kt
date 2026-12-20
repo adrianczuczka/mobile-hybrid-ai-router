@@ -23,6 +23,7 @@ data class AppSettings(
     val diagnosticsGistToken: String = "",
     val diagnosticsGistId: String = "",
     val diagnosticsGistUrl: String = "",
+    val reviewChecksBeforeSend: Boolean = false,
 )
 
 interface SettingsRepository {
@@ -38,6 +39,7 @@ interface SettingsRepository {
     fun updateGgufDownloadUrl(url: String) {}
     fun updateDiagnosticsGistToken(token: String) {}
     fun updateDiagnosticsGistMeta(gistId: String, gistUrl: String) {}
+    fun updateReviewChecksBeforeSend(enabled: Boolean) {}
 }
 
 /**
@@ -118,6 +120,11 @@ class AppSettingsStore(
         _settings.update { it.copy(diagnosticsGistId = cleanId, diagnosticsGistUrl = cleanUrl) }
     }
 
+    override fun updateReviewChecksBeforeSend(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REVIEW_CHECKS_BEFORE_SEND, enabled).apply()
+        _settings.update { it.copy(reviewChecksBeforeSend = enabled) }
+    }
+
     private fun readInitialSettings(): AppSettings {
         val url = prefs.getString(KEY_BACKEND_URL, null)
             ?.takeIf { it.isNotBlank() }
@@ -150,6 +157,7 @@ class AppSettingsStore(
         val diagnosticsGistUrl = prefs.getString(KEY_DIAGNOSTICS_GIST_URL, null)
             ?.takeIf { it.isNotBlank() }
             ?: if (diagnosticsGistId.isNotBlank()) "https://gist.github.com/$diagnosticsGistId" else ""
+        val reviewChecksBeforeSend = prefs.getBoolean(KEY_REVIEW_CHECKS_BEFORE_SEND, false)
         return AppSettings(
             backendBaseUrl = url,
             apiAuthToken = token,
@@ -162,6 +170,7 @@ class AppSettingsStore(
             diagnosticsGistToken = diagnosticsGistToken,
             diagnosticsGistId = diagnosticsGistId,
             diagnosticsGistUrl = diagnosticsGistUrl,
+            reviewChecksBeforeSend = reviewChecksBeforeSend,
         )
     }
 
@@ -179,5 +188,6 @@ class AppSettingsStore(
         private const val KEY_DIAGNOSTICS_GIST_TOKEN: String = "diagnostics_gist_token"
         private const val KEY_DIAGNOSTICS_GIST_ID: String = "diagnostics_gist_id"
         private const val KEY_DIAGNOSTICS_GIST_URL: String = "diagnostics_gist_url"
+        private const val KEY_REVIEW_CHECKS_BEFORE_SEND: String = "review_checks_before_send"
     }
 }

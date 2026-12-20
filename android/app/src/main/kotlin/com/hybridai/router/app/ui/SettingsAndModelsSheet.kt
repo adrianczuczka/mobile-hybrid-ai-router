@@ -39,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -89,6 +90,7 @@ fun SettingsAndModelsSheet(
     onSyncDiagnosticsToGist: () -> Unit = {},
     onReadDiagnosticsJsonl: () -> String = { "" },
     onClearDiagnostics: () -> Unit = {},
+    onToggleReviewChecksBeforeSend: (Boolean) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
@@ -179,6 +181,39 @@ fun SettingsAndModelsSheet(
                     onLoad = { onLoadModel(item.spec.id) },
                     onUnload = onUnloadModel,
                     onDelete = { onDeleteModel(item.spec.id) },
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            // Offline-First Verification Privacy Control
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Review checks before sending",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Require explicit approval before blinded offline checks sync when you reconnect.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.reviewChecksBeforeSend,
+                    onCheckedChange = onToggleReviewChecksBeforeSend,
                 )
             }
 

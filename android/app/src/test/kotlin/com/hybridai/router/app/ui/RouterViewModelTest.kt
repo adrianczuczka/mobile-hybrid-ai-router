@@ -934,6 +934,125 @@ class RouterViewModelTest {
         assertTrue(finalTurn.offlineFirst!!.isDiffExpanded)
     }
 
+    @Test
+    fun startNewChatPreservesQueuedOfflineDraftsAndReviewBeforeSendGatesSync() = runTest {
+        val draftJson = """
+            {
+              "schema_version": "1.0",
+              "draft_markdown": "Hi Sarah, the current ECB deposit rate is {{check:c1}}.",
+              "answer_grounding": "deferred_to_checks",
+              "offline_uncertainty": 0.91,
+              "pending_checks": [
+                {"id": "c1", "query": "European Central Bank deposit facility rate", "check_type": "live_fact", "invalidation_scope": "slot_fill", "model_uncertainty": 0.91}
+              ]
+            }
+        """.trimIndent()
+        val recJson = """
+            {
+              "schema_version": "1.0",
+              "status": "updated_slots",
+              "updated_markdown": "Hi Sarah, the current ECB deposit rate is 2.25%.",
+              "changes": [
+                {"check_id": "c1", "outcome": "filled", "summary": "Filled current ECB deposit rate (2.25%).", "source_urls": ["https://www.ecb.europa.eu/"]}
+              ],
+              "unresolved_check_ids": []
+            }
+        """.trimIndent()
+
+        val responses = ArrayDeque(listOf(draftJson, recJson))
+        val scriptedEngine = object : LocalLlmEngine {
+            override val runtimeId: String = "llama_cpp_jni"
+            override val availability = MutableStateFlow<EngineState>(
+                EngineState.Ready("llama_cpp_jni", "offline-first-qwen3-4b-v12-q4km", LlmBackend.GPU),
+            )
+            override suspend fun loadModel(config: LocalModelConfig) = Result.success(Unit)
+            override fun generateStream(prompt: String, systemPrompt: String?, maxTokens: Int): Flow<LocalStreamEvent> =
+                generateConstrainedStream(prompt, systemPrompt, maxTokens, null, true)
+            override fun generateConstrainedStream(
+                prompt: String,
+                systemPrompt: String?,
+                maxTokens: Int,
+                jsonSchema: String?,
+                disableThinking: Boolean,
+            ): Flow<LocalStreamEvent> = flow {
+                val out = responses.removeFirst()
+                emit(LocalStreamEvent.Token(text = out, tokenIndex = 0))
+                emit(LocalStreamEvent.Completed(fullText = out, tokenCount = 32, ttftMs = 12.0, totalLatencyMs = 45.0, decodeTokensPerSec = 500.0, meanTokenLogprob = -0.1, cancelled = false))
+            }
+            override suspend fun cancelActiveGeneration() = Unit
+            override suspend fun unload() = Unit
+            override fun close() = Unit
+        }
+
+        val queueStore = InMemoryOfflineDraftQueueStore()
+        val queried = mutableListOf<String>()
+        val searchClient = object : OfflineCheckSearchClient {
+            override suspend fun searchPublicFact(query: String, maxResults: Int): List<PublicSearchSnippet> {
+                queried.add(query)
+                return listOf(
+                    PublicSearchSnippet(
+                        title = "ECB rates",
+                        snippet = "The ECB deposit facility rate is 2.25%.",
+                        sourceUrl = "https://www.ecb.europa.eu/",
+                    ),
+                )
+            }
+        }
+        val coordinator = OfflineFirstCoordinator(
+            localLlmEngine = scriptedEngine,
+            queueRepository = queueStore,
+            searchClient = searchClient,
+            calibratorProvider = { null },
+            clock = clock,
+        )
+        val netFlow = MutableStateFlow(
+            NetworkContext(isConnected = false, isValidated = false, isMetered = false, transport = NetworkTransport.NONE),
+        )
+
+        val vm = createViewModel(
+            localLlmEngineOverride = scriptedEngine,
+            offlineFirstCoordinatorOverride = coordinator,
+            networkStateFlowOverride = netFlow,
+        )
+        vm.setRoutingStrategy(RoutingStrategy.OFFLINE_FIRST_RECONCILE)
+        vm.setReviewChecksBeforeSend(true)
+        vm.setTelemetryOverridePreset(DemoTelemetryPreset.OFFLINE)
+        advanceUntilIdle()
+
+        // 1. Draft while offline -> queued in store and awaiting approval
+        vm.submitPrompt("Draft a reply to Sarah with today's ECB deposit rate.")
+        awaitCondition {
+            val t = vm.uiState.value.turns.firstOrNull()
+            t != null && !t.isStreaming && t.offlineFirst?.isAwaitingApproval == true
+        }
+        val turnId = vm.uiState.value.turns.single().id
+
+        // 2. Start a new chat -> active screen clears, but queued SQLite draft is preserved!
+        vm.startNewChat()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.turns.isEmpty())
+        assertEquals(1, queueStore.listDrafts().size)
+        assertEquals(1, vm.uiState.value.queuedOfflineDraftCount)
+
+        // 3. Reopen saved offline drafts & reconnect -> review-before-send prevents auto-sync!
+        vm.openSavedOfflineDrafts()
+        awaitCondition { vm.uiState.value.turns.size == 1 }
+        vm.setTelemetryOverridePreset(DemoTelemetryPreset.LIVE)
+        netFlow.value = NetworkContext(isConnected = true, isValidated = true, isMetered = false, transport = NetworkTransport.WIFI)
+        advanceUntilIdle()
+        assertTrue("Review-before-send must block automatic sync until approved", queried.isEmpty())
+        assertTrue(vm.uiState.value.turns.single().offlineFirst!!.isAwaitingApproval)
+
+        // 4. Approve sync explicitly -> fetches blinded query and reconciles cleanly
+        vm.approveOfflineTurnSync(turnId)
+        awaitCondition {
+            val t = vm.uiState.value.turns.firstOrNull()
+            t != null && t.offlineFirst?.isReconciled == true && t.badge == RoutingBadgeKind.RECONCILED_SLOTS
+        }
+        assertEquals(listOf("European Central Bank deposit facility rate"), queried)
+        assertTrue(vm.uiState.value.turns.single().answer.contains("2.25%"))
+    }
+
     private fun enqueueSseSuccess(requestId: String, answer: String) {
         val sse = buildString {
             append("event: status\n")

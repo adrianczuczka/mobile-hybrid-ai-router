@@ -66,7 +66,21 @@ data class OfflineFirstTurnUi(
     val diffLines: List<OfflineDiffLineUi> = emptyList(),
     val isDiffExpanded: Boolean = false,
     val isSyncing: Boolean = false,
-)
+    val createdAtMs: Long = 0L,
+    val isAwaitingApproval: Boolean = false,
+) {
+    fun isStaleTtl(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isReconciled || createdAtMs <= 0L) return false
+        val hasTimeSensitiveCheck = checks.any {
+            it.checkType == "live_fact" || it.checkType == "external_status"
+        }
+        return hasTimeSensitiveCheck && (nowMs - createdAtMs) >= TTL_24H_MS
+    }
+
+    companion object {
+        const val TTL_24H_MS: Long = 24L * 60L * 60L * 1000L
+    }
+}
 
 data class FeatureBreakdownUi(
     val name: String,
@@ -228,6 +242,7 @@ data class SettingsSheetUi(
     val diagnosticsGistUrl: String = "",
     val diagnosticsEventCount: Int = 0,
     val diagnosticsSyncStatus: DiagnosticsSyncUi = DiagnosticsSyncUi.Idle,
+    val reviewChecksBeforeSend: Boolean = false,
     val modelActionError: String? = null,
     val modelActionNotice: String? = null,
 )
@@ -246,4 +261,5 @@ data class RouterUiState(
     val sessionId: String = "",
     val routingStrategy: RoutingStrategy = RoutingStrategy.V1_STATIC_ML,
     val sessionCacheTurnCount: Int = 0,
+    val queuedOfflineDraftCount: Int = 0,
 )

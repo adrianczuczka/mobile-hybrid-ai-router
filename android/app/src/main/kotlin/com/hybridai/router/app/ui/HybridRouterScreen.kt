@@ -371,7 +371,9 @@ fun HybridRouterScreen(
                     MinimalEmptyState(
                         isLocalLoaded = uiState.telemetryHud.isLocalLoaded,
                         isOnline = uiState.telemetryHud.isOnline,
+                        queuedOfflineDraftCount = uiState.queuedOfflineDraftCount,
                         onOpenModels = { viewModel.setSettingsSheetOpen(true) },
+                        onOpenSavedDrafts = viewModel::openSavedOfflineDrafts,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -392,6 +394,7 @@ fun HybridRouterScreen(
                                 onDeepenInCloud = viewModel::deepenTurnInCloud,
                                 isOnline = uiState.telemetryHud.isOnline,
                                 onSyncOfflineTurn = viewModel::syncAndReconcileOfflineTurn,
+                                onApproveOfflineSync = viewModel::approveOfflineTurnSync,
                                 onRetryOfflineAutoSync = viewModel::retryOfflineAutoSync,
                                 onToggleOfflineDiff = viewModel::toggleOfflineDiffExpanded,
                                 onOpenModels = { viewModel.setSettingsSheetOpen(true) },
@@ -471,6 +474,7 @@ fun HybridRouterScreen(
             onSyncDiagnosticsToGist = { viewModel.syncDiagnosticsToGist(userInitiated = true) },
             onReadDiagnosticsJsonl = viewModel::readDiagnosticsJsonl,
             onClearDiagnostics = viewModel::clearDiagnostics,
+            onToggleReviewChecksBeforeSend = viewModel::setReviewChecksBeforeSend,
         )
     }
 }
@@ -479,7 +483,9 @@ fun HybridRouterScreen(
 private fun MinimalEmptyState(
     isLocalLoaded: Boolean,
     isOnline: Boolean,
+    queuedOfflineDraftCount: Int,
     onOpenModels: () -> Unit,
+    onOpenSavedDrafts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -507,6 +513,20 @@ private fun MinimalEmptyState(
                 FilledTonalButton(onClick = onOpenModels) {
                     Text("Load local model")
                 }
+            }
+            if (queuedOfflineDraftCount > 0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                AssistChip(
+                    onClick = onOpenSavedDrafts,
+                    shape = RoundedCornerShape(999.dp),
+                    label = {
+                        val noun = if (queuedOfflineDraftCount == 1) "draft" else "drafts"
+                        Text(
+                            text = "Open saved offline $noun ($queuedOfflineDraftCount)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                )
             }
         }
     }

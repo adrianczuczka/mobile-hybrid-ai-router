@@ -60,23 +60,85 @@ private val INLINE_TOKEN_RE = Regex(
 private val ORDERED_LIST_RE = Regex("""^(\d+\.)\s+(.*)$""")
 private val HEADING_RE = Regex("""^(#{1,3})\s+(.*)$""")
 
+enum class ClaimChipState {
+    PENDING,
+    VERIFIED,
+    BLOCKED_PRIVACY,
+}
+
+data class ResolvedCheckChip(
+    val checkId: String,
+    val label: String,
+    val state: ClaimChipState,
+)
+
+internal fun resolveCheckChipState(
+    checkId: String,
+    checksById: Map<String, OfflineCheckUi>,
+): ResolvedCheckChip {
+    val check = checksById[checkId]
+    return when {
+        check != null && (!check.allowedByPrivacyGate || check.status == "blocked_privacy") ->
+            ResolvedCheckChip(
+                checkId = checkId,
+                label = "Blocked by privacy · $checkId",
+                state = ClaimChipState.BLOCKED_PRIVACY,
+            )
+        check != null && (check.status == "synced" || check.status == "synced_override") ->
+            ResolvedCheckChip(
+                checkId = checkId,
+                label = "Verified · $checkId",
+                state = ClaimChipState.VERIFIED,
+            )
+        check != null && check.status == "no_results" ->
+            ResolvedCheckChip(
+                checkId = checkId,
+                label = "No live results · $checkId",
+                state = ClaimChipState.PENDING,
+            )
+        else ->
+            ResolvedCheckChip(
+                checkId = checkId,
+                label = "Pending check · $checkId",
+                state = ClaimChipState.PENDING,
+            )
+    }
+}
+
 /**
  * Lightweight, zero-dependency Material 3 Markdown renderer for AI responses.
  * Supports headings, bullet & numbered lists, blockquotes, fenced code blocks with one-tap copy,
- * bold/italic/inline-code spans, and styled amber `[pending: c1]` pills for Offline-First checks.
+ * bold/italic/inline-code spans, and 3-state claim pills (Pending check / Verified / Blocked by privacy)
+ * replacing raw `{{check:cN}}` placeholders.
  */
 @Composable
 fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
+    checks: List<OfflineCheckUi> = emptyList(),
     onCopyCode: ((String) -> Unit)? = null,
 ) {
     val dark = isSystemInDarkTheme()
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
-    val checkBg = if (dark) Color(0xFF533900) else Color(0xFFFFF0C2)
-    val checkFg = if (dark) Color(0xFFFFDFA0) else Color(0xFF6B4700)
+    val checksById = remember(checks) { checks.associateBy { it.id } }
+    val pendingBg = if (dark) Color(0xFF533900) else Color(0xFFFFF0C2)
+    val pendingFg = if (dark) Color(0xFFFFDFA0) else Color(0xFF6B4700)
+    val verifiedBg = if (dark) Color(0xFF0E4A39) else Color(0xFFD5F7E8)
+    val verifiedFg = if (dark) Color(0xFFA7F3D0) else Color(0xFF065F46)
+    val blockedBg = MaterialTheme.colorScheme.errorContainer
+    val blockedFg = MaterialTheme.colorScheme.onErrorContainer
     val inlineCodeBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val inlineCodeFg = MaterialTheme.colorScheme.onSurface
+    val palette = InlineClaimPalette(
+        pendingBg = pendingBg,
+        pendingFg = pendingFg,
+        verifiedBg = verifiedBg,
+        verifiedFg = verifiedFg,
+        blockedBg = blockedBg,
+        blockedFg = blockedFg,
+        codeBg = inlineCodeBg,
+        codeFg = inlineCodeFg,
+    )
 
     SelectionContainer(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -92,7 +154,7 @@ fun MarkdownText(
                             else -> MaterialTheme.typography.labelLarge
                         }
                         Text(
-                            text = formatInlineMarkdown(block.text, checkBg, checkFg, inlineCodeBg, inlineCodeFg),
+                            text = formatInlineMarkdown(block.text, checksById, palette),
                             style = style,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -102,7 +164,7 @@ fun MarkdownText(
 
                     is MdBlock.Paragraph -> {
                         Text(
-                            text = formatInlineMarkdown(block.text, checkBg, checkFg, inlineCodeBg, inlineCodeFg),
+                            text = formatInlineMarkdown(block.text, checksById, palette),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -123,7 +185,7 @@ fun MarkdownText(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
-                                text = formatInlineMarkdown(block.text, checkBg, checkFg, inlineCodeBg, inlineCodeFg),
+                                text = formatInlineMarkdown(block.text, checksById, palette),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
@@ -148,7 +210,7 @@ fun MarkdownText(
                                     ),
                             )
                             Text(
-                                text = formatInlineMarkdown(block.text, checkBg, checkFg, inlineCodeBg, inlineCodeFg),
+                                text = formatInlineMarkdown(block.text, checksById, palette),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontStyle = FontStyle.Italic,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -243,12 +305,21 @@ private fun CodeBlockCard(
     }
 }
 
-private fun formatInlineMarkdown(
+internal data class InlineClaimPalette(
+    val pendingBg: Color,
+    val pendingFg: Color,
+    val verifiedBg: Color,
+    val verifiedFg: Color,
+    val blockedBg: Color,
+    val blockedFg: Color,
+    val codeBg: Color,
+    val codeFg: Color,
+)
+
+internal fun formatInlineMarkdown(
     text: String,
-    checkBg: Color,
-    checkFg: Color,
-    codeBg: Color,
-    codeFg: Color,
+    checksById: Map<String, OfflineCheckUi>,
+    palette: InlineClaimPalette,
 ): AnnotatedString = buildAnnotatedString {
     var cursor = 0
     for (match in INLINE_TOKEN_RE.findAll(text)) {
@@ -261,21 +332,29 @@ private fun formatInlineMarkdown(
         val italicText = match.groups[4]?.value
 
         when {
-            checkId != null -> withStyle(
-                SpanStyle(
-                    background = checkBg,
-                    color = checkFg,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                ),
-            ) {
-                append(" [pending: $checkId] ")
+            checkId != null -> {
+                val resolved = resolveCheckChipState(checkId, checksById)
+                val (bg, fg) = when (resolved.state) {
+                    ClaimChipState.PENDING -> palette.pendingBg to palette.pendingFg
+                    ClaimChipState.VERIFIED -> palette.verifiedBg to palette.verifiedFg
+                    ClaimChipState.BLOCKED_PRIVACY -> palette.blockedBg to palette.blockedFg
+                }
+                withStyle(
+                    SpanStyle(
+                        background = bg,
+                        color = fg,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                ) {
+                    append(" [${resolved.label}] ")
+                }
             }
 
             codeText != null -> withStyle(
                 SpanStyle(
-                    background = codeBg,
-                    color = codeFg,
+                    background = palette.codeBg,
+                    color = palette.codeFg,
                     fontFamily = FontFamily.Monospace,
                 ),
             ) {

@@ -50,4 +50,8 @@ class InMemorySettingsRepository(
     override fun updateGgufDownloadUrl(url: String) {
         _settings.value = _settings.value.copy(ggufDownloadUrl = url.trim())
     }
+
+    override fun updateReviewChecksBeforeSend(enabled: Boolean) {
+        _settings.value = _settings.value.copy(reviewChecksBeforeSend = enabled)
+    }
 }

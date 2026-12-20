@@ -92,6 +92,7 @@ fun TurnCard(
     modifier: Modifier = Modifier,
     isOnline: Boolean = true,
     onSyncOfflineTurn: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onApproveOfflineSync: (String) -> Unit = {},
     onRetryOfflineAutoSync: (String) -> Unit = {},
     onToggleOfflineDiff: (String) -> Unit = {},
     onOpenModels: () -> Unit = {},
@@ -206,11 +207,235 @@ fun TurnCard(
                 }
             }
 
+            // Prominent warning banner when a reconciled live fact invalidated the draft's core premise
+            val offlineMeta = turn.offlineFirst
+            if (offlineMeta != null && offlineMeta.premiseInvalidated && offlineMeta.isReconciled) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Warning,
+                                contentDescription = "Premise changed",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Premise changed – draft rewritten",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                        offlineMeta.changeSummary?.takeIf { it.isNotBlank() }?.let { summary ->
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { inspectorOpen = true }) {
+                                Text("View diff", style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (turn.answer.isNotBlank()) {
+                                Button(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(turn.answer))
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        copiedFeedback = true
+                                        onShowFeedback("Copied updated answer")
+                                    },
+                                ) {
+                                    Text("Copy updated", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Distinct grounding eyebrow & 24h TTL staleness badge
+            if (offlineMeta != null && !turn.isStreaming) {
+                val isUnverifiedMemory = !offlineMeta.isReconciled && (
+                    offlineMeta.isLocalUnverified || offlineMeta.answerGrounding == "unverified_memory"
+                    )
+                val isStale = offlineMeta.isStaleTtl()
+                if (isUnverifiedMemory || isStale) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (isUnverifiedMemory) {
+                            val bg = if (dark) Color(0xFF533900) else Color(0xFFFFF1C9)
+                            val fg = if (dark) Color(0xFFFFDFA0) else Color(0xFF6A4500)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = bg,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { inspectorOpen = true },
+                            ) {
+                                Text(
+                                    text = "Unverified memory · verify when online",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = fg,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (isStale) {
+                            val bg = if (dark) Color(0xFF5A2B00) else Color(0xFFFFE5CC)
+                            val fg = if (dark) Color(0xFFFFCC80) else Color(0xFF7A3800)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = bg,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { inspectorOpen = true },
+                            ) {
+                                Text(
+                                    text = "Stale (>24h) · refresh when online",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fg,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (turn.answer.isNotBlank()) {
-                MarkdownText(
-                    markdown = turn.answer,
-                    onCopyCode = { onShowFeedback("Code copied") },
-                )
+                val showUnverifiedAccent = offlineMeta != null &&
+                    !offlineMeta.isReconciled &&
+                    (offlineMeta.isLocalUnverified || offlineMeta.answerGrounding == "unverified_memory")
+                if (showUnverifiedAccent) {
+                    val accentColor = if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(36.dp)
+                                .background(accentColor, RoundedCornerShape(999.dp)),
+                        )
+                        MarkdownText(
+                            markdown = turn.answer,
+                            checks = offlineMeta?.checks.orEmpty(),
+                            onCopyCode = { onShowFeedback("Code copied") },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    MarkdownText(
+                        markdown = turn.answer,
+                        checks = offlineMeta?.checks.orEmpty(),
+                        onCopyCode = { onShowFeedback("Code copied") },
+                    )
+                }
+            }
+
+            // Interactive 3-state inline claim chips (Pending check / Verified / Blocked by privacy)
+            if (offlineMeta != null && !turn.isStreaming && offlineMeta.checks.isNotEmpty()) {
+                val checksById = remember(offlineMeta.checks) { offlineMeta.checks.associateBy { it.id } }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    offlineMeta.checks.forEach { check ->
+                        val resolved = resolveCheckChipState(check.id, checksById)
+                        val (chipBg, chipFg) = when (resolved.state) {
+                            ClaimChipState.PENDING -> (if (dark) Color(0xFF533900) else Color(0xFFFFF0C2)) to
+                                (if (dark) Color(0xFFFFDFA0) else Color(0xFF6B4700))
+                            ClaimChipState.VERIFIED -> (if (dark) Color(0xFF0E4A39) else Color(0xFFD5F7E8)) to
+                                (if (dark) Color(0xFFA7F3D0) else Color(0xFF065F46))
+                            ClaimChipState.BLOCKED_PRIVACY -> MaterialTheme.colorScheme.errorContainer to
+                                MaterialTheme.colorScheme.onErrorContainer
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = chipBg,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { inspectorOpen = true },
+                        ) {
+                            Text(
+                                text = resolved.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = chipFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Review-before-send approval bar when enabled in Settings
+            if (
+                offlineMeta != null &&
+                !turn.isStreaming &&
+                !offlineMeta.isReconciled &&
+                !offlineMeta.isSyncing &&
+                offlineMeta.isAwaitingApproval
+            ) {
+                val allowedPending = offlineMeta.checks.filter { it.allowedByPrivacyGate && it.status == "pending" }
+                if (allowedPending.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Review ${allowedPending.size} blinded check(s) before sending",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            allowedPending.forEach { check ->
+                                Text(
+                                    text = "• ${check.id}: \"${check.query}\"",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { onApproveOfflineSync(turn.id) },
+                                    enabled = isOnline && !isQueryRunning,
+                                ) {
+                                    Text(
+                                        text = if (isOnline) "Approve & Sync" else "Connect to Sync",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                                OutlinedButton(onClick = { inspectorOpen = true }) {
+                                    Text("Inspect", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Inline error recovery card (only shown when something actually failed)
@@ -715,6 +940,8 @@ private fun resolveStatusDotColor(
             offline.isLocalUnverified -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             offline.checks.isEmpty() -> if (dark) Color(0xFF5CE0CE) else Color(0xFF0D7668)
             !hasAllowed -> MaterialTheme.colorScheme.error
+            offline.isStaleTtl() -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
+            offline.isAwaitingApproval -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             allAllowedNoResults -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             !isOnline -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             else -> MaterialTheme.colorScheme.primary
@@ -751,6 +978,8 @@ private fun formatQuietStatusPill(turn: ChatTurnUi, isOnline: Boolean): String {
             }
             count == 0 -> "Answered locally"
             !hasAllowed -> "Held locally · privacy guard"
+            offline.isStaleTtl() -> "Stale (>24h) · $count $noun"
+            offline.isAwaitingApproval -> "Awaiting approval · $count $noun"
             allAllowedNoResults -> "No live results · tap details"
             !isOnline -> "Waiting for connection · $count $noun"
             else -> "Queued · $count $noun"

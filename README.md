@@ -2,7 +2,7 @@
 
 > **A reproducible mobile-hybrid AI research testbed & Android reference runtime (Google AI Edge LiteRT-LM `0.18.0`) comparing 9 distinct methods of combining on-device + cloud inference across cost, latency, zero-keyword OOD robustness, multi-turn KV-cache economics, thermal/battery stress, and strict privacy.**
 
-Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles) **and** lets you flip live between **8 strategies directly inside the Android Jetpack Compose app** (`v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`) while exporting per-strategy `[LIVE_MEASURED]` JSONL telemetry.
+Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles) **and** lets you flip live between **9 strategies directly inside the Android Jetpack Compose app** (`Offline-First`, `v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`) while exporting per-strategy `[LIVE_MEASURED]` JSONL telemetry.
 
 **New to applied AI from Android engineering?** Start with the **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — a plain-English walkthrough with 3-line numerical toy examples mapping every ML, telemetry, LiteRT-LM, SSE/SSRF, and evaluation concept directly to repo files and interview talking points.
 
@@ -86,11 +86,13 @@ Full v1 report & diagnostics: [`evals/results/router_eval_summary.md`](evals/res
 
 ```text
 Android Reference Client & Live Strategy Testbed (android/)
- ├── :app            Jetpack Compose UI with Live 8-Strategy Switcher (v1 Static ML,
- │                   v2 Utility, v3 Full Stack, Co-Gen Split, Local-First, Firebase-Style,
- │                   Always Local, Always Cloud), Auditable Privacy Split Card + Parallel
- │                   KV-Cache Prefill Telemetry + Stateless Co-Gen Wire Hygiene, Routing
- │                   Badge + Why (Cloud Tier, KV-Cache HIT/MISS, Prewarm Hint), HUD & Sheet
+ ├── :app            Jetpack Compose UI with Live 9-Strategy Switcher (Offline-First,
+ │                   v1 Static ML, v2 Utility, v3 Full Stack, Co-Gen Split, Local-First,
+ │                   Firebase-Style, Always Local, Always Cloud), 3-State Claim Rendering,
+ │                   Auditable Privacy Split Card + Parallel KV-Cache Prefill Telemetry +
+ │                   Stateless Co-Gen Wire Hygiene, Routing Badge + Why, HUD & Sheet
+ ├── :offline-first-core  Pure Kotlin JVM offline-first contracts, dual-branch calibrator,
+ │                   fail-closed privacy gate, and line-level diff engine
  ├── :telemetry      Battery, ADPF Thermal Headroom (10s cache), ConnectivityManager
  │                   (INTERNET + VALIDATED captive portal), Memory/PSS, JSONL Exporter
  │                   (tags routing_strategy incl. cogen_privacy_split with zero raw PII)
