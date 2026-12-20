@@ -84,9 +84,6 @@ jobs:
 
       - name: Run all 5 Android module unit/Robolectric/parity tests & assembleDebug APK
         working-directory: android
-        env:
-          DIAGNOSTICS_GIST_TOKEN: ${{ secrets.DIAGNOSTICS_GIST_TOKEN }}
-          DIAGNOSTICS_GIST_ID: ${{ secrets.DIAGNOSTICS_GIST_ID }}
         run: ./gradlew :offline-first-core:test :router-core:test :telemetry:testDebugUnitTest :ondevice-llm:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug --no-daemon
 
       - name: Verify APK bundles libllama_offline_jni.so and zero LLM weight files

@@ -1,8 +1,8 @@
 # Mobile Hybrid On-Device & Cloud AI Router (`mobile-hybrid-ai-router`)
 
-> **A reproducible mobile-hybrid AI research testbed & Android reference runtime (Google AI Edge LiteRT-LM `0.18.0`) comparing 9 distinct methods of combining on-device + cloud inference across cost, latency, zero-keyword OOD robustness, multi-turn KV-cache economics, thermal/battery stress, and strict privacy.**
+> **A reproducible mobile-hybrid AI research testbed, Android reference runtime (Kotlin/Compose + `llama.cpp` Vulkan JNI + LiteRT-LM), and React Native iOS/Android sibling client (`llama.rn` Metal/Vulkan + 3-way Python/Kotlin/TypeScript golden parity) comparing 9 methods of combining on-device and cloud inference across cost, latency, zero-keyword OOD robustness, KV-cache economics, thermal stress, and strict privacy.**
 
-Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles) **and** lets you flip live between **9 strategies directly inside the Android Jetpack Compose app** (`Offline-First`, `v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`) while exporting per-strategy `[LIVE_MEASURED]` JSONL telemetry.
+Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles), ships a **Jetpack Compose Android app** switching live across **9 strategies** (`Offline-First`, `v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`), and includes a **React Native (Expo New Architecture) iOS & Android sibling client** ([`react-native/`](react-native/README.md)) backed by a zero-dependency TypeScript core ([`packages/offline-first-core-ts/`](packages/offline-first-core-ts/)) verified to `maxDelta = 0` (`<= 1e-12`) against Python and Kotlin golden vectors.
 
 **New to applied AI from Android engineering?** Start with the **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — a plain-English walkthrough with 3-line numerical toy examples mapping every ML, telemetry, LiteRT-LM, SSE/SSRF, and evaluation concept directly to repo files and interview talking points.
 
@@ -104,7 +104,12 @@ Android Reference Client & Live Strategy Testbed (android/)
                      v3 PayloadSplitter, PayloadAwareRouterClassifier, SessionCacheRouter +
                      v4 SubQueryCoGenPlanner fail-closed privacy+freshness firewall)
 
-Platform-Agnostic Core, Cloud Agent, Evals & Frontier Lab
+Platform-Agnostic Core, React Native Client, Cloud Agent, Evals & Frontier Lab
+ ├── packages/offline-first-core-ts/  Zero-dependency TypeScript mirror of offline-first
+ │                   contracts, dual-branch calibrator, privacy gate, line diff, and 3-state
+ │                   claim renderer (100% golden parity with Python & Kotlin, maxDelta = 0)
+ ├── react-native/   Expo Dev Client (New Architecture) iOS Metal + Android Vulkan sibling
+ │                   client (llama.rn + llama-server HTTP, SQLite queue, H1.3 claim/diff UX)
  ├── shared/         Single-source-of-truth router_model_v1.json, router_model_v2_balanced.json,
  │                   pii_rules_v1.json, policy_defaults_v1.json, pricing_v1.json, JSON schemas,
  │                   291 total cross-language golden conformance vectors
