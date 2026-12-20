@@ -61,6 +61,9 @@ export interface ChatTurnView {
 export interface ModelItemView {
   spec: LocalModelSpec;
   localPath: string;
+  isInstalled: boolean;
+  isDownloading: boolean;
+  downloadProgress: number | null;
   isLoaded: boolean;
   isLoading: boolean;
 }

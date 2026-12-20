@@ -20,6 +20,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
+import * as FileSystem from "expo-file-system";
 import * as SQLite from "expo-sqlite";
 import {
   OfflineUncertaintyCalibrator,
@@ -157,12 +158,18 @@ export function ChatScreen(): React.JSX.Element {
   const [llamaServerModelId, setLlamaServerModelId] = useState<string>(
     ModelCatalog.DEFAULT.id,
   );
-  const [modelPaths, setModelPaths] = useState<Record<string, string>>(() => ({
-    [ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id]:
-      ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.fileName,
-    [ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id]:
-      ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.fileName,
-  }));
+  const [modelPaths, setModelPaths] = useState<Record<string, string>>(() => {
+    const baseDir = `${FileSystem.documentDirectory ?? ""}models/`;
+    return {
+      [ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id]:
+        `${baseDir}${ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.fileName}`,
+      [ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id]:
+        `${baseDir}${ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.fileName}`,
+    };
+  });
+  const [installedModels, setInstalledModels] = useState<Record<string, boolean>>({});
+  const [downloadProgressMap, setDownloadProgressMap] = useState<Record<string, number>>({});
+  const activeDownloadsRef = useRef<Record<string, FileSystem.DownloadResumable>>({});
   const [modelActionError, setModelActionError] = useState<string | null>(null);
   const [modelActionNotice, setModelActionNotice] = useState<string | null>(
     null,
@@ -211,10 +218,25 @@ export function ChatScreen(): React.JSX.Element {
     });
   }, [runtimeMode]);
 
-  // Initial saved-draft count lookup
+  const refreshInstalledModels = useCallback(async (): Promise<void> => {
+    const next: Record<string, boolean> = {};
+    for (const spec of ModelCatalog.ALL) {
+      const targetUri = modelPaths[spec.id] ?? `${FileSystem.documentDirectory ?? ""}models/${spec.fileName}`;
+      try {
+        const info = await FileSystem.getInfoAsync(targetUri);
+        next[spec.id] = Boolean(info.exists && !info.isDirectory);
+      } catch {
+        next[spec.id] = false;
+      }
+    }
+    setInstalledModels(next);
+  }, [modelPaths]);
+
+  // Initial saved-draft count & installed GGUF check
   useEffect(() => {
     void refreshQueuedDraftCount();
-  }, [refreshQueuedDraftCount]);
+    void refreshInstalledModels();
+  }, [refreshQueuedDraftCount, refreshInstalledModels]);
 
   // Core sync/reconcile runner for a single turn
   const syncTurn = useCallback(
@@ -576,6 +598,87 @@ export function ChatScreen(): React.JSX.Element {
     [],
   );
 
+  const handleDownloadModel = useCallback(
+    async (modelId: string): Promise<void> => {
+      const spec = ModelCatalog.findById(modelId);
+      if (!spec) return;
+      if (activeDownloadsRef.current[modelId]) return;
+
+      const modelsDir = `${FileSystem.documentDirectory ?? ""}models/`;
+      const destUri = `${modelsDir}${spec.fileName}`;
+      setModelActionError(null);
+      setModelActionNotice(`Downloading ${spec.displayName}...`);
+      setDownloadProgressMap((prev) => ({ ...prev, [modelId]: 0 }));
+
+      try {
+        await FileSystem.makeDirectoryAsync(modelsDir, { intermediates: true });
+        const resumable = FileSystem.createDownloadResumable(
+          spec.downloadUrl,
+          destUri,
+          {},
+          (progress) => {
+            const total =
+              progress.totalBytesExpectedToWrite > 0
+                ? progress.totalBytesExpectedToWrite
+                : spec.expectedSizeBytes;
+            const frac = Math.min(1, Math.max(0, progress.totalBytesWritten / total));
+            setDownloadProgressMap((prev) => ({ ...prev, [modelId]: frac }));
+          },
+        );
+        activeDownloadsRef.current[modelId] = resumable;
+        const result = await resumable.downloadAsync();
+        if (result?.uri) {
+          setModelPaths((prev) => ({ ...prev, [modelId]: result.uri }));
+          setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
+          setModelActionNotice(`Downloaded ${spec.displayName}. Tap Load to start.`);
+        }
+      } catch (err) {
+        setModelActionError(err instanceof Error ? err.message : String(err));
+        setModelActionNotice(null);
+      } finally {
+        delete activeDownloadsRef.current[modelId];
+        setDownloadProgressMap((prev) => {
+          const copy = { ...prev };
+          delete copy[modelId];
+          return copy;
+        });
+      }
+    },
+    [],
+  );
+
+  const handleCancelDownload = useCallback(async (modelId: string): Promise<void> => {
+    const resumable = activeDownloadsRef.current[modelId];
+    if (resumable) {
+      await resumable.pauseAsync().catch(() => {});
+      delete activeDownloadsRef.current[modelId];
+    }
+    setDownloadProgressMap((prev) => {
+      const copy = { ...prev };
+      delete copy[modelId];
+      return copy;
+    });
+    setModelActionNotice("Download paused.");
+  }, []);
+
+  const handleDeleteModel = useCallback(
+    async (modelId: string): Promise<void> => {
+      const spec = ModelCatalog.findById(modelId);
+      if (!spec) return;
+      if (
+        (engineState.kind === "ready" || engineState.kind === "generating") &&
+        engineState.modelId === modelId
+      ) {
+        await coordinatorRef.current?.getLocalLlmEngine().unload();
+      }
+      const targetUri = modelPaths[modelId] ?? `${FileSystem.documentDirectory ?? ""}models/${spec.fileName}`;
+      await FileSystem.deleteAsync(targetUri, { idempotent: true }).catch(() => {});
+      setInstalledModels((prev) => ({ ...prev, [modelId]: false }));
+      setModelActionNotice(`Deleted ${spec.displayName}.`);
+    },
+    [engineState, modelPaths],
+  );
+
   const handleLoadLocalModel = useCallback(
     async (modelId: string): Promise<void> => {
       const spec = ModelCatalog.findById(modelId);
@@ -585,7 +688,8 @@ export function ChatScreen(): React.JSX.Element {
 
       setModelActionError(null);
       setModelActionNotice(null);
-      const localPath = (modelPaths[modelId] ?? spec.fileName).trim();
+      const rawPath = (modelPaths[modelId] ?? spec.fileName).trim();
+      const localPath = rawPath.replace(/^file:\/\//, "");
 
       try {
         await engine.loadModel({
@@ -636,16 +740,22 @@ export function ChatScreen(): React.JSX.Element {
 
   const modelItems: ModelItemView[] = useMemo(
     () =>
-      ModelCatalog.ALL.map((spec) => ({
-        spec,
-        localPath: modelPaths[spec.id] ?? spec.fileName,
-        isLoaded:
-          (engineState.kind === "ready" || engineState.kind === "generating") &&
-          engineState.modelId === spec.id,
-        isLoading:
-          engineState.kind === "loading" && engineState.modelId === spec.id,
-      })),
-    [engineState, modelPaths],
+      ModelCatalog.ALL.map((spec) => {
+        const progress = downloadProgressMap[spec.id];
+        return {
+          spec,
+          localPath: modelPaths[spec.id] ?? spec.fileName,
+          isInstalled: Boolean(installedModels[spec.id]),
+          isDownloading: progress !== undefined,
+          downloadProgress: progress ?? null,
+          isLoaded:
+            (engineState.kind === "ready" || engineState.kind === "generating") &&
+            engineState.modelId === spec.id,
+          isLoading:
+            engineState.kind === "loading" && engineState.modelId === spec.id,
+        };
+      }),
+    [downloadProgressMap, engineState, installedModels, modelPaths],
   );
 
   const connectivityDotColor = isOnline
@@ -1016,6 +1126,9 @@ export function ChatScreen(): React.JSX.Element {
         onClose={() => setSettingsOpen(false)}
         onSelectRuntime={handleSelectRuntime}
         onUpdateModelPath={handleUpdateModelPath}
+        onDownloadModel={(id) => void handleDownloadModel(id)}
+        onCancelDownload={(id) => void handleCancelDownload(id)}
+        onDeleteModel={(id) => void handleDeleteModel(id)}
         onLoadLocalModel={(id) => void handleLoadLocalModel(id)}
         onUnloadModel={() => void handleUnloadModel()}
         onLlamaServerUrlChange={setLlamaServerUrl}

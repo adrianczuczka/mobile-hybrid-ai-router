@@ -36,6 +36,9 @@ export interface ModelsSettingsModalProps {
   onClose: () => void;
   onSelectRuntime: (runtime: RuntimeMode) => void;
   onUpdateModelPath: (modelId: string, path: string) => void;
+  onDownloadModel: (modelId: string) => void;
+  onCancelDownload: (modelId: string) => void;
+  onDeleteModel: (modelId: string) => void;
   onLoadLocalModel: (modelId: string) => void;
   onUnloadModel: () => void;
   onLlamaServerUrlChange: (url: string) => void;
@@ -79,6 +82,9 @@ export function ModelsSettingsModal({
   onClose,
   onSelectRuntime,
   onUpdateModelPath,
+  onDownloadModel,
+  onCancelDownload,
+  onDeleteModel,
   onLoadLocalModel,
   onUnloadModel,
   onLlamaServerUrlChange,
@@ -459,8 +465,77 @@ export function ModelsSettingsModal({
                           ]}
                         />
 
+                        {item.isDownloading && item.downloadProgress !== null && (
+                          <View style={{ gap: 4 }}>
+                            <View
+                              style={{
+                                height: 6,
+                                borderRadius: 999,
+                                backgroundColor: theme.colors.surfaceHighest,
+                                overflow: "hidden",
+                              }}
+                            >
+                              <View
+                                style={{
+                                  height: "100%",
+                                  width: `${Math.round(item.downloadProgress * 100)}%`,
+                                  backgroundColor: theme.colors.primary,
+                                }}
+                              />
+                            </View>
+                            <Text
+                              style={[
+                                theme.typography.labelSmall,
+                                { color: theme.colors.textSecondary },
+                              ]}
+                            >
+                              Downloading… {Math.round(item.downloadProgress * 100)}%
+                            </Text>
+                          </View>
+                        )}
+
                         <View style={styles.modelActionsRow}>
-                          {item.isLoading ? (
+                          {item.isDownloading ? (
+                            <Pressable
+                              onPress={() => onCancelDownload(item.spec.id)}
+                              style={[
+                                styles.outlineButton,
+                                {
+                                  borderColor: theme.colors.border,
+                                  borderRadius: theme.radii.sm,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  theme.typography.labelMedium,
+                                  { color: theme.colors.textPrimary },
+                                ]}
+                              >
+                                Cancel
+                              </Text>
+                            </Pressable>
+                          ) : !item.isInstalled ? (
+                            <Pressable
+                              onPress={() => onDownloadModel(item.spec.id)}
+                              style={[
+                                styles.primaryButton,
+                                {
+                                  backgroundColor: theme.colors.primary,
+                                  borderRadius: theme.radii.sm,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  theme.typography.labelMedium,
+                                  { color: theme.colors.onPrimary },
+                                ]}
+                              >
+                                Download ({formatSizeGb(item.spec.expectedSizeBytes)})
+                              </Text>
+                            </Pressable>
+                          ) : item.isLoading ? (
                             <ActivityIndicator
                               size="small"
                               color={theme.colors.primary}
@@ -503,6 +578,28 @@ export function ModelsSettingsModal({
                                 ]}
                               >
                                 Load on {accelBadge}
+                              </Text>
+                            </Pressable>
+                          )}
+
+                          {item.isInstalled && !item.isDownloading && (
+                            <Pressable
+                              onPress={() => onDeleteModel(item.spec.id)}
+                              style={[
+                                styles.outlineButton,
+                                {
+                                  borderColor: theme.colors.border,
+                                  borderRadius: theme.radii.sm,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  theme.typography.labelSmall,
+                                  { color: theme.colors.dangerFg },
+                                ]}
+                              >
+                                Delete
                               </Text>
                             </Pressable>
                           )}
