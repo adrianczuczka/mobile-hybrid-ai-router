@@ -19,6 +19,7 @@ import asyncio
 import hmac
 import logging
 import re
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -35,10 +36,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from research_backend.accounting import UsageAccountant, build_models_response
 from research_backend.agent import ResearchAgent
+from research_backend.citations import SourceCandidate, build_citations_with_excerpts
 from research_backend.config import Settings, get_settings
-from research_backend.fetcher import SafePageFetcher
+from research_backend.fetcher import FetchedPage, SafePageFetcher, SsrfBlockedError, validate_url_syntax
 from research_backend.llm.base import LlmClient, LlmError, LlmNotConfiguredError
 from research_backend.llm.openai_compat import OpenAICompatLlmClient
+from research_backend.planner import strip_redacted_placeholders
 from research_backend.schemas import (
     ErrorCode,
     ErrorDetail,
@@ -49,9 +52,14 @@ from research_backend.schemas import (
     ResearchResponse,
     RouteExplainRequest,
     RouteExplainResponse,
+    SearchExtractRequest,
+    SearchExtractResponse,
+    SearchExtractResultItem,
+    SearchStatus,
     SseErrorEvent,
     format_sse_event,
 )
+from research_backend.search.base import SearchHit
 from research_backend.search.composite import CompositeSearchProvider, build_search_provider
 from router_core import HybridRouterEngine
 
@@ -443,6 +451,143 @@ def create_app(
             request_id=req_id,
         )
         return RouteExplainResponse.model_validate(decision.to_dict())
+
+    @fastapi_app.post("/v1/search/extract", response_model=SearchExtractResponse)
+    async def v1_search_extract(
+        payload: SearchExtractRequest,
+        request: Request,
+        response: Response,
+        c: Annotated[AppContainer, Depends(get_container)],
+    ) -> SearchExtractResponse:
+        """$0-LLM search and SSRF-safe clean page extraction for on-device reconciliation.
+
+        Intentionally does NOT require ``LLM_API_KEY`` or invoke any cloud LLM so
+        offline-first clients reconcile facts locally at zero cloud token cost.
+        """
+        _check_optional_bearer_auth(request, c)
+        req_id = _resolve_research_request_id(request, payload.request_id)
+        request.state.request_id = req_id
+        response.headers["X-Request-ID"] = req_id
+
+        t0 = time.perf_counter()
+
+        # Defense-in-depth PII scrub before touching external search providers.
+        pii_scan = c.router_engine.scan_pii(payload.query)
+        candidate_query = pii_scan.redacted_prompt if pii_scan.has_pii else payload.query
+        sanitized_query, _ = strip_redacted_placeholders(candidate_query)
+        sanitized_query = " ".join(sanitized_query.split()).strip()
+        if not sanitized_query:
+            return SearchExtractResponse(
+                request_id=req_id,
+                query=payload.query,
+                sanitized_query="",
+                results=[],
+                search_status=SearchStatus.SKIPPED,
+                providers_used=[],
+                search_ms=0.0,
+                fetch_ms=0.0,
+                total_ms=(time.perf_counter() - t0) * 1000.0,
+                llm_cost_usd=0.0,
+            )
+
+        search_result = await c.search_provider.search(
+            [sanitized_query],
+            original_query=sanitized_query,
+            max_results=payload.max_results,
+            search_depth=payload.search_depth.value,
+        )
+        search_ms = float(search_result.search_ms)
+        search_status = SearchStatus(search_result.search_status)
+        providers_used = list(search_result.providers_used)
+
+        safe_hits: list[SearchHit] = []
+        for hit in search_result.hits:
+            try:
+                validate_url_syntax(hit.url)
+            except SsrfBlockedError:
+                continue
+            safe_hits.append(hit)
+
+        fetched_by_url: dict[str, FetchedPage] = {}
+        fetch_ms = 0.0
+        if payload.fetch_pages and safe_hits:
+            max_fetch = min(len(safe_hits), c.settings.fetch_max_pages, payload.max_results)
+            urls_to_fetch = [hit.url for hit in safe_hits[:max_fetch]]
+            fetch_t0 = time.perf_counter()
+            pages = await c.page_fetcher.fetch_many(urls_to_fetch)
+            fetch_ms = (time.perf_counter() - fetch_t0) * 1000.0
+            for page in pages:
+                fetched_by_url[page.url] = page
+
+        candidates: list[SourceCandidate] = []
+        provider_by_url: dict[str, str] = {}
+        for hit in safe_hits:
+            fetched_page = fetched_by_url.get(hit.url)
+            if fetched_page is not None and fetched_page.ssrf_blocked:
+                continue
+            is_fetched = bool(fetched_page is not None and fetched_page.ok and fetched_page.text)
+            title = (
+                fetched_page.title
+                if (is_fetched and fetched_page is not None and fetched_page.title and not hit.title)
+                else hit.title
+            )
+            extracted_text = (
+                fetched_page.text[: payload.max_excerpt_chars].strip()
+                if (is_fetched and fetched_page is not None)
+                else ""
+            )
+            snippet = extracted_text or hit.snippet[: payload.max_excerpt_chars].strip()
+            candidates.append(
+                SourceCandidate(
+                    title=title,
+                    url=hit.url,
+                    snippet=snippet,
+                    score=hit.score,
+                    provider=hit.provider,
+                    fetched=is_fetched,
+                    content=extracted_text,
+                )
+            )
+            provider_by_url[hit.url] = hit.provider
+
+        citations, fetched_excerpts = build_citations_with_excerpts(
+            candidates,
+            max_sources=payload.max_results,
+        )
+
+        items: list[SearchExtractResultItem] = []
+        for cit in citations:
+            excerpt = fetched_excerpts.get(cit.index, "").strip()
+            body = (
+                excerpt[: payload.max_excerpt_chars]
+                if excerpt
+                else cit.snippet[: payload.max_excerpt_chars]
+            )
+            items.append(
+                SearchExtractResultItem(
+                    index=cit.index,
+                    title=cit.title,
+                    url=cit.url,
+                    domain=cit.domain,
+                    snippet=body,
+                    provider=provider_by_url.get(cit.url, "web"),
+                    score=cit.score,
+                    fetched=cit.fetched,
+                )
+            )
+
+        return SearchExtractResponse(
+            request_id=req_id,
+            query=payload.query,
+            sanitized_query=sanitized_query,
+            results=items,
+            search_status=search_status,
+            providers_used=providers_used,
+            search_ms=round(search_ms, 3),
+            fetch_ms=round(fetch_ms, 3),
+            total_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+            llm_cost_usd=0.0,
+        )
 
     @fastapi_app.post("/v1/research", response_model=ResearchResponse)
     async def v1_research(

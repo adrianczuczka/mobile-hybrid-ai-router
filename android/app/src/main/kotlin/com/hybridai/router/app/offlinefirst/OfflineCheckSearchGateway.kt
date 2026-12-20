@@ -4,13 +4,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 data class PublicSearchSnippet(
     val title: String,
@@ -27,13 +32,19 @@ interface OfflineCheckSearchClient {
 }
 
 /**
- * Zero-backend live search gateway directly from the phone using DuckDuckGo Instant Answer API
- * with Wikipedia Search API fallback.
+ * Live search gateway for Offline-First reconciliation.
+ *
+ * When a valid backend base URL is configured, calls the `$0`-LLM clean-extraction endpoint
+ * `POST /v1/search/extract` (reusing `CompositeSearchProvider` + SSRF-safe `SafePageFetcher`).
+ * Falls back automatically to direct DuckDuckGo Instant Answer and Wikipedia Search APIs
+ * whenever no backend is configured or the backend is unreachable.
  */
 class LiveOfflineCheckSearchGateway(
     private val okHttpClient: OkHttpClient,
     private val duckDuckGoBaseUrl: String = "https://api.duckduckgo.com/",
     private val wikipediaApiBaseUrl: String = "https://en.wikipedia.org/w/api.php",
+    private val backendBaseUrlProvider: () -> String? = { null },
+    private val backendAuthTokenProvider: () -> String? = { null },
 ) : OfflineCheckSearchClient {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -41,12 +52,23 @@ class LiveOfflineCheckSearchGateway(
     override suspend fun searchPublicFact(query: String, maxResults: Int): List<PublicSearchSnippet> =
         withContext(Dispatchers.IO) {
             val cleanQuery = query.trim()
-            if (cleanQuery.isEmpty()) return@withContext emptyList()
+            if (cleanQuery.isEmpty() || maxResults <= 0) return@withContext emptyList()
 
             val collected = mutableListOf<PublicSearchSnippet>()
-            runCatching { queryDuckDuckGo(cleanQuery, maxResults) }
-                .getOrNull()
-                ?.let { collected.addAll(it) }
+
+            val backendBaseUrl = backendBaseUrlProvider()?.trim().orEmpty()
+            if (isUsableBackendBaseUrl(backendBaseUrl)) {
+                runCatching { queryBackendExtract(backendBaseUrl, cleanQuery, maxResults) }
+                    .getOrNull()
+                    ?.let { collected.addAll(it) }
+            }
+
+            if (collected.size < maxResults) {
+                val remaining = maxResults - collected.size
+                runCatching { queryDuckDuckGo(cleanQuery, remaining) }
+                    .getOrNull()
+                    ?.let { collected.addAll(it) }
+            }
 
             if (collected.size < maxResults) {
                 val remaining = maxResults - collected.size
@@ -59,6 +81,63 @@ class LiveOfflineCheckSearchGateway(
                 .distinctBy { it.sourceUrl.ifBlank { it.title } }
                 .take(maxResults)
         }
+
+    private fun isUsableBackendBaseUrl(rawUrl: String): Boolean {
+        if (rawUrl.isBlank()) return false
+        val parsed = rawUrl.toHttpUrlOrNull() ?: return false
+        if (parsed.host.equals("api.example.invalid", ignoreCase = true)) return false
+        return parsed.scheme == "http" || parsed.scheme == "https"
+    }
+
+    private fun queryBackendExtract(
+        backendBaseUrl: String,
+        query: String,
+        maxResults: Int,
+    ): List<PublicSearchSnippet> {
+        val base = backendBaseUrl.trimEnd('/')
+        val endpoint = if (base.endsWith("/v1/search/extract")) {
+            base
+        } else {
+            "$base/v1/search/extract"
+        }
+        val payload = buildJsonObject {
+            put("query", query.take(240))
+            put("max_results", maxResults.coerceIn(1, 5))
+            put("max_excerpt_chars", 900)
+            put("fetch_pages", true)
+        }.toString()
+
+        val reqBuilder = Request.Builder()
+            .url(endpoint)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+
+        val token = backendAuthTokenProvider()?.trim().orEmpty()
+        if (token.isNotEmpty()) {
+            reqBuilder.header("Authorization", "Bearer $token")
+        }
+
+        okHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return emptyList()
+            val root = json.parseToJsonElement(body).jsonObject
+            val results = root["results"]?.jsonArray ?: return emptyList()
+            return results.mapNotNull { elem ->
+                val item = elem as? JsonObject ?: return@mapNotNull null
+                val title = item["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val snippet = item["snippet"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val url = item["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (snippet.isEmpty()) return@mapNotNull null
+                PublicSearchSnippet(
+                    title = title.ifEmpty { query },
+                    snippet = snippet.take(900),
+                    sourceUrl = url,
+                )
+            }
+        }
+    }
 
     private fun queryDuckDuckGo(query: String, maxResults: Int): List<PublicSearchSnippet> {
         val url = duckDuckGoBaseUrl.toHttpUrl().newBuilder()
@@ -172,7 +251,8 @@ class LiveOfflineCheckSearchGateway(
         java.net.URLEncoder.encode(text, "UTF-8")
 
     companion object {
-        private const val USER_AGENT = "HybridAiRouter-OfflineFirst/1.2 (Android)"
+        private const val USER_AGENT = "HybridAiRouter-OfflineFirst/1.3 (Android)"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val HTML_TAG_RE = Regex("<[^>]+>")
     }
 }

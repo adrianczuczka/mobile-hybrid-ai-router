@@ -62,6 +62,9 @@ __all__ = [
     "RouteSource",
     "RoutingTarget",
     "SearchDepth",
+    "SearchExtractRequest",
+    "SearchExtractResponse",
+    "SearchExtractResultItem",
     "SearchProviderPricingItem",
     "SearchStatus",
     "SseDeltaEvent",
@@ -418,6 +421,64 @@ class ResearchResponse(StrictApiModel):
     timing: TimingMetrics
     citation_coverage_ratio: Annotated[FiniteFloat, Field(ge=0.0, le=1.0)]
     finish_reason: FinishReason = FinishReason.STOP
+
+
+# ---------------------------------------------------------------------------
+# POST /v1/search/extract ($0 cloud-LLM clean web extraction for Offline-First)
+# ---------------------------------------------------------------------------
+
+
+class SearchExtractRequest(StrictApiModel):
+    request_id: Annotated[str, Field(max_length=128)] | None = None
+    query: Annotated[str, Field(min_length=1, max_length=240)]
+    max_results: Annotated[StrictInt, Field(ge=1, le=5)] = 3
+    max_excerpt_chars: Annotated[StrictInt, Field(ge=200, le=4000)] = 1200
+    fetch_pages: StrictBool = True
+    search_depth: SearchDepth = SearchDepth.BASIC
+
+    @field_validator("query")
+    @classmethod
+    def _validate_extract_query(cls, value: str) -> str:
+        if _has_control_chars(value):
+            raise ValueError("query must not contain control characters")
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("query must not be empty or whitespace-only")
+        return cleaned
+
+    @field_validator("request_id")
+    @classmethod
+    def _validate_extract_request_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if _has_control_chars(value):
+            raise ValueError("request_id must not contain control characters")
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+
+class SearchExtractResultItem(StrictApiModel):
+    index: Annotated[StrictInt, Field(ge=1)]
+    title: str
+    url: Annotated[str, Field(pattern=r"^https?://.+")]
+    domain: str
+    snippet: str
+    provider: str
+    score: Annotated[FiniteFloat, Field(ge=0.0, le=1.0)]
+    fetched: StrictBool = False
+
+
+class SearchExtractResponse(StrictApiModel):
+    request_id: Annotated[str, Field(min_length=1)]
+    query: str
+    sanitized_query: str
+    results: list[SearchExtractResultItem]
+    search_status: SearchStatus
+    providers_used: list[str]
+    search_ms: Annotated[FiniteFloat, Field(ge=0.0)]
+    fetch_ms: Annotated[FiniteFloat, Field(ge=0.0)]
+    total_ms: Annotated[FiniteFloat, Field(ge=0.0)]
+    llm_cost_usd: Literal[0.0] = 0.0
 
 
 # ---------------------------------------------------------------------------

@@ -342,7 +342,19 @@ class RouterViewModel(
                     for (cleanupJob in priorCleanupJobs) {
                         cleanupJob.join()
                     }
-                    if (routingStrategy == RoutingStrategy.OFFLINE_FIRST_RECONCILE && offlineFirstCoordinator != null) {
+                    val currentNet = demoOverride?.network ?: deviceContextProvider().network
+                    val deviceOffline = !currentNet.isConnected || !currentNet.isValidated
+                    val localReady = localLlmEngine.availability.value is EngineState.Ready
+                    val shouldCascadeOfflineFirst =
+                        offlineFirstCoordinator != null &&
+                            (routingStrategy == RoutingStrategy.V3_FULL_STACK ||
+                                routingStrategy == RoutingStrategy.CO_GEN_SPLIT) &&
+                            deviceOffline &&
+                            localReady
+
+                    if ((routingStrategy == RoutingStrategy.OFFLINE_FIRST_RECONCILE && offlineFirstCoordinator != null) ||
+                        shouldCascadeOfflineFirst
+                    ) {
                         runOfflineFirstDraft(
                             turnId = turnId,
                             rawPrompt = rawPrompt,
@@ -2231,6 +2243,8 @@ class RouterViewModel(
         activeCtx: ActiveQueryContext,
     ) {
         val coordinator = offlineFirstCoordinator ?: return
+        val beforeContext = runCatching { deviceContextProvider() }.getOrNull()
+        val pssBefore = beforeContext?.memory?.processPssMb
         val result = withContext(ioDispatcher) {
             coordinator.draftOffline(
                 turnId = turnId,
@@ -2274,6 +2288,49 @@ class RouterViewModel(
                     blockedCheckCount = snapshot.record.checks.count { !it.allowedByPrivacyGate },
                     calibratedUncertainty = snapshot.record.calibratedProbability,
                 )
+                runCatching {
+                    val afterContext = deviceContextProvider()
+                    val pssAfter = afterContext.memory.processPssMb
+                    val pssDelta = if (pssBefore != null && pssAfter != null) pssAfter - pssBefore else null
+                    val blockedChecks = snapshot.record.checks.filter { !it.allowedByPrivacyGate }
+                    val record = com.hybridai.router.telemetry.TelemetrySessionRecord(
+                        sessionId = sessionId,
+                        turnId = turnId,
+                        timestampUtc = com.hybridai.router.telemetry.TelemetrySessionRecord.formatUtcIso8601(),
+                        promptSha256 = com.hybridai.router.telemetry.TelemetrySessionRecord.sha256Hex(rawPrompt),
+                        promptCharLength = rawPrompt.codePointCount(0, rawPrompt.length),
+                        estimatedInputTokens = (rawPrompt.length / 4).coerceAtLeast(1),
+                        privacyMode = privacyMode.wireValue,
+                        piiDetected = blockedChecks.isNotEmpty(),
+                        piiCategories = blockedChecks.flatMap { it.blockReasons }.distinct(),
+                        routeTarget = "LOCAL",
+                        executionPath = "OFFLINE_FIRST_DRAFT",
+                        primaryReason = snapshot.record.status.wireValue.uppercase(),
+                        reasonCodes = listOf(snapshot.record.calibratorAction.uppercase()),
+                        policyLevelTriggered = "OFFLINE_FIRST",
+                        pCloud = snapshot.record.calibratedProbability,
+                        predictedClass = snapshot.record.status.wireValue,
+                        modelId = snapshot.record.modelId,
+                        backend = snapshot.record.runtimeId,
+                        routerLatencyMs = snapshot.record.calibratorLatencyMs,
+                        ttftMs = snapshot.ttftMs,
+                        totalLatencyMs = snapshot.record.draftLatencyMs ?: 0.0,
+                        localAttemptMs = snapshot.record.draftLatencyMs,
+                        tokensGenerated = snapshot.tokenCount ?: 0,
+                        decodeTokensPerSec = snapshot.decodeTokensPerSec,
+                        memoryPssBeforeMb = pssBefore,
+                        memoryPssAfterMb = pssAfter,
+                        memoryPssDeltaMb = pssDelta,
+                        estimatedCostUsd = 0.0,
+                        actualCostUsd = 0.0,
+                        deviceContext = afterContext,
+                        routingStrategy = RoutingStrategy.OFFLINE_FIRST_RECONCILE.wireValue,
+                        calibratedUncertainty = snapshot.record.calibratedProbability,
+                    )
+                    withContext(ioDispatcher) {
+                        telemetryExporter.append(record)
+                    }
+                }
                 val turnUi = mapOfflineSnapshotToTurnUi(
                     snapshot = snapshot,
                     privacyMode = privacyMode,

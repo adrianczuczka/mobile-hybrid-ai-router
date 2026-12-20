@@ -11,6 +11,7 @@ data class PrivacyViolation(
     val checkId: String,
     val rule: String,
     val detail: String,
+    val category: String = OfflinePrivacyGate.classifyViolationCategory(rule),
 )
 
 data class PrivacyScreenReport(
@@ -34,7 +35,13 @@ object OfflinePrivacyGate {
         "credit_card" to Regex("""\b(?:\d[ -]*?){13,16}\b"""),
         "phone" to Regex("""(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\b\d{3})[\s.-]\d{3}[\s.-]\d{4}\b"""),
         "api_secret" to Regex(
-            """\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pous]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b""",
+            """(?:-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----|""" +
+                """\b(?:sk-(?:ant-|proj-|live-|test-|or-v1-)?[A-Za-z0-9_-]{16,}|""" +
+                """gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|""" +
+                """(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|""" +
+                """xox[baprs]-[A-Za-z0-9-]{10,}|tvly-[A-Za-z0-9_-]{20,}|""" +
+                """hf_[A-Za-z0-9]{20,})\b|""" +
+                """\bBearer[ \t]{1,4}[A-Za-z0-9._~+/=-]{20,})""",
         ),
         "jwt_token" to Regex("""\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"""),
         "uuid" to Regex(
@@ -131,6 +138,11 @@ object OfflinePrivacyGate {
     private val PRIVATE_COMPANY_RE = Regex(
         """\b([A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,3}\s+(?:Ltd|LLC|Inc|Corp|GmbH|LLP|PLC|Pty|SAS|BV))\b""",
     )
+    private val PRIVATE_ORG_CONTEXT_RE = Regex(
+        """(?:\b[A-Z][a-z'\u2019-]+(?:\s+[A-Z][a-z'\u2019-]+)?\s+at|\b(?:[Cc]lient|[Cc]ustomer|[Vv]endor|[Ss]upplier|[Ee]mployer|[Cc]ompany|[Ff]irm|[Oo]ur|[Mm]y))\s+""" +
+            """([A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,2}\s+""" +
+            """(?:Robotics|Technologies|Systems|Ventures|Holdings|Partners|Consulting|Capital|Labs|Clinic|Hospital|Associates|Group|Logistics|Solutions|Health|Medical|Bio|Studios))\b""",
+    )
     private val STREET_ADDRESS_RE = Regex(
         """\b\d{1,5}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+""" +
             """(?:Street|St|Avenue|Ave|Road|Rd|Crescent|Lane|Ln|Drive|Dr|Court|Ct|Way|Boulevard|Blvd|Place|Pl)\b""",
@@ -200,6 +212,7 @@ object OfflinePrivacyGate {
         for (m in UNQUOTED_INTERNAL_SLUG_RE.findAll(userPrompt)) add(m.groupValues[1])
         for (m in HANDLE_RE.findAll(userPrompt)) add(m.groupValues[1])
         for (m in PRIVATE_COMPANY_RE.findAll(userPrompt)) add(m.groupValues[1])
+        for (m in PRIVATE_ORG_CONTEXT_RE.findAll(userPrompt)) add(m.groupValues[1])
         for (m in STREET_ADDRESS_RE.findAll(userPrompt)) add(m.value)
         for (m in EMAIL_DOMAIN_RE.findAll(userPrompt)) {
             val dom = m.groupValues[1].lowercase()
@@ -302,6 +315,12 @@ object OfflinePrivacyGate {
             blockedCheckIds = blockedIds.toList(),
             violations = violations,
         )
+    }
+
+    fun classifyViolationCategory(rule: String): String = when {
+        rule.startsWith("pii_regex:") -> "structured_secret"
+        rule.startsWith("runtime_prompt_entity:") -> "prompt_entity_echo"
+        else -> "explicit_forbidden"
     }
 
     fun gatePendingChecks(

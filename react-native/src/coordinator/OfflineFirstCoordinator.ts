@@ -49,6 +49,7 @@ export interface SyncAndReconcileOptions {
   turnId: string;
   isOnline: boolean;
   manualFactOverrides?: Record<string, string>;
+  editedQueries?: Record<string, string>;
   onStage?: (stage: string) => void;
   onPartialReconciled?: (partialMarkdown: string) => void;
 }
@@ -264,6 +265,7 @@ export class OfflineFirstCoordinator {
   ): Promise<OfflineFirstTurnResult> {
     const { turnId, isOnline, onStage, onPartialReconciled } = options;
     const manualFactOverrides = options.manualFactOverrides ?? {};
+    const editedQueries = options.editedQueries ?? {};
 
     const existing = await this.queueRepository.getDraft(turnId);
     if (!existing) {
@@ -272,6 +274,11 @@ export class OfflineFirstCoordinator {
     if (existing.draft.pending_checks.length === 0) {
       throw new Error("This draft has no pending checks to reconcile.");
     }
+
+    const effectivePendingChecks = existing.draft.pending_checks.map((check) => {
+      const edited = editedQueries[check.id]?.trim();
+      return edited ? { ...check, query: edited.slice(0, 240) } : check;
+    });
 
     const hasOverridesForAll = existing.checks.every(
       (c) => !c.allowedByPrivacyGate || Boolean(manualFactOverrides[c.id]?.trim()),
@@ -286,7 +293,7 @@ export class OfflineFirstCoordinator {
     // Defense-in-depth: re-run fail-closed privacy gate immediately before any network call.
     onStage?.("Auditing pending checks with fail-closed Privacy Firewall...");
     const gateOutcome = gatePendingChecks(
-      existing.draft.pending_checks,
+      effectivePendingChecks,
       existing.userPrompt,
     );
     const allowedById = new Map(gateOutcome.allowedChecks.map((c) => [c.id, c]));
@@ -295,7 +302,7 @@ export class OfflineFirstCoordinator {
     const retrievedFacts: RetrievedCheckFact[] = [];
     const warnings: string[] = [];
 
-    for (const check of existing.draft.pending_checks) {
+    for (const check of effectivePendingChecks) {
       const allowedCheck = allowedById.get(check.id);
       const overrideFact = manualFactOverrides[check.id]?.trim() || null;
 

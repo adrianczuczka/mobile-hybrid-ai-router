@@ -39,6 +39,7 @@ export type {
 export { OfflineUncertaintyCalibrator } from "./calibrator.ts";
 
 export type {
+  PrivacyViolationCategory,
   PrivacyViolation,
   PrivacyScreenReport,
   PrivacyGateOutcome,
@@ -46,6 +47,7 @@ export type {
 
 export {
   PUBLIC_ENTITY_ALLOWLIST,
+  classifyViolationCategory,
   extractPromptPrivateCandidates,
   screenPendingChecks,
   gatePendingChecks,

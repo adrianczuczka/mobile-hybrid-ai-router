@@ -149,14 +149,43 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
     maxResults: number,
   ): Promise<PublicSearchSnippet[]> {
     if (!this.backendSearchUrl) return [];
-    const url = new URL(this.backendSearchUrl);
-    url.searchParams.set("q", query);
-    url.searchParams.set("max_results", String(maxResults));
-    const headers: Record<string, string> = {};
+    const trimmed = this.backendSearchUrl.replace(/\/+$/, "");
+    const endpoint = trimmed.endsWith("/v1/search/extract")
+      ? trimmed
+      : `${trimmed}/v1/search/extract`;
+
+    const headers: Record<string, string> = {
+      "User-Agent": this.userAgent,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    };
     if (this.backendApiKey) {
       headers.Authorization = `Bearer ${this.backendApiKey}`;
     }
-    const data = await this.fetchJson(url.toString(), headers);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let data: unknown = null;
+    try {
+      const resp = await this.fetchFn(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          query: query.slice(0, 240),
+          max_results: Math.min(5, Math.max(1, maxResults)),
+          max_excerpt_chars: 900,
+          fetch_pages: true,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const text = await resp.text();
+      if (!text.trim()) return [];
+      data = JSON.parse(text) as unknown;
+    } finally {
+      clearTimeout(timer);
+    }
+
     const rawList = Array.isArray(data)
       ? data
       : data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).results)
@@ -169,15 +198,17 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
       const title = typeof item.title === "string" ? item.title.trim() : "";
       const snippet = typeof item.snippet === "string" ? item.snippet.trim() : "";
       const sourceUrl =
-        typeof item.sourceUrl === "string"
-          ? item.sourceUrl.trim()
-          : typeof item.source_url === "string"
-            ? item.source_url.trim()
-            : "";
+        typeof item.url === "string"
+          ? item.url.trim()
+          : typeof item.sourceUrl === "string"
+            ? item.sourceUrl.trim()
+            : typeof item.source_url === "string"
+              ? item.source_url.trim()
+              : "";
       if (snippet.length > 0) {
         out.push({
           title: title || query,
-          snippet: snippet.slice(0, 400),
+          snippet: snippet.slice(0, 900),
           sourceUrl,
         });
       }

@@ -242,7 +242,7 @@ export function ChatScreen(): React.JSX.Element {
     async (
       turnId: string,
       manualOverrides: Record<string, string> = {},
-      options: { background?: boolean } = {},
+      options: { background?: boolean; editedQueries?: Record<string, string> } = {},
     ): Promise<void> => {
       const coordinator = coordinatorRef.current;
       if (!coordinator || syncingTurnIdsRef.current.has(turnId)) return;
@@ -270,6 +270,7 @@ export function ChatScreen(): React.JSX.Element {
           turnId,
           isOnline: isOnlineRef.current,
           manualFactOverrides: manualOverrides,
+          editedQueries: options.editedQueries,
           onStage: (stage) => {
             setTurns((prev) =>
               prev.map((t) =>
@@ -555,8 +556,15 @@ export function ChatScreen(): React.JSX.Element {
   );
 
   const handleSyncWithOverrides = useCallback(
-    (turnId: string, manualOverrides: Record<string, string>): void => {
-      void syncTurn(turnId, manualOverrides, { background: false });
+    (
+      turnId: string,
+      manualOverrides: Record<string, string>,
+      editedQueries?: Record<string, string>,
+    ): void => {
+      void syncTurn(turnId, manualOverrides, {
+        background: false,
+        editedQueries,
+      });
     },
     [syncTurn],
   );

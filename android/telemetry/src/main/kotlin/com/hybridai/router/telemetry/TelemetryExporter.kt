@@ -63,6 +63,7 @@ data class TelemetrySessionRecord(
     @SerialName("actual_cost_usd") val actualCostUsd: Double? = null,
     @SerialName("device_context") val deviceContext: DeviceContext,
     @SerialName("routing_strategy") val routingStrategy: String? = null,
+    @SerialName("calibrated_uncertainty") val calibratedUncertainty: Double? = null,
 ) {
     companion object {
         const val SCHEMA_VERSION: String = "1.0.0"

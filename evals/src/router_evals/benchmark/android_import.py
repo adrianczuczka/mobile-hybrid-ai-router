@@ -25,8 +25,11 @@ _NON_NEGATIVE_FIELDS: tuple[str, ...] = (
     "decode_tps",
     "decode_tokens_per_sec",
     "process_pss_mb",
+    "memory_pss_before_mb",
+    "memory_pss_after_mb",
     "estimated_cost_usd",
     "actual_cost_usd",
+    "calibrated_uncertainty",
 )
 
 
@@ -71,12 +74,36 @@ def _validate_and_normalize_record(
         return None, f"line {line_no}: field 'battery_level_pct' out of range [0, 100]"
 
     # Validate os_api_level when present and non-null
-    api_raw = raw.get("os_api_level")
+    device_ctx = raw.get("device_context") if isinstance(raw.get("device_context"), dict) else {}
+    api_raw = raw.get("os_api_level") if "os_api_level" in raw else device_ctx.get("os_api_level")
     api_val, api_err = _as_optional_float(api_raw, "os_api_level")
     if api_err is not None:
         return None, f"line {line_no}: {api_err}"
     if api_val is not None and api_val < 1.0:
         return None, f"line {line_no}: field 'os_api_level' must be >= 1"
+
+    pss_delta_val, pss_delta_err = _as_optional_float(
+        raw.get("memory_pss_delta_mb"), "memory_pss_delta_mb"
+    )
+    if pss_delta_err is not None:
+        return None, f"line {line_no}: {pss_delta_err}"
+
+    nested_mem = device_ctx.get("memory") if isinstance(device_ctx.get("memory"), dict) else {}
+    nested_pss_val, nested_pss_err = _as_optional_float(
+        nested_mem.get("process_pss_mb"), "device_context.memory.process_pss_mb"
+    )
+    if nested_pss_err is not None:
+        return None, f"line {line_no}: {nested_pss_err}"
+
+    process_pss_mb = (
+        parsed_nums["process_pss_mb"]
+        if parsed_nums.get("process_pss_mb") is not None
+        else (
+            parsed_nums["memory_pss_after_mb"]
+            if parsed_nums.get("memory_pss_after_mb") is not None
+            else nested_pss_val
+        )
+    )
 
     decode_tps = (
         parsed_nums["decode_tps"]
@@ -101,9 +128,17 @@ def _validate_and_normalize_record(
         else "UNSPECIFIED"
     )
 
+    device_model = str(raw.get("device_model") or device_ctx.get("device_model") or "unknown")
+    nested_thermal = device_ctx.get("thermal") if isinstance(device_ctx.get("thermal"), dict) else {}
+    thermal_status = str(
+        raw.get("thermal_effective_status")
+        or nested_thermal.get("effective_status")
+        or "UNKNOWN"
+    ).strip().upper()
+
     return {
         "session_id": str(raw.get("session_id") or "unknown"),
-        "device_model": str(raw.get("device_model") or "unknown"),
+        "device_model": device_model,
         "os_api_level": int(api_val) if api_val is not None else None,
         "target": target,
         "routing_strategy": routing_strategy,
@@ -113,11 +148,11 @@ def _validate_and_normalize_record(
         "ttft_ms": parsed_nums.get("ttft_ms"),
         "total_latency_ms": parsed_nums.get("total_latency_ms"),
         "decode_tps": decode_tps,
-        "process_pss_mb": parsed_nums.get("process_pss_mb"),
+        "process_pss_mb": process_pss_mb,
+        "memory_pss_delta_mb": pss_delta_val,
+        "calibrated_uncertainty": parsed_nums.get("calibrated_uncertainty"),
         "battery_level_pct": batt_val,
-        "thermal_effective_status": str(
-            raw.get("thermal_effective_status") or "UNKNOWN"
-        ).strip().upper(),
+        "thermal_effective_status": thermal_status,
         "cost_usd": cost_usd if cost_usd is not None else 0.0,
     }, None
 
@@ -141,6 +176,16 @@ def _summarize_group(records: list[dict[str, Any]]) -> dict[str, Any]:
     total_vals = [float(r["total_latency_ms"]) for r in records if r["total_latency_ms"] is not None]
     tps_vals = [float(r["decode_tps"]) for r in records if r["decode_tps"] is not None]
     pss_vals = [float(r["process_pss_mb"]) for r in records if r["process_pss_mb"] is not None]
+    pss_delta_vals = [
+        float(r["memory_pss_delta_mb"])
+        for r in records
+        if r.get("memory_pss_delta_mb") is not None
+    ]
+    unc_vals = [
+        float(r["calibrated_uncertainty"])
+        for r in records
+        if r.get("calibrated_uncertainty") is not None
+    ]
     total_cost = sum(float(r["cost_usd"]) for r in records)
     n = len(records)
     return {
@@ -150,6 +195,8 @@ def _summarize_group(records: list[dict[str, Any]]) -> dict[str, Any]:
         "total_latency_ms": _summarize_series(total_vals),
         "decode_tps": _summarize_series(tps_vals),
         "process_pss_mb": _summarize_series(pss_vals),
+        "memory_pss_delta_mb": _summarize_series(pss_delta_vals),
+        "calibrated_uncertainty": _summarize_series(unc_vals),
         "total_cost_usd": total_cost,
         "cost_per_1k_usd": (total_cost * 1000.0 / n) if n else 0.0,
     }

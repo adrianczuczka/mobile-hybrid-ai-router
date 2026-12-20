@@ -115,7 +115,13 @@ class AppContainer internal constructor(
     }
 
     val offlineCheckSearchClient: OfflineCheckSearchClient by lazy {
-        LiveOfflineCheckSearchGateway(okHttpClient = okHttpClient)
+        LiveOfflineCheckSearchGateway(
+            okHttpClient = okHttpClient,
+            backendBaseUrlProvider = { settingsStore.currentSettings().backendBaseUrl },
+            backendAuthTokenProvider = {
+                settingsStore.currentSettings().apiAuthToken.takeIf { it.isNotBlank() }
+            },
+        )
     }
 
     val offlineFirstCoordinator: OfflineFirstCoordinator by lazy {
@@ -125,6 +131,13 @@ class AppContainer internal constructor(
             searchClient = offlineCheckSearchClient,
             calibratorProvider = { offlineCalibrator },
             clock = clock,
+            onPendingChecksQueued = {
+                if (!settingsStore.currentSettings().reviewChecksBeforeSend) {
+                    com.hybridai.router.app.offlinefirst.OfflineSyncScheduler.enqueuePendingSync(
+                        applicationContext,
+                    )
+                }
+            },
         )
     }
 

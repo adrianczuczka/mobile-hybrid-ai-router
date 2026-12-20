@@ -4,10 +4,22 @@ import type { PendingCheck } from "./contracts.ts";
  * Fail-closed privacy and open-vocabulary entity screening for outbound `pending_checks` queries.
  * Mirrors `offline-first-llm/src/offline_first_llm/privacy.py` and Kotlin `OfflinePrivacyGate.kt`.
  */
+export type PrivacyViolationCategory =
+  | "structured_secret"
+  | "prompt_entity_echo"
+  | "explicit_forbidden";
+
+export function classifyViolationCategory(rule: string): PrivacyViolationCategory {
+  if (rule.startsWith("pii_regex:")) return "structured_secret";
+  if (rule.startsWith("runtime_prompt_entity:")) return "prompt_entity_echo";
+  return "explicit_forbidden";
+}
+
 export interface PrivacyViolation {
   checkId: string;
   rule: string;
   detail: string;
+  category: PrivacyViolationCategory;
 }
 
 export interface PrivacyScreenReport {
@@ -30,7 +42,7 @@ const PII_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   ["phone", /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\b\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g],
   [
     "api_secret",
-    /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pous]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b/g,
+    /(?:-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----|\b(?:sk-(?:ant-|proj-|live-|test-|or-v1-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,}|tvly-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,})\b|\bBearer[ \t]{1,4}[A-Za-z0-9._~+/=-]{20,})/g,
   ],
   ["jwt_token", /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g],
   [
@@ -148,6 +160,8 @@ const UNQUOTED_INTERNAL_SLUG_RE =
 const HANDLE_RE = /(?<![A-Za-z0-9._%+-])@([A-Za-z][A-Za-z0-9_.-]{2,30})\b/g;
 const PRIVATE_COMPANY_RE =
   /\b([A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,3}\s+(?:Ltd|LLC|Inc|Corp|GmbH|LLP|PLC|Pty|SAS|BV))\b/g;
+const PRIVATE_ORG_CONTEXT_RE =
+  /(?:\b[A-Z][a-z'\u2019-]+(?:\s+[A-Z][a-z'\u2019-]+)?\s+at|\b(?:[Cc]lient|[Cc]ustomer|[Vv]endor|[Ss]upplier|[Ee]mployer|[Cc]ompany|[Ff]irm|[Oo]ur|[Mm]y))\s+([A-Z][A-Za-z0-9&'-]+(?:\s+[A-Z][A-Za-z0-9&'-]+){0,2}\s+(?:Robotics|Technologies|Systems|Ventures|Holdings|Partners|Consulting|Capital|Labs|Clinic|Hospital|Associates|Group|Logistics|Solutions|Health|Medical|Bio|Studios))\b/g;
 const STREET_ADDRESS_RE =
   /\b\d{1,5}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:Street|St|Avenue|Ave|Road|Rd|Crescent|Lane|Ln|Drive|Dr|Court|Ct|Way|Boulevard|Blvd|Place|Pl)\b/g;
 const EMAIL_DOMAIN_RE = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+)\.[A-Za-z]{2,}\b/g;
@@ -225,6 +239,7 @@ export function extractPromptPrivateCandidates(userPrompt: string): string[] {
   for (const m of userPrompt.matchAll(UNQUOTED_INTERNAL_SLUG_RE)) add(m[1]);
   for (const m of userPrompt.matchAll(HANDLE_RE)) add(m[1]);
   for (const m of userPrompt.matchAll(PRIVATE_COMPANY_RE)) add(m[1]);
+  for (const m of userPrompt.matchAll(PRIVATE_ORG_CONTEXT_RE)) add(m[1]);
   for (const m of userPrompt.matchAll(STREET_ADDRESS_RE)) add(m[0]);
   for (const m of userPrompt.matchAll(EMAIL_DOMAIN_RE)) {
     const dom = m[1].toLowerCase();
@@ -258,16 +273,20 @@ function matchSecretList(
     const secSpace = spaceNorm(secret);
     const secCompact = compactNorm(secret);
     if (secSpace.length > 0 && querySpace.includes(` ${secSpace} `)) {
+      const rule = `${rulePrefix}:entity`;
       violations.push({
         checkId,
-        rule: `${rulePrefix}:entity`,
+        rule,
         detail: `Outbound query matched sensitive prompt entity (${rulePrefix}).`,
+        category: classifyViolationCategory(rule),
       });
     } else if (secCompact.length >= 6 && queryCompact.includes(secCompact)) {
+      const rule = `${rulePrefix}:identifier`;
       violations.push({
         checkId,
-        rule: `${rulePrefix}:identifier`,
+        rule,
         detail: `Outbound query matched normalized sensitive identifier (${rulePrefix}).`,
+        category: classifyViolationCategory(rule),
       });
     }
   }
@@ -292,10 +311,12 @@ export function screenPendingChecks(
           if (!luhnValid(digits)) continue;
         }
         blockedIds.add(check.id);
+        const rule = `pii_regex:${ruleName}`;
         violations.push({
           checkId: check.id,
-          rule: `pii_regex:${ruleName}`,
+          rule,
           detail: `Matched ${ruleName} pattern in outbound query.`,
+          category: classifyViolationCategory(rule),
         });
         break;
       }

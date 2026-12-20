@@ -37,7 +37,11 @@ export interface TurnCardProps {
   turn: ChatTurnView;
   isOnline: boolean;
   isQueryRunning: boolean;
-  onSyncOfflineTurn: (turnId: string, manualOverrides: Record<string, string>) => void;
+  onSyncOfflineTurn: (
+    turnId: string,
+    manualOverrides: Record<string, string>,
+    editedQueries?: Record<string, string>,
+  ) => void;
   onApproveOfflineSync: (turnId: string) => void;
   onRetrySync: (turnId: string) => void;
   onOpenModels: () => void;

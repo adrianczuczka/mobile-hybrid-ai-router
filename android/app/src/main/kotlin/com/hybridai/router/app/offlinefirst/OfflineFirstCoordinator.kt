@@ -41,6 +41,7 @@ class OfflineFirstCoordinator(
     private val calibratorProvider: () -> OfflineUncertaintyCalibrator?,
     private val clock: MonotonicClock = SystemMonotonicClock,
     private val wallClockMs: () -> Long = System::currentTimeMillis,
+    private val onPendingChecksQueued: () -> Unit = {},
 ) {
 
     suspend fun draftOffline(
@@ -173,6 +174,9 @@ class OfflineFirstCoordinator(
             draftLatencyMs = draftLatencyMs,
         )
         queueRepository.saveDraft(record)
+        if (storedChecks.any { it.allowedByPrivacyGate && it.status == "pending" }) {
+            onPendingChecksQueued()
+        }
         OfflineFirstTurnResult(
             record = record,
             warnings = warnings,
@@ -186,6 +190,7 @@ class OfflineFirstCoordinator(
         turnId: String,
         isOnline: Boolean,
         manualFactOverrides: Map<String, String> = emptyMap(),
+        editedQueries: Map<String, String> = emptyMap(),
         onStage: (String) -> Unit = {},
         onPartialReconciled: (String) -> Unit = {},
     ): Result<OfflineFirstTurnResult> = runCatching {
@@ -196,8 +201,18 @@ class OfflineFirstCoordinator(
             throw IllegalStateException("This draft has no pending checks to reconcile.")
         }
 
-        val hasOverridesForAll = existing.checks.all { !it.allowedByPrivacyGate || manualFactOverrides.containsKey(it.id) }
-        if (!isOnline && !hasOverridesForAll) {
+        val effectivePendingChecks = existing.draft.pendingChecks.map { check ->
+            val edited = editedQueries[check.id]?.trim()?.takeIf { it.isNotEmpty() }
+            if (edited != null) check.copy(query = edited.take(240)) else check
+        }
+        val prevChecksById = existing.checks.associateBy { it.id }
+
+        val hasLocalDataForAll = existing.checks.all { c ->
+            !c.allowedByPrivacyGate ||
+                manualFactOverrides.containsKey(c.id) ||
+                (!editedQueries.containsKey(c.id) && c.status == "fetched" && c.evidence.isNotEmpty())
+        }
+        if (!isOnline && !hasLocalDataForAll) {
             throw IllegalStateException(
                 "Device is offline. Reconnect (or switch the HUD preset to Live Device) to fetch live facts, " +
                     "or use 'Test Premise Flip' to supply a local override fact.",
@@ -207,7 +222,7 @@ class OfflineFirstCoordinator(
         // Defense-in-depth: re-run fail-closed privacy gate immediately before any network call.
         onStage("Auditing pending checks with fail-closed Privacy Firewall...")
         val gateOutcome = OfflinePrivacyGate.gatePendingChecks(
-            pendingChecks = existing.draft.pendingChecks,
+            pendingChecks = effectivePendingChecks,
             userPrompt = existing.userPrompt,
         )
         val allowedById = gateOutcome.allowedChecks.associateBy { it.id }
@@ -216,9 +231,11 @@ class OfflineFirstCoordinator(
         val retrievedFacts = mutableListOf<RetrievedCheckFact>()
         val warnings = mutableListOf<String>()
 
-        for (check in existing.draft.pendingChecks) {
+        for (check in effectivePendingChecks) {
             val allowedCheck = allowedById[check.id]
             val overrideFact = manualFactOverrides[check.id]?.trim()?.takeIf { it.isNotEmpty() }
+            val cachedPrev = prevChecksById[check.id]
+            val hasEditedQuery = editedQueries.containsKey(check.id)
 
             if (allowedCheck == null && overrideFact == null) {
                 val reasons = gateOutcome.report.violations
@@ -279,6 +296,30 @@ class OfflineFirstCoordinator(
                         evidence = listOf(item),
                     ),
                 )
+            } else if (
+                !hasEditedQuery &&
+                cachedPrev != null &&
+                cachedPrev.status == "fetched" &&
+                cachedPrev.evidence.isNotEmpty()
+            ) {
+                onStage("Using cached background evidence for ${check.id}...")
+                val items = cachedPrev.evidence
+                val combinedSnippet = items.joinToString(" | ") { "${it.title}: ${it.snippet}" }
+                retrievedFacts.add(
+                    RetrievedCheckFact(
+                        checkId = check.id,
+                        status = "ok",
+                        fact = combinedSnippet,
+                        sourceUrls = items.map { it.sourceUrl }.filter { it.isNotBlank() },
+                    ),
+                )
+                updatedChecks.add(
+                    cachedPrev.copy(
+                        query = allowedCheck!!.query,
+                        allowedByPrivacyGate = true,
+                        status = "synced",
+                    ),
+                )
             } else {
                 onStage("Fetching blinded public fact for ${check.id}: \"${check.query}\"...")
                 val snippets = searchClient.searchPublicFact(allowedCheck!!.query, maxResults = 2)
@@ -287,7 +328,7 @@ class OfflineFirstCoordinator(
                         checkId = check.id,
                         query = allowedCheck.query,
                         title = s.title.take(80),
-                        snippet = s.snippet.take(220),
+                        snippet = s.snippet.take(400),
                         sourceUrl = s.sourceUrl,
                         isManualOverride = false,
                     )

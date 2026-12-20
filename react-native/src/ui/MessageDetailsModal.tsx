@@ -35,10 +35,23 @@ export interface MessageDetailsModalProps {
   isOnline: boolean;
   isQueryRunning: boolean;
   onClose: () => void;
-  onSyncOfflineTurn: (turnId: string, manualOverrides: Record<string, string>) => void;
+  onSyncOfflineTurn: (
+    turnId: string,
+    manualOverrides: Record<string, string>,
+    editedQueries?: Record<string, string>,
+  ) => void;
   onRetrySync: (turnId: string) => void;
   onRegenerate: (turnId: string) => void;
   onDelete: (turnId: string) => void;
+}
+
+function summarizePrivacyCategory(blockReasons: readonly string[]): string {
+  const hasSecret = blockReasons.some((r) => r.startsWith("pii_regex:"));
+  const hasEntity = blockReasons.some((r) => r.startsWith("runtime_prompt_entity:"));
+  if (hasSecret && hasEntity) return "Structured secret & prompt entity";
+  if (hasSecret) return "Structured secret";
+  if (hasEntity) return "Prompt entity echo";
+  return "Privacy policy";
 }
 
 export function MessageDetailsModal({
@@ -60,10 +73,14 @@ export function MessageDetailsModal({
   const [showPremiseFlipForm, setShowPremiseFlipForm] = useState(false);
   const [selectedCheckId, setSelectedCheckId] = useState<string>(firstCheck?.id ?? "");
   const [overrideText, setOverrideText] = useState("");
+  const [editingCheckId, setEditingCheckId] = useState<string | null>(null);
+  const [editedQueryText, setEditedQueryText] = useState("");
 
   useEffect(() => {
     if (!visible) {
       setShowPremiseFlipForm(false);
+      setEditingCheckId(null);
+      setEditedQueryText("");
     }
   }, [visible]);
 
@@ -103,6 +120,16 @@ export function MessageDetailsModal({
     setOverrideText("");
     onClose();
     onSyncOfflineTurn(turn.id, { [selectedCheck.id]: cleaned });
+  };
+
+  const handleSubmitEditedCheck = (): void => {
+    const cleaned = editedQueryText.trim();
+    if (!cleaned || !editingCheckId) return;
+    const targetCheckId = editingCheckId;
+    setEditingCheckId(null);
+    setEditedQueryText("");
+    onClose();
+    onSyncOfflineTurn(turn.id, {}, { [targetCheckId]: cleaned });
   };
 
   const timingParts: string[] = [];
@@ -299,12 +326,61 @@ export function MessageDetailsModal({
                           </AppText>
 
                           {check.blockReasons.length > 0 && (
-                            <AppText
-                              variant="labelSmall"
-                              color={theme.colors.dangerFg}
-                            >
-                              Blocked before network: {check.blockReasons.join(", ")}
-                            </AppText>
+                            <>
+                              <AppText
+                                variant="labelSmall"
+                                color={theme.colors.dangerFg}
+                                weight="600"
+                              >
+                                Category: {summarizePrivacyCategory(check.blockReasons)}
+                              </AppText>
+                              <AppText
+                                variant="labelSmall"
+                                color={theme.colors.dangerFg}
+                              >
+                                Blocked before network: {check.blockReasons.join(", ")}
+                              </AppText>
+                            </>
+                          )}
+
+                          {!allowed && !isQueryRunning && (
+                            editingCheckId === check.id ? (
+                              <View style={styles.editCheckBox}>
+                                <AppInput
+                                  value={editedQueryText}
+                                  onChangeText={setEditedQueryText}
+                                  placeholder="Remove names or secrets and keep only the public fact..."
+                                  accessibilityLabel={`Edited public query for ${check.id}`}
+                                  variant="bodyMedium"
+                                />
+                                <View style={styles.actionRow}>
+                                  <AppButton
+                                    label={isOnline ? "Retry Check" : "Connect to Retry"}
+                                    onPress={handleSubmitEditedCheck}
+                                    disabled={!isOnline || editedQueryText.trim().length === 0}
+                                    variant="primary"
+                                  />
+                                  <AppButton
+                                    label="Cancel"
+                                    onPress={() => {
+                                      setEditingCheckId(null);
+                                      setEditedQueryText("");
+                                    }}
+                                    variant="dangerOutline"
+                                  />
+                                </View>
+                              </View>
+                            ) : (
+                              <AppButton
+                                label="Edit & Retry Check"
+                                onPress={() => {
+                                  setEditingCheckId(check.id);
+                                  setEditedQueryText(check.query);
+                                }}
+                                variant="dangerOutline"
+                                style={styles.alignStart}
+                              />
+                            )
                           )}
 
                           {check.evidence.map((ev, idx) => (
@@ -526,6 +602,14 @@ const styles = StyleSheet.create({
     marginTop: 6,
     padding: 10,
     gap: 4,
+  },
+  editCheckBox: {
+    marginTop: 6,
+    gap: 8,
+  },
+  alignStart: {
+    alignSelf: "flex-start",
+    marginTop: 4,
   },
   diffContainer: {
     padding: 12,

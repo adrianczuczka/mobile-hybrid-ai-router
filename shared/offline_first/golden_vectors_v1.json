@@ -206,6 +206,57 @@
         "c2"
       ],
       "expected_candidates": []
+    },
+    {
+      "name": "blocks_extended_api_secrets_h21",
+      "user_prompt": "Check Hugging Face transformers release notes.",
+      "checks": [
+        {
+          "id": "c1",
+          "query": "Hugging Face transformers latest release version"
+        },
+        {
+          "id": "c2",
+          "query": "hf_abcdefghijklmnopqrstuvwxyz123456 model status"
+        },
+        {
+          "id": "c3",
+          "query": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9_secret_token status"
+        }
+      ],
+      "expected_allowed_ids": [
+        "c1"
+      ],
+      "expected_blocked_ids": [
+        "c2",
+        "c3"
+      ],
+      "expected_candidates": []
+    },
+    {
+      "name": "blocks_private_org_context_echo_h21",
+      "user_prompt": "Draft a reply to Sarah Chen at Acme Robotics quoting today's European Central Bank deposit facility rate.",
+      "checks": [
+        {
+          "id": "c1",
+          "query": "European Central Bank deposit facility rate"
+        },
+        {
+          "id": "c2",
+          "query": "Acme Robotics Q3 budget deposit rate"
+        }
+      ],
+      "expected_allowed_ids": [
+        "c1"
+      ],
+      "expected_blocked_ids": [
+        "c2"
+      ],
+      "expected_candidates": [
+        "Sarah Chen",
+        "Chen",
+        "Acme Robotics"
+      ]
     }
   ],
   "reconcile_vectors": [
