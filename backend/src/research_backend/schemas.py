@@ -478,7 +478,7 @@ class SearchExtractResponse(StrictApiModel):
     search_ms: Annotated[FiniteFloat, Field(ge=0.0)]
     fetch_ms: Annotated[FiniteFloat, Field(ge=0.0)]
     total_ms: Annotated[FiniteFloat, Field(ge=0.0)]
-    llm_cost_usd: Literal[0.0] = 0.0
+    llm_cost_usd: Annotated[FiniteFloat, Field(ge=0.0, le=0.0)] = 0.0
 
 
 # ---------------------------------------------------------------------------

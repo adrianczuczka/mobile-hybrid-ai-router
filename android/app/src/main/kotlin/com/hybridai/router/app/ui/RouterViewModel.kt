@@ -342,7 +342,7 @@ class RouterViewModel(
                     for (cleanupJob in priorCleanupJobs) {
                         cleanupJob.join()
                     }
-                    val currentNet = demoOverride?.network ?: deviceContextProvider().network
+                    val currentNet = demoOverride.applyTo(deviceContextProvider()).network
                     val deviceOffline = !currentNet.isConnected || !currentNet.isValidated
                     val localReady = localLlmEngine.availability.value is EngineState.Ready
                     val shouldCascadeOfflineFirst =

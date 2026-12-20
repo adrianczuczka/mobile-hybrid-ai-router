@@ -38,7 +38,12 @@ from research_backend.accounting import UsageAccountant, build_models_response
 from research_backend.agent import ResearchAgent
 from research_backend.citations import SourceCandidate, build_citations_with_excerpts
 from research_backend.config import Settings, get_settings
-from research_backend.fetcher import FetchedPage, SafePageFetcher, SsrfBlockedError, validate_url_syntax
+from research_backend.fetcher import (
+    FetchedPage,
+    SafePageFetcher,
+    SsrfBlockedError,
+    validate_url_syntax,
+)
 from research_backend.llm.base import LlmClient, LlmError, LlmNotConfiguredError
 from research_backend.llm.openai_compat import OpenAICompatLlmClient
 from research_backend.planner import strip_redacted_placeholders

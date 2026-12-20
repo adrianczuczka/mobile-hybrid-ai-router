@@ -91,14 +91,14 @@ class OfflineSyncWorkerTest {
                     query = "European Central Bank deposit facility rate",
                     checkType = "live_fact",
                     invalidationScope = "slot_only",
-                    uncertainty = 0.9,
+                    modelUncertainty = 0.9,
                 ),
                 PendingCheck(
                     id = "c2",
                     query = "alice@example.com account balance",
                     checkType = "live_fact",
                     invalidationScope = "slot_only",
-                    uncertainty = 0.9,
+                    modelUncertainty = 0.9,
                 ),
             ),
         )
@@ -138,6 +138,8 @@ class OfflineSyncWorkerTest {
         OfflineSyncWorker.testQueueRepositoryOverride = store
         OfflineSyncWorker.testSearchClientOverride = LiveOfflineCheckSearchGateway(
             okHttpClient = OkHttpClient(),
+            duckDuckGoBaseUrl = "http://127.0.0.1:1/",
+            wikipediaApiBaseUrl = "http://127.0.0.1:1/",
             backendBaseUrlProvider = { server.url("/").toString() },
         )
 

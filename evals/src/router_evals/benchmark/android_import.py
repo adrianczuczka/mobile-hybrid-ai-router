@@ -74,7 +74,8 @@ def _validate_and_normalize_record(
         return None, f"line {line_no}: field 'battery_level_pct' out of range [0, 100]"
 
     # Validate os_api_level when present and non-null
-    device_ctx = raw.get("device_context") if isinstance(raw.get("device_context"), dict) else {}
+    raw_device_ctx = raw.get("device_context")
+    device_ctx: dict[str, Any] = raw_device_ctx if isinstance(raw_device_ctx, dict) else {}
     api_raw = raw.get("os_api_level") if "os_api_level" in raw else device_ctx.get("os_api_level")
     api_val, api_err = _as_optional_float(api_raw, "os_api_level")
     if api_err is not None:
@@ -88,7 +89,8 @@ def _validate_and_normalize_record(
     if pss_delta_err is not None:
         return None, f"line {line_no}: {pss_delta_err}"
 
-    nested_mem = device_ctx.get("memory") if isinstance(device_ctx.get("memory"), dict) else {}
+    raw_nested_mem = device_ctx.get("memory")
+    nested_mem: dict[str, Any] = raw_nested_mem if isinstance(raw_nested_mem, dict) else {}
     nested_pss_val, nested_pss_err = _as_optional_float(
         nested_mem.get("process_pss_mb"), "device_context.memory.process_pss_mb"
     )
@@ -129,7 +131,10 @@ def _validate_and_normalize_record(
     )
 
     device_model = str(raw.get("device_model") or device_ctx.get("device_model") or "unknown")
-    nested_thermal = device_ctx.get("thermal") if isinstance(device_ctx.get("thermal"), dict) else {}
+    raw_nested_thermal = device_ctx.get("thermal")
+    nested_thermal: dict[str, Any] = (
+        raw_nested_thermal if isinstance(raw_nested_thermal, dict) else {}
+    )
     thermal_status = str(
         raw.get("thermal_effective_status")
         or nested_thermal.get("effective_status")
