@@ -9,20 +9,24 @@ import {
   Linking,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { TOUCH_TARGETS, useAppTheme, type AppTheme } from "./theme";
+import {
+  AppButton,
+  AppChip,
+  AppIconButton,
+  AppInput,
+  AppText,
+  ModalBackdrop,
+} from "./primitives";
+import { useAppTheme } from "./theme";
 import {
   isSafeHttpUrl,
   resolveDetailsBadge,
   type ChatTurnView,
-  type StatusPillTone,
 } from "./types";
 
 export interface MessageDetailsModalProps {
@@ -35,22 +39,6 @@ export interface MessageDetailsModalProps {
   onRetrySync: (turnId: string) => void;
   onRegenerate: (turnId: string) => void;
   onDelete: (turnId: string) => void;
-}
-
-function resolveBadgeColors(
-  tone: StatusPillTone,
-  theme: AppTheme,
-): { bg: string; fg: string } {
-  switch (tone) {
-    case "verified":
-      return { bg: theme.colors.verifiedBg, fg: theme.colors.verifiedFg };
-    case "pending":
-      return { bg: theme.colors.pendingBg, fg: theme.colors.pendingFg };
-    case "danger":
-      return { bg: theme.colors.dangerBg, fg: theme.colors.dangerFg };
-    case "primary":
-      return { bg: theme.colors.primaryContainer, fg: theme.colors.onPrimaryContainer };
-  }
 }
 
 export function MessageDetailsModal({
@@ -86,7 +74,6 @@ export function MessageDetailsModal({
   }, [firstCheck, offline?.checks, selectedCheckId]);
 
   const badge = resolveDetailsBadge(turn);
-  const badgeColors = resolveBadgeColors(badge.tone, theme);
 
   const selectedCheck =
     offline?.checks.find((c) => c.id === selectedCheckId) ?? firstCheck;
@@ -143,8 +130,7 @@ export function MessageDetailsModal({
         style={styles.modalRoot}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
+        <ModalBackdrop
           onPress={onClose}
           accessibilityLabel="Close message details"
         />
@@ -170,55 +156,23 @@ export function MessageDetailsModal({
 
           <View style={styles.headerRow}>
             <View style={styles.headerTitleGroup}>
-              <Text
-                accessibilityRole="header"
-                style={[
-                  theme.typography.titleMedium,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
+              <AppText variant="titleMedium" accessibilityRole="header">
                 {showPremiseFlipForm ? "Test Premise Flip" : "Message Details"}
-              </Text>
+              </AppText>
               {!showPremiseFlipForm && (
-                <View
-                  style={[
-                    styles.badgePill,
-                    {
-                      backgroundColor: badgeColors.bg,
-                      borderRadius: theme.radii.pill,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelSmall,
-                      { color: badgeColors.fg, fontWeight: "600" },
-                    ]}
-                  >
-                    {badge.label}
-                  </Text>
-                </View>
+                <AppChip
+                  label={badge.label}
+                  tone={badge.tone}
+                  size="compact"
+                  labelWeight="600"
+                />
               )}
             </View>
-            <Pressable
+            <AppIconButton
+              icon="×"
               onPress={onClose}
-              hitSlop={TOUCH_TARGETS.compactHitSlop}
-              accessibilityRole="button"
               accessibilityLabel="Close"
-              style={[
-                styles.closeButton,
-                { backgroundColor: theme.colors.surfaceHigh },
-              ]}
-            >
-              <Text
-                style={[
-                  theme.typography.titleMedium,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
-                ×
-              </Text>
-            </Pressable>
+            />
           </View>
 
           <ScrollView
@@ -228,183 +182,91 @@ export function MessageDetailsModal({
           >
             {showPremiseFlipForm && selectedCheck ? (
               <View style={styles.section}>
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
+                <AppText variant="bodySmall" color={theme.colors.textSecondary}>
                   Enter a contradicting fact for &ldquo;{selectedCheck.query}&rdquo; to
                   test local premise-flip rewriting on-device without a network call:
-                </Text>
+                </AppText>
 
                 {offline && offline.checks.length > 1 && (
                   <View style={styles.chipWrap}>
-                    {offline.checks.map((c) => {
-                      const active = c.id === selectedCheck.id;
-                      return (
-                        <Pressable
-                          key={c.id}
-                          onPress={() => setSelectedCheckId(c.id)}
-                          style={[
-                            styles.selectorChip,
-                            {
-                              backgroundColor: active
-                                ? theme.colors.primaryContainer
-                                : theme.colors.surfaceLow,
-                              borderColor: active
-                                ? theme.colors.primary
-                                : theme.colors.borderSubtle,
-                              borderRadius: theme.radii.pill,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              theme.typography.labelSmall,
-                              {
-                                color: active
-                                  ? theme.colors.onPrimaryContainer
-                                  : theme.colors.textSecondary,
-                              },
-                            ]}
-                          >
-                            {c.id}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                    {offline.checks.map((c) => (
+                      <AppChip
+                        key={c.id}
+                        label={c.id}
+                        onPress={() => setSelectedCheckId(c.id)}
+                        selected={c.id === selectedCheck.id}
+                        bordered
+                        accessibilityRole="radio"
+                      />
+                    ))}
                   </View>
                 )}
 
-                <TextInput
+                <AppInput
                   value={overrideText}
                   onChangeText={setOverrideText}
                   placeholder="e.g. Python 3.14 kept the GIL enabled by default; free-threading is opt-in."
-                  placeholderTextColor={theme.colors.textTertiary}
                   accessibilityLabel="Contradicting fact override"
                   multiline
                   numberOfLines={4}
                   textAlignVertical="top"
-                  style={[
-                    theme.typography.bodyMedium,
-                    styles.overrideInput,
-                    {
-                      color: theme.colors.textPrimary,
-                      backgroundColor: theme.colors.surfaceLow,
-                      borderColor: theme.colors.border,
-                      borderRadius: theme.radii.md,
-                    },
-                  ]}
+                  style={{ backgroundColor: theme.colors.surfaceLow }}
                 />
 
                 <View style={styles.actionRow}>
-                  <Pressable
+                  <AppButton
+                    label="Reconcile"
                     onPress={handleSubmitPremiseFlip}
                     disabled={overrideText.trim().length === 0}
-                    accessibilityRole="button"
+                    variant="primary"
                     accessibilityLabel="Reconcile with contradicting fact"
-                    accessibilityState={{ disabled: overrideText.trim().length === 0 }}
-                    style={[
-                      styles.primaryButton,
-                      {
-                        backgroundColor:
-                          overrideText.trim().length > 0
-                            ? theme.colors.primary
-                            : theme.colors.surfaceHigh,
-                        borderRadius: theme.radii.md,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        theme.typography.labelLarge,
-                        {
-                          color:
-                            overrideText.trim().length > 0
-                              ? theme.colors.onPrimary
-                              : theme.colors.textTertiary,
-                        },
-                      ]}
-                    >
-                      Reconcile
-                    </Text>
-                  </Pressable>
-                  <Pressable
+                  />
+                  <AppButton
+                    label="Cancel"
                     onPress={() => setShowPremiseFlipForm(false)}
-                    accessibilityRole="button"
+                    variant="outline"
                     accessibilityLabel="Cancel premise flip"
-                    style={[
-                      styles.outlineButton,
-                      {
-                        borderColor: theme.colors.border,
-                        borderRadius: theme.radii.md,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        theme.typography.labelMedium,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
-                      Cancel
-                    </Text>
-                  </Pressable>
+                  />
                 </View>
               </View>
             ) : (
               <>
                 {offline && (
                   <View style={styles.section}>
-                    <Text
-                      style={[
-                        theme.typography.labelSmall,
-                        { color: theme.colors.textSecondary },
-                      ]}
+                    <AppText
+                      variant="labelSmall"
+                      color={theme.colors.textSecondary}
                     >
                       Calibrated uncertainty:{" "}
                       {Math.round(offline.calibratedProbability * 100)}% (
                       {offline.calibratorAction} ·{" "}
                       {offline.calibratorLatencyMs.toFixed(2)} ms)
-                    </Text>
+                    </AppText>
 
                     {timingParts.length > 0 && (
-                      <Text
-                        style={[
-                          theme.typography.monoSmall,
-                          { color: theme.colors.textTertiary },
-                        ]}
+                      <AppText
+                        variant="monoSmall"
+                        color={theme.colors.textTertiary}
                       >
                         {timingParts.join(" · ")}
-                      </Text>
+                      </AppText>
                     )}
 
                     {offline.isReconciled &&
                       offline.changeSummary &&
                       offline.changeSummary.length > 0 && (
-                        <Text
-                          style={[
-                            theme.typography.bodySmall,
-                            { color: theme.colors.textPrimary },
-                          ]}
-                        >
+                        <AppText variant="bodySmall">
                           {offline.changeSummary}
-                        </Text>
+                        </AppText>
                       )}
                   </View>
                 )}
 
                 {offline && offline.checks.length > 0 && (
                   <View style={styles.section}>
-                    <Text
-                      style={[
-                        theme.typography.titleSmall,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
+                    <AppText variant="titleSmall">
                       Privacy Firewall ({offline.checks.length})
-                    </Text>
+                    </AppText>
 
                     {offline.checks.map((check) => {
                       const allowed = check.allowedByPrivacyGate;
@@ -427,34 +289,22 @@ export function MessageDetailsModal({
                             },
                           ]}
                         >
-                          <Text
-                            style={[
-                              theme.typography.monoSmall,
-                              { color: cardFg, fontWeight: "600" },
-                            ]}
-                          >
+                          <AppText variant="monoSmall" color={cardFg} weight="600">
                             [{statusTag}] {check.id} · &ldquo;{check.query}&rdquo;
-                          </Text>
+                          </AppText>
 
-                          <Text
-                            style={[
-                              theme.typography.labelSmall,
-                              { color: cardFg },
-                            ]}
-                          >
+                          <AppText variant="labelSmall" color={cardFg}>
                             {check.checkType} · {check.invalidationScope} · status:{" "}
                             {check.status}
-                          </Text>
+                          </AppText>
 
                           {check.blockReasons.length > 0 && (
-                            <Text
-                              style={[
-                                theme.typography.labelSmall,
-                                { color: theme.colors.dangerFg },
-                              ]}
+                            <AppText
+                              variant="labelSmall"
+                              color={theme.colors.dangerFg}
                             >
                               Blocked before network: {check.blockReasons.join(", ")}
-                            </Text>
+                            </AppText>
                           )}
 
                           {check.evidence.map((ev, idx) => (
@@ -468,22 +318,13 @@ export function MessageDetailsModal({
                                 },
                               ]}
                             >
-                              <Text
-                                style={[
-                                  theme.typography.labelSmall,
-                                  { color: theme.colors.textPrimary },
-                                ]}
-                              >
-                                {ev.title}
-                              </Text>
-                              <Text
-                                style={[
-                                  theme.typography.bodySmall,
-                                  { color: theme.colors.textSecondary },
-                                ]}
+                              <AppText variant="labelSmall">{ev.title}</AppText>
+                              <AppText
+                                variant="bodySmall"
+                                color={theme.colors.textSecondary}
                               >
                                 {ev.snippet}
-                              </Text>
+                              </AppText>
                             </View>
                           ))}
                         </View>
@@ -494,14 +335,7 @@ export function MessageDetailsModal({
 
                 {offline && offline.diffLines.length > 0 && (
                   <View style={styles.section}>
-                    <Text
-                      style={[
-                        theme.typography.titleSmall,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
-                      Before / After Changes
-                    </Text>
+                    <AppText variant="titleSmall">Before / After Changes</AppText>
                     <View
                       style={[
                         styles.diffContainer,
@@ -536,11 +370,9 @@ export function MessageDetailsModal({
                             key={`diff-${idx}`}
                             style={[styles.diffLine, { backgroundColor: rowBg }]}
                           >
-                            <Text
-                              style={[theme.typography.monoSmall, { color: rowFg }]}
-                            >
+                            <AppText variant="monoSmall" color={rowFg}>
                               {prefix} {line.text}
-                            </Text>
+                            </AppText>
                           </View>
                         );
                       })}
@@ -550,38 +382,18 @@ export function MessageDetailsModal({
 
                 {turn.citations.length > 0 && (
                   <View style={styles.section}>
-                    <Text
-                      style={[
-                        theme.typography.titleSmall,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
-                      Sources
-                    </Text>
+                    <AppText variant="titleSmall">Sources</AppText>
                     <View style={styles.chipWrap}>
                       {turn.citations.map((citation) => (
-                        <Pressable
+                        <AppChip
                           key={citation.url}
+                          label={`[${citation.index}] ${citation.domain || citation.title}`}
                           onPress={() => handleOpenCitation(citation.url)}
+                          tone="surface"
+                          labelVariant="labelSmall"
+                          labelColor={theme.colors.primary}
                           accessibilityRole="link"
-                          style={[
-                            styles.sourceChip,
-                            {
-                              backgroundColor: theme.colors.surfaceHigh,
-                              borderRadius: theme.radii.pill,
-                            },
-                          ]}
-                        >
-                          <Text
-                            numberOfLines={2}
-                            style={[
-                              theme.typography.labelSmall,
-                              { color: theme.colors.primary },
-                            ]}
-                          >
-                            [{citation.index}] {citation.domain || citation.title}
-                          </Text>
-                        </Pressable>
+                        />
                       ))}
                     </View>
                   </View>
@@ -590,15 +402,13 @@ export function MessageDetailsModal({
                 {turn.warnings.length > 0 && (
                   <View style={styles.section}>
                     {turn.warnings.map((warning, idx) => (
-                      <Text
+                      <AppText
                         key={`warn-${idx}`}
-                        style={[
-                          theme.typography.bodySmall,
-                          { color: theme.colors.textSecondary },
-                        ]}
+                        variant="bodySmall"
+                        color={theme.colors.textSecondary}
                       >
                         Note: {warning}
-                      </Text>
+                      </AppText>
                     ))}
                   </View>
                 )}
@@ -612,97 +422,45 @@ export function MessageDetailsModal({
 
                 <View style={styles.actionRow}>
                   {canRetrySync && (
-                    <Pressable
+                    <AppButton
+                      label="Retry Sync"
                       onPress={() => {
                         onClose();
                         onRetrySync(turn.id);
                       }}
                       disabled={isQueryRunning || !isOnline}
-                      style={[
-                        styles.outlineButton,
-                        {
-                          borderColor: theme.colors.border,
-                          opacity: isQueryRunning || !isOnline ? 0.5 : 1,
-                          borderRadius: theme.radii.md,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          theme.typography.labelMedium,
-                          { color: theme.colors.textPrimary },
-                        ]}
-                      >
-                        Retry Sync
-                      </Text>
-                    </Pressable>
+                      variant="outline"
+                    />
                   )}
 
                   {firstCheck && !offline?.isSyncing && (
-                    <Pressable
+                    <AppButton
+                      label="Test Premise Flip"
                       onPress={() => setShowPremiseFlipForm(true)}
                       disabled={isQueryRunning}
-                      style={[
-                        styles.outlineButton,
-                        {
-                          borderColor: theme.colors.border,
-                          opacity: isQueryRunning ? 0.5 : 1,
-                          borderRadius: theme.radii.md,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          theme.typography.labelMedium,
-                          { color: theme.colors.textPrimary },
-                        ]}
-                      >
-                        Test Premise Flip
-                      </Text>
-                    </Pressable>
+                      variant="outline"
+                    />
                   )}
 
                   {!isQueryRunning && (
                     <>
-                      <Pressable
+                      <AppButton
+                        label="Regenerate"
                         onPress={() => {
                           onClose();
                           onRegenerate(turn.id);
                         }}
-                        style={[
-                          styles.outlineButton,
-                          {
-                            borderColor: theme.colors.border,
-                            borderRadius: theme.radii.md,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            theme.typography.labelMedium,
-                            { color: theme.colors.textPrimary },
-                          ]}
-                        >
-                          Regenerate
-                        </Text>
-                      </Pressable>
+                        variant="outline"
+                      />
 
-                      <Pressable
+                      <AppButton
+                        label="Delete"
                         onPress={() => {
                           onClose();
                           onDelete(turn.id);
                         }}
-                        style={styles.textButton}
-                      >
-                        <Text
-                          style={[
-                            theme.typography.labelMedium,
-                            { color: theme.colors.dangerDot },
-                          ]}
-                        >
-                          Delete
-                        </Text>
-                      </Pressable>
+                        variant="dangerText"
+                      />
                     </>
                   )}
                 </View>
@@ -719,9 +477,6 @@ const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: "flex-end",
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
   },
   sheet: {
     maxHeight: "86%",
@@ -750,17 +505,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexWrap: "wrap",
     gap: 8,
-  },
-  badgePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  closeButton: {
-    width: TOUCH_TARGETS.minSize,
-    height: TOUCH_TARGETS.minSize,
-    borderRadius: TOUCH_TARGETS.minSize / 2,
-    alignItems: "center",
-    justifyContent: "center",
   },
   scroll: {
     flexGrow: 0,
@@ -797,20 +541,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
   },
-  sourceChip: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    maxWidth: "100%",
-  },
-  selectorChip: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderWidth: 1,
-  },
   divider: {
     height: StyleSheet.hairlineWidth,
   },
@@ -819,30 +549,5 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
-  },
-  primaryButton: {
-    minHeight: TOUCH_TARGETS.comfortableSize,
-    justifyContent: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-  },
-  outlineButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-  },
-  textButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  overrideInput: {
-    borderWidth: 1,
-    minHeight: 104,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
   },
 });

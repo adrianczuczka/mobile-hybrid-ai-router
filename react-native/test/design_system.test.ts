@@ -127,7 +127,7 @@ test("light and dark palettes satisfy WCAG 2.2 AA text (4.5:1) and control borde
   assertThemeContrast("DARK_COLORS", DARK_COLORS);
 });
 
-test("UI components use theme typography tokens with no raw fontSize overrides or disabled font scaling", () => {
+test("UI screens compose shared primitives with no raw fontSize, Pressable, or disabled font scaling", () => {
   const tsxFiles = fs
     .readdirSync(UI_DIR)
     .filter((file) => file.endsWith(".tsx"))
@@ -139,12 +139,21 @@ test("UI components use theme typography tokens with no raw fontSize overrides o
     assert.equal(
       /\bfontSize\s*:/.test(source),
       false,
-      `${file} contains a raw fontSize literal – use theme.typography.* instead`,
+      `${file} contains a raw fontSize literal – use theme.typography.* or AppText instead`,
     );
     assert.equal(
       /allowFontScaling\s*=\s*\{\s*false\s*\}/.test(source),
       false,
       `${file} disables Dynamic Type / system font scaling`,
     );
+    if (file !== "primitives.tsx") {
+      assert.equal(
+        /<(?:Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback)\b/.test(
+          source,
+        ),
+        false,
+        `${file} uses a raw touchable directly – compose AppButton, AppIconButton, AppChip, or ModalBackdrop from primitives.tsx instead`,
+      );
+    }
   }
 });

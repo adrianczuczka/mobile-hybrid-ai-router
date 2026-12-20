@@ -9,18 +9,23 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { ModelCatalog, type EngineState } from "../engine/LocalLlmEngine";
-import { TOUCH_TARGETS, useAppTheme } from "./theme";
+import {
+  AppButton,
+  AppChip,
+  AppIconButton,
+  AppInput,
+  AppText,
+  ModalBackdrop,
+} from "./primitives";
+import { useAppTheme } from "./theme";
 import type { ModelItemView, RuntimeMode } from "./types";
 
 export interface ModelsSettingsModalProps {
@@ -121,8 +126,7 @@ export function ModelsSettingsModal({
         style={styles.modalRoot}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: theme.colors.scrim }]}
+        <ModalBackdrop
           onPress={onClose}
           accessibilityLabel="Close models and settings"
         />
@@ -148,44 +152,22 @@ export function ModelsSettingsModal({
 
           <View style={styles.headerRow}>
             <View style={styles.headerTitleCol}>
-              <Text
-                accessibilityRole="header"
-                style={[
-                  theme.typography.headlineSmall,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
+              <AppText variant="headlineSmall" accessibilityRole="header">
                 Models &amp; Settings
-              </Text>
-              <Text
+              </AppText>
+              <AppText
+                variant="bodySmall"
+                color={theme.colors.textSecondary}
                 numberOfLines={2}
-                style={[
-                  theme.typography.bodySmall,
-                  { color: theme.colors.textSecondary },
-                ]}
               >
                 {formatActiveEngineSummary(engineState)}
-              </Text>
+              </AppText>
             </View>
-            <Pressable
+            <AppIconButton
+              icon="×"
               onPress={onClose}
-              hitSlop={TOUCH_TARGETS.compactHitSlop}
-              accessibilityRole="button"
               accessibilityLabel="Close"
-              style={[
-                styles.closeButton,
-                { backgroundColor: theme.colors.surfaceHigh },
-              ]}
-            >
-              <Text
-                style={[
-                  theme.typography.titleMedium,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
-                ×
-              </Text>
-            </Pressable>
+            />
           </View>
 
           <ScrollView
@@ -205,14 +187,9 @@ export function ModelsSettingsModal({
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.dangerFg },
-                  ]}
-                >
+                <AppText variant="bodySmall" color={theme.colors.dangerFg}>
                   {actionError}
-                </Text>
+                </AppText>
               </View>
             )}
 
@@ -227,27 +204,18 @@ export function ModelsSettingsModal({
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.onPrimaryContainer },
-                  ]}
+                <AppText
+                  variant="bodySmall"
+                  color={theme.colors.onPrimaryContainer}
                 >
                   {actionNotice}
-                </Text>
+                </AppText>
               </View>
             )}
 
             {/* Runtime selector */}
             <View style={styles.section}>
-              <Text
-                style={[
-                  theme.typography.titleSmall,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
-                Local Runtime
-              </Text>
+              <AppText variant="titleSmall">Local Runtime</AppText>
               <View style={styles.runtimeRow}>
                 {(
                   [
@@ -260,74 +228,29 @@ export function ModelsSettingsModal({
                       label: "llama-server HTTP",
                     },
                   ] as const
-                ).map((item) => {
-                  const selected = runtimeMode === item.id;
-                  return (
-                    <Pressable
-                      key={item.id}
-                      onPress={() => onSelectRuntime(item.id)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.runtimeChip,
-                        {
-                          backgroundColor: selected
-                            ? theme.colors.primaryContainer
-                            : theme.colors.surfaceLow,
-                          borderColor: selected
-                            ? theme.colors.primary
-                            : theme.colors.borderSubtle,
-                          borderRadius: theme.radii.pill,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          theme.typography.labelMedium,
-                          {
-                            color: selected
-                              ? theme.colors.onPrimaryContainer
-                              : theme.colors.textSecondary,
-                          },
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                ).map((item) => (
+                  <AppChip
+                    key={item.id}
+                    label={item.label}
+                    onPress={() => onSelectRuntime(item.id)}
+                    selected={runtimeMode === item.id}
+                    bordered
+                    accessibilityRole="radio"
+                  />
+                ))}
               </View>
             </View>
 
             {/* On-device model cards */}
             <View style={styles.section}>
               <View style={styles.sectionTitleRow}>
-                <Text
-                  style={[
-                    theme.typography.titleSmall,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  On-Device Models
-                </Text>
-                <View
-                  style={[
-                    styles.accelPill,
-                    {
-                      backgroundColor: theme.colors.surfaceHigh,
-                      borderRadius: theme.radii.pill,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelSmall,
-                      { color: theme.colors.textSecondary },
-                    ]}
-                  >
-                    {accelBadge}
-                  </Text>
-                </View>
+                <AppText variant="titleSmall">On-Device Models</AppText>
+                <AppChip
+                  label={accelBadge}
+                  tone="surface"
+                  size="compact"
+                  labelColor={theme.colors.textSecondary}
+                />
               </View>
 
               {models.map((item) => {
@@ -366,71 +289,48 @@ export function ModelsSettingsModal({
                             },
                           ]}
                         >
-                          <Text
-                            style={[
-                              theme.typography.labelSmall,
-                              {
-                                color: isFastMobile
-                                  ? theme.colors.onPrimary
-                                  : theme.colors.textPrimary,
-                              },
-                            ]}
+                          <AppText
+                            variant="labelSmall"
+                            color={
+                              isFastMobile
+                                ? theme.colors.onPrimary
+                                : theme.colors.textPrimary
+                            }
                           >
                             {roleTag}
-                          </Text>
+                          </AppText>
                         </View>
                       </View>
 
                       {item.isLoaded && (
-                        <View
-                          style={[
-                            styles.rolePill,
-                            {
-                              backgroundColor: theme.colors.verifiedBg,
-                              borderRadius: theme.radii.pill,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              theme.typography.labelSmall,
-                              { color: theme.colors.verifiedFg, fontWeight: "600" },
-                            ]}
-                          >
-                            Active
-                          </Text>
-                        </View>
+                        <AppChip
+                          label="Active"
+                          tone="verified"
+                          size="compact"
+                          labelWeight="600"
+                        />
                       )}
                     </View>
 
-                    <Text
-                      style={[
-                        theme.typography.titleSmall,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
+                    <AppText variant="titleSmall">
                       {item.spec.displayName}
-                    </Text>
+                    </AppText>
 
-                    <Text
-                      style={[
-                        theme.typography.labelSmall,
-                        { color: theme.colors.textSecondary },
-                      ]}
+                    <AppText
+                      variant="labelSmall"
+                      color={theme.colors.textSecondary}
                     >
                       {formatSizeGb(item.spec.expectedSizeBytes)} ·{" "}
                       {item.spec.quantization} · Min {item.spec.minFreeRamMb} MB
                       free RAM · Keyless GGUF
-                    </Text>
+                    </AppText>
 
-                    <Text
-                      style={[
-                        theme.typography.bodySmall,
-                        { color: theme.colors.textSecondary },
-                      ]}
+                    <AppText
+                      variant="bodySmall"
+                      color={theme.colors.textSecondary}
                     >
                       {item.spec.subtitle}
-                    </Text>
+                    </AppText>
 
                     {runtimeMode === "llama_rn" && (
                       <>
@@ -460,214 +360,102 @@ export function ModelsSettingsModal({
                                 ]}
                               />
                             </View>
-                            <Text
-                              style={[
-                                theme.typography.labelSmall,
-                                { color: theme.colors.textSecondary },
-                              ]}
+                            <AppText
+                              variant="labelSmall"
+                              color={theme.colors.textSecondary}
                             >
                               Downloading… {Math.round(item.downloadProgress * 100)}%
-                            </Text>
+                            </AppText>
                           </View>
                         )}
 
                         <View style={styles.modelActionsRow}>
                           {item.isDownloading ? (
-                            <Pressable
+                            <AppButton
+                              label="Cancel"
                               onPress={() => onCancelDownload(item.spec.id)}
-                              accessibilityRole="button"
+                              variant="outline"
                               accessibilityLabel={`Cancel downloading ${item.spec.displayName}`}
-                              style={[
-                                styles.outlineButton,
-                                {
-                                  borderColor: theme.colors.border,
-                                  borderRadius: theme.radii.sm,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  theme.typography.labelMedium,
-                                  { color: theme.colors.textPrimary },
-                                ]}
-                              >
-                                Cancel
-                              </Text>
-                            </Pressable>
+                            />
                           ) : !item.isInstalled ? (
-                            <Pressable
+                            <AppButton
+                              label={`Download (${formatSizeGb(item.spec.expectedSizeBytes)})`}
                               onPress={() => onDownloadModel(item.spec.id)}
-                              accessibilityRole="button"
+                              variant="primary"
                               accessibilityLabel={`Download ${item.spec.displayName}`}
-                              style={[
-                                styles.primaryButton,
-                                {
-                                  backgroundColor: theme.colors.primary,
-                                  borderRadius: theme.radii.sm,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  theme.typography.labelLarge,
-                                  { color: theme.colors.onPrimary },
-                                ]}
-                              >
-                                Download ({formatSizeGb(item.spec.expectedSizeBytes)})
-                              </Text>
-                            </Pressable>
+                            />
                           ) : item.isLoading ? (
                             <ActivityIndicator
                               size="small"
                               color={theme.colors.primary}
                             />
                           ) : item.isLoaded ? (
-                            <Pressable
+                            <AppButton
+                              label="Unload"
                               onPress={onUnloadModel}
-                              accessibilityRole="button"
+                              variant="outline"
                               accessibilityLabel={`Unload ${item.spec.displayName}`}
-                              style={[
-                                styles.outlineButton,
-                                {
-                                  borderColor: theme.colors.border,
-                                  borderRadius: theme.radii.sm,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  theme.typography.labelMedium,
-                                  { color: theme.colors.textPrimary },
-                                ]}
-                              >
-                                Unload
-                              </Text>
-                            </Pressable>
+                            />
                           ) : (
-                            <Pressable
+                            <AppButton
+                              label={`Load on ${accelBadge}`}
                               onPress={() => onLoadLocalModel(item.spec.id)}
-                              accessibilityRole="button"
+                              variant="primary"
                               accessibilityLabel={`Load ${item.spec.displayName} on ${accelBadge}`}
-                              style={[
-                                styles.primaryButton,
-                                {
-                                  backgroundColor: theme.colors.primary,
-                                  borderRadius: theme.radii.sm,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  theme.typography.labelLarge,
-                                  { color: theme.colors.onPrimary },
-                                ]}
-                              >
-                                Load on {accelBadge}
-                              </Text>
-                            </Pressable>
+                            />
                           )}
 
                           {item.isInstalled && !item.isDownloading && (
-                            <Pressable
+                            <AppButton
+                              label="Delete"
                               onPress={() => onDeleteModel(item.spec.id)}
-                              accessibilityRole="button"
+                              variant="outline"
+                              textColor={theme.colors.dangerDot}
                               accessibilityLabel={`Delete ${item.spec.displayName}`}
-                              style={[
-                                styles.outlineButton,
-                                {
-                                  borderColor: theme.colors.border,
-                                  borderRadius: theme.radii.sm,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  theme.typography.labelMedium,
-                                  { color: theme.colors.dangerDot },
-                                ]}
-                              >
-                                Delete
-                              </Text>
-                            </Pressable>
+                            />
                           )}
 
-                          <Pressable
+                          <AppButton
+                            label={
+                              expandedPaths[item.spec.id]
+                                ? "Hide path"
+                                : "Custom path"
+                            }
                             onPress={() =>
                               setExpandedPaths((prev) => ({
                                 ...prev,
                                 [item.spec.id]: !prev[item.spec.id],
                               }))
                             }
-                            accessibilityRole="button"
+                            variant="outline"
+                            textColor={theme.colors.textSecondary}
                             accessibilityLabel={`Toggle custom file path for ${item.spec.displayName}`}
-                            style={[
-                              styles.outlineButton,
-                              {
-                                borderColor: theme.colors.border,
-                                borderRadius: theme.radii.sm,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                theme.typography.labelMedium,
-                                { color: theme.colors.textSecondary },
-                              ]}
-                            >
-                              {expandedPaths[item.spec.id]
-                                ? "Hide path"
-                                : "Custom path"}
-                            </Text>
-                          </Pressable>
+                          />
                         </View>
 
                         {expandedPaths[item.spec.id] && (
                           <View style={styles.customPathBox}>
-                            <TextInput
+                            <AppInput
                               value={item.localPath}
                               onChangeText={(text) =>
                                 onUpdateModelPath(item.spec.id, text)
                               }
                               placeholder={`Local path to ${item.spec.fileName}`}
-                              placeholderTextColor={theme.colors.textTertiary}
                               accessibilityLabel={`Local GGUF file path for ${item.spec.displayName}`}
+                              variant="monoSmall"
                               autoCapitalize="none"
                               autoCorrect={false}
-                              style={[
-                                theme.typography.monoSmall,
-                                styles.inputField,
-                                {
-                                  color: theme.colors.textPrimary,
-                                  backgroundColor: theme.colors.surfaceLowest,
-                                  borderColor: theme.colors.border,
-                                  borderRadius: theme.radii.sm,
-                                },
-                              ]}
                             />
-                            <Pressable
+                            <AppButton
+                              label="Copy GGUF URL"
                               onPress={() =>
                                 void handleCopyDownloadUrl(item.spec.downloadUrl)
                               }
-                              accessibilityRole="button"
+                              variant="outline"
+                              textColor={theme.colors.textSecondary}
                               accessibilityLabel={`Copy GGUF URL for ${item.spec.displayName}`}
-                              style={[
-                                styles.outlineButton,
-                                {
-                                  borderColor: theme.colors.border,
-                                  borderRadius: theme.radii.sm,
-                                  alignSelf: "flex-start",
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  theme.typography.labelMedium,
-                                  { color: theme.colors.textSecondary },
-                                ]}
-                              >
-                                Copy GGUF URL
-                              </Text>
-                            </Pressable>
+                              style={styles.alignStart}
+                            />
                           </View>
                         )}
                       </>
@@ -689,138 +477,67 @@ export function ModelsSettingsModal({
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    theme.typography.titleSmall,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
+                <AppText variant="titleSmall">
                   llama-server HTTP Connection
-                </Text>
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
+                </AppText>
+                <AppText variant="bodySmall" color={theme.colors.textSecondary}>
                   Connect to a host llama-server with --reasoning-budget 0. Use
                   http://127.0.0.1:8080/v1 on iOS Simulator or after adb reverse
                   tcp:8080 tcp:8080 on Android.
-                </Text>
+                </AppText>
 
-                <TextInput
+                <AppInput
                   value={llamaServerUrl}
                   onChangeText={onLlamaServerUrlChange}
                   placeholder="http://127.0.0.1:8080/v1"
-                  placeholderTextColor={theme.colors.textTertiary}
+                  accessibilityLabel="llama-server HTTP endpoint URL"
+                  variant="monoSmall"
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="url"
-                  style={[
-                    theme.typography.monoSmall,
-                    styles.inputField,
-                    {
-                      color: theme.colors.textPrimary,
-                      backgroundColor: theme.colors.surfaceLowest,
-                      borderColor: theme.colors.border,
-                      borderRadius: theme.radii.sm,
-                    },
-                  ]}
                 />
 
                 <View style={styles.runtimeRow}>
                   {ModelCatalog.ALL.map((spec) => {
-                    const selected = llamaServerModelId === spec.id;
                     const shortName =
                       spec.id === ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id
                         ? "Qwen3-1.7B"
                         : "Qwen3-4B";
                     return (
-                      <Pressable
+                      <AppChip
                         key={spec.id}
+                        label={shortName}
                         onPress={() => onSelectLlamaServerModelId(spec.id)}
-                        style={[
-                          styles.runtimeChip,
-                          {
-                            backgroundColor: selected
-                              ? theme.colors.primaryContainer
-                              : theme.colors.surfaceLowest,
-                            borderColor: selected
-                              ? theme.colors.primary
-                              : theme.colors.borderSubtle,
-                            borderRadius: theme.radii.pill,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            theme.typography.labelSmall,
-                            {
-                              color: selected
-                                ? theme.colors.onPrimaryContainer
-                                : theme.colors.textSecondary,
-                            },
-                          ]}
-                        >
-                          {shortName}
-                        </Text>
-                      </Pressable>
+                        selected={llamaServerModelId === spec.id}
+                        bordered
+                        accessibilityRole="radio"
+                      />
                     );
                   })}
                 </View>
 
                 <View style={styles.modelActionsRow}>
-                  <Pressable
-                    onPress={onConnectLlamaServer}
-                    disabled={isHttpLoading}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isHttpConnected ? "Reconnect llama-server" : "Connect llama-server"
-                    }
-                    accessibilityState={{ disabled: isHttpLoading }}
-                    style={[
-                      styles.primaryButton,
-                      {
-                        backgroundColor: theme.colors.primary,
-                        opacity: isHttpLoading ? 0.6 : 1,
-                        borderRadius: theme.radii.sm,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        theme.typography.labelLarge,
-                        { color: theme.colors.onPrimary },
-                      ]}
-                    >
-                      {isHttpLoading
+                  <AppButton
+                    label={
+                      isHttpLoading
                         ? "Connecting..."
                         : isHttpConnected
                           ? "Reconnect llama-server"
-                          : "Connect llama-server"}
-                    </Text>
-                  </Pressable>
-                  <Pressable
+                          : "Connect llama-server"
+                    }
+                    onPress={onConnectLlamaServer}
+                    disabled={isHttpLoading}
+                    variant="primary"
+                    accessibilityLabel={
+                      isHttpConnected ? "Reconnect llama-server" : "Connect llama-server"
+                    }
+                  />
+                  <AppButton
+                    label="Disconnect"
                     onPress={onUnloadModel}
-                    accessibilityRole="button"
+                    variant="outline"
                     accessibilityLabel="Disconnect llama-server"
-                    style={[
-                      styles.outlineButton,
-                      {
-                        borderColor: theme.colors.border,
-                        borderRadius: theme.radii.sm,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        theme.typography.labelMedium,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
-                      Disconnect
-                    </Text>
-                  </Pressable>
+                  />
                 </View>
               </View>
             )}
@@ -835,23 +552,13 @@ export function ModelsSettingsModal({
             {/* Review checks before sending Switch */}
             <View style={styles.switchRow}>
               <View style={styles.switchTextCol}>
-                <Text
-                  style={[
-                    theme.typography.titleSmall,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
+                <AppText variant="titleSmall">
                   Review checks before sending
-                </Text>
-                <Text
-                  style={[
-                    theme.typography.bodySmall,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
+                </AppText>
+                <AppText variant="bodySmall" color={theme.colors.textSecondary}>
                   Require explicit approval before blinded offline checks sync
                   when you reconnect.
-                </Text>
+                </AppText>
               </View>
               <Switch
                 value={reviewChecksBeforeSend}
@@ -872,18 +579,13 @@ export function ModelsSettingsModal({
               ]}
             />
 
-            <Text
-              style={[
-                theme.typography.labelSmall,
-                { color: theme.colors.textTertiary },
-              ]}
-            >
+            <AppText variant="labelSmall" color={theme.colors.textTertiary}>
               Calibrator:{" "}
               {calibratorLoaded
                 ? "v12_grpo_q4km dual-branch active (< 1 ms on-device)"
                 : "fallback heuristic"}
               {" · "}Privacy Firewall: fail-closed on-device
-            </Text>
+            </AppText>
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
@@ -895,9 +597,6 @@ const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: "flex-end",
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
   },
   sheet: {
     maxHeight: "90%",
@@ -924,13 +623,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  closeButton: {
-    width: TOUCH_TARGETS.minSize,
-    height: TOUCH_TARGETS.minSize,
-    borderRadius: TOUCH_TARGETS.minSize / 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   scroll: {
     flexGrow: 0,
   },
@@ -950,21 +642,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  accelPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
   runtimeRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-  },
-  runtimeChip: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
   },
   modelCard: {
     padding: 16,
@@ -1002,11 +683,8 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 4,
   },
-  inputField: {
-    borderWidth: 1,
-    minHeight: TOUCH_TARGETS.comfortableSize,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+  alignStart: {
+    alignSelf: "flex-start",
   },
   modelActionsRow: {
     flexDirection: "row",
@@ -1014,19 +692,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     marginTop: 2,
-  },
-  primaryButton: {
-    minHeight: TOUCH_TARGETS.comfortableSize,
-    justifyContent: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-  },
-  outlineButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
   },
   serverBox: {
     padding: 14,

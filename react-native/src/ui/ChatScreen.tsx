@@ -11,10 +11,8 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from "react-native";
@@ -41,6 +39,7 @@ import {
   type OfflineDraftRecord,
 } from "../storage/OfflineDraftStore";
 import { ModelsSettingsModal } from "./ModelsSettingsModal";
+import { AppButton, AppChip, AppIconButton, AppText } from "./primitives";
 import { TurnCard } from "./TurnCard";
 import { TOUCH_TARGETS, useAppTheme } from "./theme";
 import {
@@ -774,16 +773,9 @@ export function ChatScreen(): React.JSX.Element {
           { backgroundColor: theme.colors.background },
         ]}
       >
-        <Text
-          numberOfLines={1}
-          accessibilityRole="header"
-          style={[
-            theme.typography.titleMedium,
-            { color: theme.colors.textPrimary },
-          ]}
-        >
+        <AppText variant="titleMedium" numberOfLines={1} accessibilityRole="header">
           Offline-First
-        </Text>
+        </AppText>
 
         <View style={styles.topActions}>
           {/* Quiet connectivity dot – shows "Offline" label only when offline */}
@@ -806,62 +798,29 @@ export function ChatScreen(): React.JSX.Element {
               ]}
             />
             {!isOnline && (
-              <Text
-                style={[
-                  theme.typography.labelSmall,
-                  { color: theme.colors.textPrimary, fontWeight: "600" },
-                ]}
-              >
+              <AppText variant="labelSmall" weight="600">
                 Offline
-              </Text>
+              </AppText>
             )}
           </View>
 
           {turns.length > 0 && (
-            <Pressable
+            <AppButton
+              label="+ New chat"
               onPress={handleNewChat}
-              accessibilityRole="button"
+              variant="surface"
+              shape="pill"
               accessibilityLabel="New chat"
-              style={[
-                styles.topBarButton,
-                {
-                  backgroundColor: theme.colors.surfaceLow,
-                  borderRadius: theme.radii.pill,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  theme.typography.labelMedium,
-                  { color: theme.colors.textPrimary },
-                ]}
-              >
-                + New chat
-              </Text>
-            </Pressable>
+            />
           )}
 
-          <Pressable
+          <AppButton
+            label="Settings"
             onPress={() => setSettingsOpen(true)}
-            accessibilityRole="button"
+            variant="surface"
+            shape="pill"
             accessibilityLabel="Models and Settings"
-            style={[
-              styles.topBarButton,
-              {
-                backgroundColor: theme.colors.surfaceLow,
-                borderRadius: theme.radii.pill,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                theme.typography.labelMedium,
-                { color: theme.colors.textPrimary },
-              ]}
-            >
-              Settings
-            </Text>
-          </Pressable>
+          />
         </View>
       </View>
 
@@ -872,76 +831,39 @@ export function ChatScreen(): React.JSX.Element {
         {/* Main conversation canvas or calm empty state */}
         {turns.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text
+            <AppText
+              variant="headlineSmall"
               accessibilityRole="header"
-              style={[
-                theme.typography.headlineSmall,
-                styles.centeredText,
-                { color: theme.colors.textPrimary },
-              ]}
+              style={styles.centeredText}
             >
               {isOnline ? "Ready offline" : "Working offline"}
-            </Text>
-            <Text
-              style={[
-                theme.typography.bodyMedium,
-                styles.centeredText,
-                { color: theme.colors.textSecondary },
-              ]}
+            </AppText>
+            <AppText
+              variant="bodyMedium"
+              color={theme.colors.textSecondary}
+              style={styles.centeredText}
             >
               Drafts stay private on your phone and update automatically once
               you reconnect.
-            </Text>
+            </AppText>
 
             {!isLocalLoaded && (
-              <Pressable
+              <AppButton
+                label="Load local model"
                 onPress={() => setSettingsOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Load local model"
-                style={[
-                  styles.tonalButton,
-                  {
-                    backgroundColor: theme.colors.primaryContainer,
-                    borderRadius: theme.radii.pill,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.labelLarge,
-                    { color: theme.colors.onPrimaryContainer },
-                  ]}
-                >
-                  Load local model
-                </Text>
-              </Pressable>
+                variant="tonal"
+                shape="pill"
+                style={styles.tonalButton}
+              />
             )}
 
             {queuedOfflineDraftCount > 0 && (
-              <Pressable
+              <AppChip
+                label={`Open saved offline ${queuedOfflineDraftCount === 1 ? "draft" : "drafts"} (${queuedOfflineDraftCount})`}
                 onPress={() => void handleOpenSavedDrafts()}
-                accessibilityRole="button"
-                accessibilityLabel={`Open saved offline ${queuedOfflineDraftCount === 1 ? "draft" : "drafts"} (${queuedOfflineDraftCount})`}
-                style={[
-                  styles.savedDraftsChip,
-                  {
-                    backgroundColor: theme.colors.surfaceLow,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radii.pill,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.labelMedium,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  Open saved offline{" "}
-                  {queuedOfflineDraftCount === 1 ? "draft" : "drafts"} (
-                  {queuedOfflineDraftCount})
-                </Text>
-              </Pressable>
+                bordered
+                style={styles.savedDraftsChip}
+              />
             )}
           </View>
         ) : (
@@ -987,14 +909,9 @@ export function ChatScreen(): React.JSX.Element {
                 },
               ]}
             >
-              <Text
-                style={[
-                  theme.typography.labelSmall,
-                  { color: theme.colors.background },
-                ]}
-              >
+              <AppText variant="labelSmall" color={theme.colors.background}>
                 {feedbackToast}
-              </Text>
+              </AppText>
             </View>
           </View>
         )}
@@ -1008,29 +925,12 @@ export function ChatScreen(): React.JSX.Element {
             style={styles.suggestionsScroll}
           >
             {QUICK_SUGGESTIONS.map((item) => (
-              <Pressable
+              <AppChip
                 key={item.label}
+                label={item.label}
                 onPress={() => void submitPrompt(item.prompt)}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                style={[
-                  styles.suggestionChip,
-                  {
-                    backgroundColor: theme.colors.surfaceLow,
-                    borderColor: theme.colors.borderSubtle,
-                    borderRadius: theme.radii.pill,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.labelMedium,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
+                bordered
+              />
             ))}
           </ScrollView>
         )}
@@ -1071,55 +971,32 @@ export function ChatScreen(): React.JSX.Element {
               ]}
             />
             {isQueryRunning ? (
-              <Pressable
+              <AppIconButton
+                icon="×"
                 onPress={handleCancelQuery}
-                accessibilityRole="button"
                 accessibilityLabel="Cancel generation"
-                style={[
-                  styles.sendButton,
-                  { backgroundColor: theme.colors.dangerDot },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.titleMedium,
-                    { color: theme.colors.surfaceLowest },
-                  ]}
-                >
-                  ×
-                </Text>
-              </Pressable>
+                size="comfortable"
+                backgroundColor={theme.colors.dangerDot}
+                iconColor={theme.colors.surfaceLowest}
+              />
             ) : (
-              <Pressable
+              <AppIconButton
+                icon="↑"
                 onPress={() => void submitPrompt()}
                 disabled={promptInput.trim().length === 0}
-                accessibilityRole="button"
                 accessibilityLabel="Send prompt"
-                accessibilityState={{ disabled: promptInput.trim().length === 0 }}
-                style={[
-                  styles.sendButton,
-                  {
-                    backgroundColor:
-                      promptInput.trim().length > 0
-                        ? theme.colors.primary
-                        : theme.colors.surfaceHighest,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.titleMedium,
-                    {
-                      color:
-                        promptInput.trim().length > 0
-                          ? theme.colors.onPrimary
-                          : theme.colors.textTertiary,
-                    },
-                  ]}
-                >
-                  ↑
-                </Text>
-              </Pressable>
+                size="comfortable"
+                backgroundColor={
+                  promptInput.trim().length > 0
+                    ? theme.colors.primary
+                    : theme.colors.surfaceHighest
+                }
+                iconColor={
+                  promptInput.trim().length > 0
+                    ? theme.colors.onPrimary
+                    : theme.colors.textTertiary
+                }
+              />
             )}
           </View>
         </View>
@@ -1186,12 +1063,6 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 999,
   },
-  topBarButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
   emptyState: {
     flex: 1,
     alignItems: "center",
@@ -1204,18 +1075,9 @@ const styles = StyleSheet.create({
   },
   tonalButton: {
     marginTop: 6,
-    minHeight: TOUCH_TARGETS.comfortableSize,
-    justifyContent: "center",
-    paddingHorizontal: 22,
-    paddingVertical: 12,
   },
   savedDraftsChip: {
     marginTop: 4,
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
   },
   listContent: {
     paddingHorizontal: 16,
@@ -1240,13 +1102,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 8,
   },
-  suggestionChip: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
-  },
   composerOuter: {
     paddingHorizontal: 12,
     paddingTop: 6,
@@ -1267,12 +1122,5 @@ const styles = StyleSheet.create({
     maxHeight: 140,
     paddingTop: 10,
     paddingBottom: 10,
-  },
-  sendButton: {
-    width: TOUCH_TARGETS.comfortableSize,
-    height: TOUCH_TARGETS.comfortableSize,
-    borderRadius: TOUCH_TARGETS.comfortableSize / 2,
-    alignItems: "center",
-    justifyContent: "center",
   },
 });

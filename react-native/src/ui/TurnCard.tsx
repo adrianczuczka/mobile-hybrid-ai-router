@@ -8,7 +8,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,6 +25,7 @@ import {
 } from "@hybrid-edge-ai/offline-first-core";
 import type { StoredCheckState } from "../storage/OfflineDraftStore";
 import { MessageDetailsModal } from "./MessageDetailsModal";
+import { AppButton, AppChip, AppText, type AppChipTone } from "./primitives";
 import { TOUCH_TARGETS, useAppTheme, type AppTheme } from "./theme";
 import {
   resolveStatusPill,
@@ -144,6 +144,18 @@ function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
   }
   flushParagraph();
   return out;
+}
+
+function resolveClaimChipTone(state: ClaimChipState): AppChipTone {
+  switch (state) {
+    case "verified":
+      return "verified";
+    case "blocked_privacy":
+      return "danger";
+    case "pending":
+    default:
+      return "pending";
+  }
 }
 
 function resolveClaimColors(
@@ -323,22 +335,13 @@ function AssistantProse({
                 >
                   {block.language || "code"}
                 </Text>
-                <Pressable
+                <AppButton
+                  label="Copy"
                   onPress={() => onCopyCode(block.code)}
-                  hitSlop={TOUCH_TARGETS.compactHitSlop}
-                  accessibilityRole="button"
+                  variant="ghost"
                   accessibilityLabel="Copy code"
-                  style={styles.codeCopyButton}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelMedium,
-                      { color: theme.colors.primary },
-                    ]}
-                  >
-                    Copy
-                  </Text>
-                </Pressable>
+                  textColor={theme.colors.primary}
+                />
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <Text
@@ -609,51 +612,20 @@ export function TurnCard({
                   </Text>
                 )}
               <View style={styles.bannerActions}>
-                <Pressable
+                <AppButton
+                  label="View diff"
                   onPress={() => setInspectorOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="View diff"
-                  style={[
-                    styles.bannerOutlineButton,
-                    {
-                      borderColor: theme.colors.dangerFg,
-                      borderRadius: theme.radii.sm,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelMedium,
-                      { color: theme.colors.dangerFg },
-                    ]}
-                  >
-                    View diff
-                  </Text>
-                </Pressable>
+                  variant="dangerOutline"
+                />
                 {turn.answer.trim().length > 0 && (
-                  <Pressable
+                  <AppButton
+                    label="Copy updated"
                     onPress={() =>
                       void handleCopyText(turn.answer, "Copied updated answer")
                     }
-                    accessibilityRole="button"
+                    variant="dangerSolid"
                     accessibilityLabel="Copy updated answer"
-                    style={[
-                      styles.bannerSolidButton,
-                      {
-                        backgroundColor: theme.colors.dangerFg,
-                        borderRadius: theme.radii.sm,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        theme.typography.labelMedium,
-                        { color: theme.colors.dangerBg },
-                      ]}
-                    >
-                      Copy updated
-                    </Text>
-                  </Pressable>
+                  />
                 )}
               </View>
             </View>
@@ -663,52 +635,23 @@ export function TurnCard({
         {(isUnverifiedMemory || isStale) && (
           <View style={styles.chipWrap}>
             {isUnverifiedMemory && (
-              <Pressable
+              <AppChip
+                label="Unverified memory · verify when online"
                 onPress={() => setInspectorOpen(true)}
-                hitSlop={TOUCH_TARGETS.compactHitSlop}
-                accessibilityRole="button"
+                tone="pending"
+                size="compact"
                 accessibilityLabel="Unverified memory, verify when online"
-                style={[
-                  styles.eyebrowChip,
-                  {
-                    backgroundColor: theme.colors.pendingBg,
-                    borderRadius: theme.radii.pill,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.labelSmall,
-                    { color: theme.colors.pendingFg },
-                  ]}
-                >
-                  Unverified memory · verify when online
-                </Text>
-              </Pressable>
+              />
             )}
             {isStale && (
-              <Pressable
+              <AppChip
+                label="Stale (>24h) · refresh when online"
                 onPress={() => setInspectorOpen(true)}
-                hitSlop={TOUCH_TARGETS.compactHitSlop}
-                accessibilityRole="button"
+                tone="stale"
+                size="compact"
+                labelWeight="600"
                 accessibilityLabel="Stale over 24 hours, refresh when online"
-                style={[
-                  styles.eyebrowChip,
-                  {
-                    backgroundColor: theme.colors.staleBg,
-                    borderRadius: theme.radii.pill,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    theme.typography.labelSmall,
-                    { color: theme.colors.staleFg, fontWeight: "600" },
-                  ]}
-                >
-                  Stale (&gt;24h) · refresh when online
-                </Text>
-              </Pressable>
+              />
             )}
           </View>
         )}
@@ -748,32 +691,15 @@ export function TurnCard({
           <View style={styles.chipWrap}>
             {checks.map((check) => {
               const resolved = resolveCheckChipState(check.id, checks);
-              const chipColors = resolveClaimColors(resolved.state, theme);
               return (
-                <Pressable
+                <AppChip
                   key={check.id}
+                  label={resolved.label}
                   onPress={() => setInspectorOpen(true)}
-                  hitSlop={TOUCH_TARGETS.compactHitSlop}
-                  accessibilityRole="button"
+                  tone={resolveClaimChipTone(resolved.state)}
+                  size="compact"
                   accessibilityLabel={`Inspect ${resolved.label}`}
-                  style={[
-                    styles.claimChip,
-                    {
-                      backgroundColor: chipColors.bg,
-                      borderRadius: theme.radii.pill,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      theme.typography.labelSmall,
-                      { color: chipColors.fg },
-                    ]}
-                  >
-                    {resolved.label}
-                  </Text>
-                </Pressable>
+                />
               );
             })}
           </View>
@@ -817,58 +743,19 @@ export function TurnCard({
                 </Text>
               ))}
               <View style={styles.bannerActions}>
-                <Pressable
+                <AppButton
+                  label={isOnline ? "Approve & Sync" : "Connect to Sync"}
                   onPress={() => onApproveOfflineSync(turn.id)}
                   disabled={!isOnline || isQueryRunning}
-                  accessibilityRole="button"
+                  variant="primary"
                   accessibilityLabel={isOnline ? "Approve and Sync" : "Connect to Sync"}
-                  accessibilityState={{ disabled: !isOnline || isQueryRunning }}
-                  style={[
-                    styles.approvalPrimaryButton,
-                    {
-                      backgroundColor:
-                        isOnline && !isQueryRunning
-                          ? theme.colors.primary
-                          : theme.colors.surfaceHighest,
-                      borderRadius: theme.radii.sm,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelMedium,
-                      {
-                        color:
-                          isOnline && !isQueryRunning
-                            ? theme.colors.onPrimary
-                            : theme.colors.textTertiary,
-                      },
-                    ]}
-                  >
-                    {isOnline ? "Approve & Sync" : "Connect to Sync"}
-                  </Text>
-                </Pressable>
-                <Pressable
+                />
+                <AppButton
+                  label="Inspect"
                   onPress={() => setInspectorOpen(true)}
-                  accessibilityRole="button"
+                  variant="outline"
                   accessibilityLabel="Inspect checks"
-                  style={[
-                    styles.approvalOutlineButton,
-                    {
-                      borderColor: theme.colors.border,
-                      borderRadius: theme.radii.sm,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelMedium,
-                      { color: theme.colors.textPrimary },
-                    ]}
-                  >
-                    Inspect
-                  </Text>
-                </Pressable>
+                />
               </View>
             </View>
           )}
@@ -887,40 +774,20 @@ export function TurnCard({
               },
             ]}
           >
-            <Text
-              style={[
-                theme.typography.bodySmall,
-                { color: theme.colors.dangerFg },
-              ]}
-            >
+            <AppText variant="bodySmall" color={theme.colors.dangerFg}>
               {turn.errorMessage}
-            </Text>
+            </AppText>
             {!turn.isStreaming && !isQueryRunning && (
               <View style={styles.bannerActions}>
                 {needsModelSetup && (
-                  <Pressable
+                  <AppButton
+                    label="Open Models"
                     onPress={onOpenModels}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open Models"
-                    style={[
-                      styles.bannerSolidButton,
-                      {
-                        backgroundColor: theme.colors.dangerFg,
-                        borderRadius: theme.radii.sm,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        theme.typography.labelMedium,
-                        { color: theme.colors.dangerBg },
-                      ]}
-                    >
-                      Open Models
-                    </Text>
-                  </Pressable>
+                    variant="dangerSolid"
+                  />
                 )}
-                <Pressable
+                <AppButton
+                  label="Retry"
                   onPress={() => {
                     if (offlineMeta && !offlineMeta.isReconciled) {
                       onRetrySync(turn.id);
@@ -928,25 +795,8 @@ export function TurnCard({
                       onRegenerate(turn.id);
                     }
                   }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Retry"
-                  style={[
-                    styles.bannerOutlineButton,
-                    {
-                      borderColor: theme.colors.dangerFg,
-                      borderRadius: theme.radii.sm,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      theme.typography.labelMedium,
-                      { color: theme.colors.dangerFg },
-                    ]}
-                  >
-                    Retry
-                  </Text>
-                </Pressable>
+                  variant="dangerOutline"
+                />
               </View>
             )}
           </View>
@@ -955,53 +805,30 @@ export function TurnCard({
         {/* Quiet single status pill + subtle Copy action */}
         {!turn.isStreaming && (
           <View style={styles.footerRow}>
-            <Pressable
+            <AppChip
+              label={`${statusPill.label} ›`}
               onPress={() => setInspectorOpen(true)}
-              hitSlop={TOUCH_TARGETS.compactHitSlop}
-              accessibilityRole="button"
+              tone="neutral"
+              size="standard"
+              leadingDotColor={dotColor}
+              labelVariant="labelSmall"
+              labelColor={theme.colors.textSecondary}
               accessibilityLabel={`Open details: ${statusPill.label}`}
-              style={[
-                styles.statusPill,
-                {
-                  backgroundColor: theme.colors.surfaceLow,
-                  borderRadius: theme.radii.pill,
-                },
-              ]}
-            >
-              <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
-              <Text
-                numberOfLines={2}
-                style={[
-                  theme.typography.labelSmall,
-                  styles.statusPillLabel,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {statusPill.label} ›
-              </Text>
-            </Pressable>
+              style={styles.statusPillFlex}
+            />
 
             {turn.answer.trim().length > 0 && (
-              <Pressable
+              <AppButton
+                label={copiedFeedback ? "Copied ✓" : "Copy"}
                 onPress={() => void handleCopyText(turn.answer, "Copied")}
-                hitSlop={TOUCH_TARGETS.compactHitSlop}
-                accessibilityRole="button"
+                variant="ghost"
                 accessibilityLabel="Copy answer"
-                style={styles.copyButton}
-              >
-                <Text
-                  style={[
-                    theme.typography.labelMedium,
-                    {
-                      color: copiedFeedback
-                        ? theme.colors.primary
-                        : theme.colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {copiedFeedback ? "Copied ✓" : "Copy"}
-                </Text>
-              </Pressable>
+                textColor={
+                  copiedFeedback
+                    ? theme.colors.primary
+                    : theme.colors.textSecondary
+                }
+              />
             )}
           </View>
         )}
@@ -1062,36 +889,10 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 2,
   },
-  bannerOutlineButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-  },
-  bannerSolidButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
   chipWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-  },
-  eyebrowChip: {
-    minHeight: 36,
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  claimChip: {
-    minHeight: 36,
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    maxWidth: "100%",
   },
   unverifiedProseRow: {
     flexDirection: "row",
@@ -1135,15 +936,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingLeft: 14,
-    paddingRight: 6,
+    paddingRight: 4,
     minHeight: TOUCH_TARGETS.minSize,
-  },
-  codeCopyButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    minWidth: TOUCH_TARGETS.minSize,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 10,
   },
   codeBody: {
     padding: 14,
@@ -1153,48 +947,13 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 10,
   },
-  approvalPrimaryButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  approvalOutlineButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-  },
   footerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
   },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: TOUCH_TARGETS.minSize,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    gap: 8,
+  statusPillFlex: {
     flexShrink: 1,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
-  statusPillLabel: {
-    flexShrink: 1,
-  },
-  copyButton: {
-    minHeight: TOUCH_TARGETS.minSize,
-    minWidth: TOUCH_TARGETS.minSize,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
   },
 });
