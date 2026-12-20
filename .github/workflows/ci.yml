@@ -147,3 +147,34 @@ jobs:
           # E2E validates JVM/Robolectric/parity/packaging contracts; Vulkan + KleidiAI APK is built and verified in android-build-and-parity.
           ORG_GRADLE_PROJECT_enableLlamaVulkan: "false"
         run: .venv/bin/pytest --strict-markers tests/e2e -m "not live_network" -v
+
+  typescript-react-native:
+    name: TypeScript Core & React Native (golden parity, coordinator tests, tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run offline-first-core-ts golden parity tests
+        working-directory: packages/offline-first-core-ts
+        run: node --test test/*.test.ts
+
+      - name: Run react-native coordinator & engine tests
+        working-directory: react-native
+        run: node --test test/*.test.ts
+
+      - name: Install react-native dependencies
+        working-directory: react-native
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck react-native (strict TS + TSX)
+        working-directory: react-native
+        run: npx tsc --noEmit
+
+      - name: Typecheck offline-first-core-ts (strict TS)
+        working-directory: packages/offline-first-core-ts
+        run: ../../react-native/node_modules/.bin/tsc -p tsconfig.json --noEmit --typeRoots ../../react-native/node_modules/@types

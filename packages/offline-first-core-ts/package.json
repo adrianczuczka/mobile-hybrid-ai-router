@@ -1,0 +1,13 @@
+{
+  "name": "@hybrid-edge-ai/offline-first-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript mirror of offline-first-llm contracts, dual-branch uncertainty calibrator, fail-closed privacy gate, line diff builder, and 3-state claim renderer.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  }
+}

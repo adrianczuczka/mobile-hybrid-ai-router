@@ -45,6 +45,10 @@ android/third_party/vulkan-headers/
 *.tflite
 *.onnx
 
+# Node / React Native / Expo build artifacts
+node_modules/
+.expo/
+
 # IDE & OS clutter
 .idea/
 .vscode/

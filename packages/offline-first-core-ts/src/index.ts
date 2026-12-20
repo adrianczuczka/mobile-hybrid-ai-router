@@ -1,0 +1,73 @@
+export type {
+  AnswerGrounding,
+  CheckType,
+  InvalidationScope,
+  ReconciliationStatus,
+  ChangeOutcome,
+  PendingCheck,
+  OfflineDraftResponse,
+  ReconciliationChange,
+  ReconciliationResult,
+  RetrievedCheckFact,
+  DraftValidationResult,
+  ReconciliationValidationResult,
+} from "./contracts.ts";
+
+export {
+  ALLOWED_GROUNDING,
+  ALLOWED_CHECK_TYPES,
+  ALLOWED_SCOPES,
+  ALLOWED_RECONCILE_STATUSES,
+  ALLOWED_CHANGE_OUTCOMES,
+  DRAFT_SYSTEM_PROMPT,
+  RECONCILIATION_SYSTEM_PROMPT,
+  OFFLINE_DRAFT_JSON_SCHEMA,
+  RECONCILIATION_JSON_SCHEMA,
+  extractPlaceholderIds,
+  buildReconciliationUserPayload,
+  validateOfflineDraft,
+  validateReconciliation,
+  extractPartialJsonStringField,
+} from "./contracts.ts";
+
+export type {
+  CalibratorWeightsConfig,
+  CalibrationAction,
+  CalibrationDecision,
+} from "./calibrator.ts";
+
+export { OfflineUncertaintyCalibrator } from "./calibrator.ts";
+
+export type {
+  PrivacyViolation,
+  PrivacyScreenReport,
+  PrivacyGateOutcome,
+} from "./privacy.ts";
+
+export {
+  PUBLIC_ENTITY_ALLOWLIST,
+  extractPromptPrivateCandidates,
+  screenPendingChecks,
+  gatePendingChecks,
+} from "./privacy.ts";
+
+export type { DiffLineKind, DiffLine } from "./diff.ts";
+
+export { buildLineDiff } from "./diff.ts";
+
+export type {
+  ClaimChipState,
+  ClaimCheckStateLike,
+  ClaimChecksLookup,
+  ResolvedClaimChip,
+  ClaimSegment,
+  StaleTtlInput,
+} from "./claimRenderer.ts";
+
+export {
+  TTL_24H_MS,
+  resolveCheckChipState,
+  parseClaimSegments,
+  renderPlainTextWithClaimChips,
+  isStaleTtl24h,
+} from "./claimRenderer.ts";

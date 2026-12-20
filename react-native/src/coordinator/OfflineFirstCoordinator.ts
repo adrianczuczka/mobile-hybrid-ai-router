@@ -1,0 +1,599 @@
+import {
+  DRAFT_SYSTEM_PROMPT,
+  OFFLINE_DRAFT_JSON_SCHEMA,
+  RECONCILIATION_JSON_SCHEMA,
+  RECONCILIATION_SYSTEM_PROMPT,
+  buildLineDiff,
+  buildReconciliationUserPayload,
+  extractPartialJsonStringField,
+  gatePendingChecks,
+  validateOfflineDraft,
+  validateReconciliation,
+} from "../../../packages/offline-first-core-ts/src/index.ts";
+import type {
+  CalibrationAction,
+  CalibrationDecision,
+  DiffLine,
+  OfflineDraftResponse,
+  OfflineUncertaintyCalibrator,
+  RetrievedCheckFact,
+} from "../../../packages/offline-first-core-ts/src/index.ts";
+import type { LocalLlmEngine, LocalStreamEvent } from "../engine/LocalLlmEngine.ts";
+import type { OfflineCheckSearchClient } from "../search/OfflineCheckSearchGateway.ts";
+import {
+  buildStoredChecks,
+  type OfflineDraftRecord,
+  type OfflineDraftStatus,
+  type OfflineQueueRepository,
+  type RetrievedEvidenceItem,
+  type StoredCheckState,
+} from "../storage/OfflineDraftStore.ts";
+
+export interface OfflineFirstTurnResult {
+  record: OfflineDraftRecord;
+  diffLines: DiffLine[];
+  warnings: string[];
+  ttftMs: number | null;
+  tokenCount: number | null;
+  decodeTokensPerSec: number | null;
+}
+
+export interface DraftOfflineOptions {
+  turnId: string;
+  userPrompt: string;
+  onStage?: (stage: string) => void;
+  onPartialDraft?: (partialMarkdown: string) => void;
+}
+
+export interface SyncAndReconcileOptions {
+  turnId: string;
+  isOnline: boolean;
+  manualFactOverrides?: Record<string, string>;
+  onStage?: (stage: string) => void;
+  onPartialReconciled?: (partialMarkdown: string) => void;
+}
+
+export interface OfflineFirstCoordinatorOptions {
+  localLlmEngine: LocalLlmEngine;
+  queueRepository: OfflineQueueRepository;
+  searchClient: OfflineCheckSearchClient;
+  calibratorProvider: () => OfflineUncertaintyCalibrator | null;
+  nowMs?: () => number;
+  wallClockMs?: () => number;
+}
+
+function defaultNowMs(): number {
+  if (
+    typeof globalThis.performance !== "undefined" &&
+    typeof globalThis.performance.now === "function"
+  ) {
+    return globalThis.performance.now();
+  }
+  return Date.now();
+}
+
+/**
+ * End-to-end Offline-First coordinator for React Native (iOS & Android):
+ *
+ * 1. Drafts offline with GBNF JSON Schema constrained decoding (`OfflineDraftResponse`),
+ *    `< 1 ms` dual-branch uncertainty calibration, and fail-closed privacy firewall gating.
+ * 2. Persists drafts locally (`OfflineQueueRepository`) so pending checks survive restarts.
+ * 3. Syncs and reconciles when online (or with local manual fact overrides for premise-flip
+ *    testing), sending only privacy-approved blinded queries to live search and running local
+ *    GBNF reconciliation with a line-level visual diff.
+ */
+export class OfflineFirstCoordinator {
+  private localLlmEngine: LocalLlmEngine;
+  private readonly queueRepository: OfflineQueueRepository;
+  private readonly searchClient: OfflineCheckSearchClient;
+  private readonly calibratorProvider: () => OfflineUncertaintyCalibrator | null;
+  private readonly nowMs: () => number;
+  private readonly wallClockMs: () => number;
+
+  constructor(options: OfflineFirstCoordinatorOptions) {
+    this.localLlmEngine = options.localLlmEngine;
+    this.queueRepository = options.queueRepository;
+    this.searchClient = options.searchClient;
+    this.calibratorProvider = options.calibratorProvider;
+    this.nowMs = options.nowMs ?? defaultNowMs;
+    this.wallClockMs = options.wallClockMs ?? Date.now;
+  }
+
+  getLocalLlmEngine(): LocalLlmEngine {
+    return this.localLlmEngine;
+  }
+
+  setLocalLlmEngine(engine: LocalLlmEngine): void {
+    this.localLlmEngine = engine;
+  }
+
+  async draftOffline(options: DraftOfflineOptions): Promise<OfflineFirstTurnResult> {
+    const { turnId, userPrompt, onStage, onPartialDraft } = options;
+    const engine = this.localLlmEngine;
+    const engineState = engine.getState();
+
+    if (engineState.kind !== "ready" && engineState.kind !== "generating") {
+      throw new Error(
+        "No local model loaded for Offline-First mode. Open Settings, pick " +
+          "'llama.rn (Metal / Vulkan)' or 'llama-server (HTTP)', and load a model.",
+      );
+    }
+    const modelId = engineState.modelId;
+
+    onStage?.("Reading prompt on-device...");
+    const startMs = this.nowMs();
+    const stream: {
+      completedText: string | null;
+      errorMessage: string | null;
+      maxEntropy: number | null;
+      prefix8Entropy: number | null;
+      completedTtftMs: number | null;
+      completedTokens: number | null;
+      completedTokPerSec: number | null;
+      streamedTokens: number;
+      rawBuffer: string;
+      lastEmittedPartial: string;
+    } = {
+      completedText: null,
+      errorMessage: null,
+      maxEntropy: null,
+      prefix8Entropy: null,
+      completedTtftMs: null,
+      completedTokens: null,
+      completedTokPerSec: null,
+      streamedTokens: 0,
+      rawBuffer: "",
+      lastEmittedPartial: "",
+    };
+
+    await engine.generateConstrainedStream(
+      {
+        prompt: userPrompt,
+        systemPrompt: DRAFT_SYSTEM_PROMPT,
+        maxTokens: 640,
+        jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA,
+        disableThinking: true,
+      },
+      (event: LocalStreamEvent) => {
+        if (event.type === "token") {
+          stream.streamedTokens += 1;
+          stream.rawBuffer += event.text;
+          const partial = extractPartialJsonStringField(stream.rawBuffer, "draft_markdown");
+          if (partial && partial !== stream.lastEmittedPartial) {
+            stream.lastEmittedPartial = partial;
+            onPartialDraft?.(partial);
+          }
+          if (stream.streamedTokens === 1 || stream.streamedTokens % 8 === 0) {
+            onStage?.(`Drafting on-device (${stream.streamedTokens} tokens)...`);
+          }
+        } else if (event.type === "completed") {
+          stream.completedText = event.fullText;
+          // Pass nullable top-5 entropies directly to the dual-branch calibrator without any
+          // `-meanLogprob` heuristic substitution.
+          stream.maxEntropy = event.maxTokenEntropy;
+          stream.prefix8Entropy = event.prefix8TokenEntropy;
+          stream.completedTtftMs = event.ttftMs;
+          stream.completedTokens = event.tokenCount;
+          stream.completedTokPerSec = event.decodeTokensPerSec;
+        } else if (event.type === "error") {
+          stream.errorMessage = event.message;
+        }
+      },
+    );
+
+    if (stream.errorMessage !== null) {
+      throw new Error(stream.errorMessage);
+    }
+    const rawOutput = stream.completedText?.trim();
+    if (!rawOutput) {
+      throw new Error("Local model returned an empty response.");
+    }
+
+    const draftLatencyMs = Math.max(0.1, this.nowMs() - startMs);
+    const validation = validateOfflineDraft(rawOutput);
+    if (!validation.parsed) {
+      const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
+      throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
+    }
+    const draft = validation.parsed;
+
+    onStage?.("Scoring calibrated uncertainty & privacy firewall...");
+    const calDecision = this.scoreWithCalibrator(
+      draft,
+      userPrompt,
+      stream.maxEntropy,
+      stream.prefix8Entropy,
+    );
+    const gateOutcome = gatePendingChecks(draft.pending_checks, userPrompt);
+    const storedChecks = buildStoredChecks(draft.pending_checks, gateOutcome);
+
+    let status: OfflineDraftStatus;
+    if (draft.pending_checks.length > 0) {
+      status = "draft_needs_check";
+    } else if (calDecision.action === "accept_offline") {
+      status = "local_complete";
+    } else {
+      status = "local_unverified";
+    }
+
+    const warnings: string[] = [];
+    if (status === "local_unverified") {
+      const pct = Math.trunc(calDecision.calibratedProbability * 100.0);
+      warnings.push(
+        `Calibrated uncertainty is elevated (${pct}%, action=${calDecision.action}); ` +
+          "treat this local answer as unverified until checked online.",
+      );
+    }
+    if (gateOutcome.report.blockedCheckIds.length > 0) {
+      warnings.push(
+        `Privacy Firewall blocked ${gateOutcome.report.blockedCheckIds.length} check(s) ` +
+          `containing private context: ${gateOutcome.report.blockedCheckIds.join(", ")}.`,
+      );
+    }
+
+    const record: OfflineDraftRecord = {
+      turnId,
+      userPrompt,
+      createdAtMs: this.wallClockMs(),
+      status,
+      draft,
+      calibratedProbability: calDecision.calibratedProbability,
+      calibratorAction: calDecision.action,
+      calibratorLatencyMs: calDecision.latencyMs,
+      checks: storedChecks,
+      reconciliation: null,
+      modelId,
+      runtimeId: engine.runtimeId,
+      draftLatencyMs,
+      reconcileLatencyMs: null,
+    };
+
+    await this.queueRepository.saveDraft(record);
+    return {
+      record,
+      diffLines: [],
+      warnings,
+      ttftMs: stream.completedTtftMs,
+      tokenCount: stream.completedTokens ?? stream.streamedTokens,
+      decodeTokensPerSec: stream.completedTokPerSec,
+    };
+  }
+
+  async syncAndReconcile(
+    options: SyncAndReconcileOptions,
+  ): Promise<OfflineFirstTurnResult> {
+    const { turnId, isOnline, onStage, onPartialReconciled } = options;
+    const manualFactOverrides = options.manualFactOverrides ?? {};
+
+    const existing = await this.queueRepository.getDraft(turnId);
+    if (!existing) {
+      throw new Error(`Offline draft '${turnId}' not found in local queue.`);
+    }
+    if (existing.draft.pending_checks.length === 0) {
+      throw new Error("This draft has no pending checks to reconcile.");
+    }
+
+    const hasOverridesForAll = existing.checks.every(
+      (c) => !c.allowedByPrivacyGate || Boolean(manualFactOverrides[c.id]?.trim()),
+    );
+    if (!isOnline && !hasOverridesForAll) {
+      throw new Error(
+        "Device is offline. Reconnect to fetch live facts, or use 'Test Premise Flip' " +
+          "to supply a local override fact.",
+      );
+    }
+
+    // Defense-in-depth: re-run fail-closed privacy gate immediately before any network call.
+    onStage?.("Auditing pending checks with fail-closed Privacy Firewall...");
+    const gateOutcome = gatePendingChecks(
+      existing.draft.pending_checks,
+      existing.userPrompt,
+    );
+    const allowedById = new Map(gateOutcome.allowedChecks.map((c) => [c.id, c]));
+
+    const updatedChecks: StoredCheckState[] = [];
+    const retrievedFacts: RetrievedCheckFact[] = [];
+    const warnings: string[] = [];
+
+    for (const check of existing.draft.pending_checks) {
+      const allowedCheck = allowedById.get(check.id);
+      const overrideFact = manualFactOverrides[check.id]?.trim() || null;
+
+      if (!allowedCheck && !overrideFact) {
+        const reasons: string[] = [];
+        for (const v of gateOutcome.report.violations) {
+          if (v.checkId !== check.id) continue;
+          const label = `${v.rule}: ${v.detail}`;
+          if (!reasons.includes(label)) reasons.push(label);
+        }
+        warnings.push(
+          `Blocked check ${check.id} from leaving device (${reasons.join(", ")}).`,
+        );
+        updatedChecks.push({
+          id: check.id,
+          query: check.query,
+          checkType: check.check_type,
+          invalidationScope: check.invalidation_scope,
+          modelUncertainty: check.model_uncertainty,
+          allowedByPrivacyGate: false,
+          blockReasons: reasons,
+          status: "blocked_privacy",
+          evidence: [],
+        });
+        retrievedFacts.push({
+          check_id: check.id,
+          status: "unavailable",
+          fact: null,
+          source_urls: [],
+          error: "Blocked by on-device Privacy Firewall.",
+        });
+        continue;
+      }
+
+      if (overrideFact !== null) {
+        const item: RetrievedEvidenceItem = {
+          checkId: check.id,
+          query: check.query,
+          title: `Manual Fact Override (${check.id})`,
+          snippet: overrideFact,
+          sourceUrl: "",
+          isManualOverride: true,
+        };
+        retrievedFacts.push({
+          check_id: check.id,
+          status: "ok",
+          fact: overrideFact,
+          source_urls: [],
+        });
+        updatedChecks.push({
+          id: check.id,
+          query: check.query,
+          checkType: check.check_type,
+          invalidationScope: check.invalidation_scope,
+          modelUncertainty: check.model_uncertainty,
+          allowedByPrivacyGate: Boolean(allowedCheck),
+          blockReasons: [],
+          status: "synced_override",
+          evidence: [item],
+        });
+      } else {
+        const approved = allowedCheck!;
+        onStage?.(`Fetching blinded public fact for ${check.id}: "${approved.query}"...`);
+        const snippets = await this.searchClient.searchPublicFact(approved.query, 2);
+        const items: RetrievedEvidenceItem[] = snippets.map((s) => ({
+          checkId: check.id,
+          query: approved.query,
+          title: s.title.slice(0, 80),
+          snippet: s.snippet.slice(0, 220),
+          sourceUrl: s.sourceUrl,
+          isManualOverride: false,
+        }));
+
+        if (items.length === 0) {
+          warnings.push(`No live snippet returned for ${check.id} ("${approved.query}").`);
+          retrievedFacts.push({
+            check_id: check.id,
+            status: "unavailable",
+            fact: null,
+            source_urls: [],
+            error: "No live results returned.",
+          });
+        } else {
+          const combinedSnippet = items
+            .map((it) => `${it.title}: ${it.snippet}`)
+            .join(" | ");
+          retrievedFacts.push({
+            check_id: check.id,
+            status: "ok",
+            fact: combinedSnippet,
+            source_urls: items
+              .map((it) => it.sourceUrl)
+              .filter((u) => u.trim().length > 0),
+          });
+        }
+
+        updatedChecks.push({
+          id: check.id,
+          query: approved.query,
+          checkType: check.check_type,
+          invalidationScope: check.invalidation_scope,
+          modelUncertainty: check.model_uncertainty,
+          allowedByPrivacyGate: true,
+          blockReasons: [],
+          status: items.length > 0 ? "synced" : "no_results",
+          evidence: items,
+        });
+      }
+    }
+
+    await this.queueRepository.updateEvidence(turnId, updatedChecks);
+
+    if (!retrievedFacts.some((f) => f.status === "ok")) {
+      const allBlocked = updatedChecks.every((c) => !c.allowedByPrivacyGate);
+      const fallbackWarning = allBlocked
+        ? "All pending checks were blocked by the Privacy Firewall; draft kept locally without network calls."
+        : "No live public evidence was returned for the allowed checks; draft kept locally.";
+      const finalWarnings = [...new Set([...warnings, fallbackWarning])];
+      const updatedRecord: OfflineDraftRecord = {
+        ...existing,
+        checks: updatedChecks,
+      };
+      return {
+        record: updatedRecord,
+        diffLines: [],
+        warnings: finalWarnings,
+        ttftMs: null,
+        tokenCount: null,
+        decodeTokensPerSec: null,
+      };
+    }
+
+    const engine = this.localLlmEngine;
+    const engineState = engine.getState();
+    if (engineState.kind !== "ready" && engineState.kind !== "generating") {
+      throw new Error(
+        "No local model loaded to reconcile retrieved facts. Load a local model in Settings first.",
+      );
+    }
+
+    onStage?.("Reconciling draft locally on-device (GBNF JSON)...");
+    const recPrompt = buildReconciliationUserPayload(
+      existing.userPrompt,
+      existing.draft,
+      retrievedFacts,
+    );
+
+    const startMs = this.nowMs();
+    const recStream: {
+      completedText: string | null;
+      errorMessage: string | null;
+      streamedTokens: number;
+      ttftMs: number | null;
+      tokens: number | null;
+      tokPerSec: number | null;
+      rawBuffer: string;
+      lastEmittedReconciled: string;
+    } = {
+      completedText: null,
+      errorMessage: null,
+      streamedTokens: 0,
+      ttftMs: null,
+      tokens: null,
+      tokPerSec: null,
+      rawBuffer: "",
+      lastEmittedReconciled: "",
+    };
+
+    await engine.generateConstrainedStream(
+      {
+        prompt: recPrompt,
+        systemPrompt: RECONCILIATION_SYSTEM_PROMPT,
+        maxTokens: 512,
+        jsonSchema: RECONCILIATION_JSON_SCHEMA,
+        disableThinking: true,
+      },
+      (event: LocalStreamEvent) => {
+        if (event.type === "token") {
+          recStream.streamedTokens += 1;
+          recStream.rawBuffer += event.text;
+          const partial = extractPartialJsonStringField(
+            recStream.rawBuffer,
+            "updated_markdown",
+          );
+          if (partial && partial !== recStream.lastEmittedReconciled) {
+            recStream.lastEmittedReconciled = partial;
+            onPartialReconciled?.(partial);
+          }
+          if (recStream.streamedTokens === 1 || recStream.streamedTokens % 8 === 0) {
+            onStage?.(`Reconciling on-device (${recStream.streamedTokens} tokens)...`);
+          }
+        } else if (event.type === "completed") {
+          recStream.completedText = event.fullText;
+          recStream.ttftMs = event.ttftMs;
+          recStream.tokens = event.tokenCount;
+          recStream.tokPerSec = event.decodeTokensPerSec;
+        } else if (event.type === "error") {
+          recStream.errorMessage = event.message;
+        }
+      },
+    );
+
+    if (recStream.errorMessage !== null) {
+      throw new Error(recStream.errorMessage);
+    }
+    const rawOutput = recStream.completedText?.trim();
+    if (!rawOutput) {
+      throw new Error("Local model returned an empty reconciliation response.");
+    }
+
+    const reconcileLatencyMs = Math.max(0.1, this.nowMs() - startMs);
+    const expectedIds = new Set(existing.draft.pending_checks.map((c) => c.id));
+    const recValidation = validateReconciliation(rawOutput, expectedIds);
+    if (!recValidation.parsed) {
+      const reasons = [...recValidation.schemaErrors, ...recValidation.semanticErrors].join("; ");
+      throw new Error(
+        `Reconciliation output failed ReconciliationResultV1 validation: ${reasons}`,
+      );
+    }
+    const reconciliation = recValidation.parsed;
+
+    const nextStatus: OfflineDraftStatus =
+      reconciliation.status === "rewritten_premise_changed"
+        ? "reconciled_premise_flip"
+        : "reconciled_slots";
+
+    await this.queueRepository.saveReconciliation(
+      turnId,
+      reconciliation,
+      nextStatus,
+      reconcileLatencyMs,
+    );
+
+    const updatedRecord: OfflineDraftRecord = {
+      ...existing,
+      status: nextStatus,
+      checks: updatedChecks,
+      reconciliation,
+      reconcileLatencyMs,
+    };
+    const diffLines = buildLineDiff(
+      existing.draft.draft_markdown,
+      reconciliation.updated_markdown,
+    );
+
+    return {
+      record: updatedRecord,
+      diffLines,
+      warnings,
+      ttftMs: recStream.ttftMs,
+      tokenCount: recStream.tokens ?? recStream.streamedTokens,
+      decodeTokensPerSec: recStream.tokPerSec,
+    };
+  }
+
+  async loadPersistedDrafts(limit = 25): Promise<OfflineFirstTurnResult[]> {
+    const records = await this.queueRepository.listDrafts(limit);
+    return records.map((record) => {
+      const diffLines = record.reconciliation
+        ? buildLineDiff(record.draft.draft_markdown, record.reconciliation.updated_markdown)
+        : [];
+      return {
+        record,
+        diffLines,
+        warnings: [],
+        ttftMs: null,
+        tokenCount: null,
+        decodeTokensPerSec: null,
+      };
+    });
+  }
+
+  async deleteDraft(turnId: string): Promise<void> {
+    await this.queueRepository.deleteDraft(turnId);
+  }
+
+  private scoreWithCalibrator(
+    draft: OfflineDraftResponse,
+    userPrompt: string,
+    maxEntropy: number | null,
+    prefix8Entropy: number | null,
+  ): CalibrationDecision {
+    const calibrator = this.calibratorProvider();
+    if (calibrator) {
+      return calibrator.scoreDraft(draft, userPrompt, maxEntropy, prefix8Entropy);
+    }
+    const prob = Math.min(1.0, Math.max(0.0, draft.offline_uncertainty));
+    let action: CalibrationAction = "accept_offline";
+    if (prob >= 0.65 || draft.pending_checks.length > 0) {
+      action = "defer_to_checks";
+    } else if (prob >= 0.25) {
+      action = "background_verify";
+    }
+    return {
+      rawProbability: prob,
+      calibratedProbability: prob,
+      action,
+      latencyMs: 0.0,
+    };
+  }
+}

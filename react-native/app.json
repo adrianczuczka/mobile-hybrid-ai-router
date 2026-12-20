@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Offline-First AI",
+    "slug": "offline-first-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hybridai.offlinefirst",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Connect to a local llama-server endpoint on your LAN for development and benchmarking.",
+        "BGTaskSchedulerPermittedIdentifiers": [
+          "com.hybridai.offlinefirst.sync"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.hybridai.offlinefirst",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ]
+    },
+    "plugins": [
+      "expo-sqlite"
+    ]
+  }
+}

@@ -1,0 +1,393 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  OfflineUncertaintyCalibrator,
+  TTL_24H_MS,
+  buildLineDiff,
+  extractPartialJsonStringField,
+  extractPromptPrivateCandidates,
+  gatePendingChecks,
+  isStaleTtl24h,
+  parseClaimSegments,
+  renderPlainTextWithClaimChips,
+  resolveCheckChipState,
+  validateOfflineDraft,
+  validateReconciliation,
+  type PendingCheck,
+} from "../src/index.ts";
+
+interface GoldenDraftVector {
+  name: string;
+  user_prompt: string;
+  raw_output: string;
+  expected_valid: boolean;
+  expected_stripped_think: boolean;
+  expected_fenced: boolean;
+  max_entropy?: number | null;
+  prefix8_entropy?: number | null;
+  expected_calibrated_prob?: number | null;
+  expected_action?: string | null;
+}
+
+interface GoldenPrivacyVector {
+  name: string;
+  user_prompt: string;
+  checks: Array<{ id: string; query: string }>;
+  expected_allowed_ids: string[];
+  expected_blocked_ids: string[];
+  expected_candidates: string[];
+}
+
+interface GoldenReconcileVector {
+  name: string;
+  expected_check_ids: string[];
+  raw_output: string;
+  expected_valid: boolean;
+}
+
+interface GoldenVectorSuite {
+  schema_version: string;
+  calibrator_file: string;
+  draft_vectors: GoldenDraftVector[];
+  privacy_vectors: GoldenPrivacyVector[];
+  reconcile_vectors: GoldenReconcileVector[];
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const SHARED_DIR = path.resolve(__dirname, "../../../shared/offline_first");
+
+function loadGoldenSuite(): GoldenVectorSuite {
+  const raw = fs.readFileSync(path.join(SHARED_DIR, "golden_vectors_v1.json"), "utf8");
+  return JSON.parse(raw) as GoldenVectorSuite;
+}
+
+function loadCalibrator(fileName: string): OfflineUncertaintyCalibrator {
+  const raw = fs.readFileSync(path.join(SHARED_DIR, fileName), "utf8");
+  return OfflineUncertaintyCalibrator.fromJsonText(raw);
+}
+
+test("draft_vectors match Python and Kotlin golden parity within 1e-12 and < 1.0 ms latency", () => {
+  const suite = loadGoldenSuite();
+  const calibrator = loadCalibrator(suite.calibrator_file);
+
+  assert.ok(suite.draft_vectors.length >= 9, "Expected full golden draft_vectors suite");
+
+  let entropyPresentCount = 0;
+  let entropyAbsentCount = 0;
+  let maxDelta = 0;
+
+  for (const vec of suite.draft_vectors) {
+    const res = validateOfflineDraft(vec.raw_output);
+    assert.equal(res.isValid, vec.expected_valid, `valid mismatch on ${vec.name}`);
+    assert.equal(
+      res.strippedThinkingWrapper,
+      vec.expected_stripped_think,
+      `think strip mismatch on ${vec.name}`,
+    );
+    assert.equal(
+      res.usedMarkdownFence,
+      vec.expected_fenced,
+      `fence mismatch on ${vec.name}`,
+    );
+
+    if (vec.expected_valid && vec.expected_calibrated_prob != null) {
+      assert.ok(res.parsed, `expected parsed draft on ${vec.name}`);
+      const maxEnt = vec.max_entropy ?? null;
+      const prefixEnt = vec.prefix8_entropy ?? null;
+      if (maxEnt !== null || prefixEnt !== null) {
+        entropyPresentCount += 1;
+      } else {
+        entropyAbsentCount += 1;
+      }
+
+      // Warm up V8 JIT and regex caches before measuring steady-state latency.
+      for (let i = 0; i < 50; i += 1) {
+        calibrator.scoreDraft(res.parsed, vec.user_prompt, maxEnt, prefixEnt);
+      }
+
+      let totalMs = 0;
+      let decision = calibrator.scoreDraft(res.parsed, vec.user_prompt, maxEnt, prefixEnt);
+      for (let i = 0; i < 100; i += 1) {
+        decision = calibrator.scoreDraft(res.parsed, vec.user_prompt, maxEnt, prefixEnt);
+        totalMs += decision.latencyMs;
+      }
+
+      const meanMs = totalMs / 100;
+      const delta = Math.abs(decision.calibratedProbability - vec.expected_calibrated_prob);
+      maxDelta = Math.max(maxDelta, delta);
+
+      assert.ok(
+        delta <= 1e-12,
+        `Calibrator parity exceeded 1e-12 on ${vec.name}: ts=${decision.calibratedProbability}, golden=${vec.expected_calibrated_prob}, delta=${delta}`,
+      );
+      assert.equal(decision.action, vec.expected_action, `action mismatch on ${vec.name}`);
+      assert.ok(
+        meanMs < 1.0,
+        `Calibrator steady-state mean latency exceeded 1.0 ms on ${vec.name}: ${meanMs} ms`,
+      );
+    }
+  }
+
+  assert.ok(entropyPresentCount >= 4, "Expected >= 4 has_entropy=1 draft vectors");
+  assert.ok(entropyAbsentCount >= 3, "Expected >= 3 has_entropy=0 fallback draft vectors");
+  assert.ok(maxDelta <= 1e-12, `Max delta ${maxDelta} must be <= 1e-12`);
+});
+
+test("privacy_vectors match allowed IDs, blocked IDs, and extracted candidates", () => {
+  const suite = loadGoldenSuite();
+  assert.ok(suite.privacy_vectors.length >= 4, "Expected full golden privacy_vectors suite");
+
+  for (const vec of suite.privacy_vectors) {
+    const checks: PendingCheck[] = vec.checks.map((c) => ({
+      id: c.id,
+      query: c.query,
+      check_type: "live_fact",
+      invalidation_scope: "slot_fill",
+      model_uncertainty: 0.9,
+    }));
+
+    const outcome = gatePendingChecks(checks, vec.user_prompt);
+    assert.deepEqual(
+      outcome.allowedChecks.map((c) => c.id),
+      vec.expected_allowed_ids,
+      `allowed IDs mismatch on ${vec.name}`,
+    );
+    assert.deepEqual(
+      outcome.report.blockedCheckIds,
+      vec.expected_blocked_ids,
+      `blocked IDs mismatch on ${vec.name}`,
+    );
+
+    const candidates = extractPromptPrivateCandidates(vec.user_prompt);
+    assert.deepEqual(
+      new Set(candidates),
+      new Set(vec.expected_candidates),
+      `extracted candidates mismatch on ${vec.name}`,
+    );
+  }
+});
+
+test("reconcile_vectors match golden validity expectations", () => {
+  const suite = loadGoldenSuite();
+  assert.ok(suite.reconcile_vectors.length >= 7, "Expected full golden reconcile_vectors suite");
+
+  for (const vec of suite.reconcile_vectors) {
+    const res = validateReconciliation(vec.raw_output, new Set(vec.expected_check_ids));
+    assert.equal(res.isValid, vec.expected_valid, `reconcile valid mismatch on ${vec.name}`);
+  }
+});
+
+test("buildLineDiff produces exact LCS diff for slot fills and premise rewrites", () => {
+  const before = "Hi Dana,\nMeet at Bistro Lumiere tonight.\nStatus: {{check:c1}}";
+  const after = "Hi Dana,\nPick another Soho spot – Bistro Lumiere permanently closed.";
+  const diff = buildLineDiff(before, after);
+
+  assert.deepEqual(diff, [
+    { kind: "unchanged", text: "Hi Dana," },
+    { kind: "removed", text: "Meet at Bistro Lumiere tonight." },
+    { kind: "removed", text: "Status: {{check:c1}}" },
+    {
+      kind: "added",
+      text: "Pick another Soho spot – Bistro Lumiere permanently closed.",
+    },
+  ]);
+
+  // Verify CRLF normalization and identical inputs
+  const same = buildLineDiff("Line 1\r\nLine 2", "Line 1\nLine 2");
+  assert.deepEqual(same, [
+    { kind: "unchanged", text: "Line 1" },
+    { kind: "unchanged", text: "Line 2" },
+  ]);
+});
+
+test("extractPartialJsonStringField streams escaped prose incrementally", () => {
+  assert.equal(extractPartialJsonStringField('{"schema_version":"1.0"', "draft_markdown"), null);
+
+  const partial =
+    '{"schema_version":"1.0","draft_markdown":"Line 1\\nRate: \\"2.25%\\" \\u2013 {{check:c1}}';
+  assert.equal(
+    extractPartialJsonStringField(partial, "draft_markdown"),
+    'Line 1\nRate: "2.25%" – {{check:c1}}',
+  );
+
+  // Truncated escape sequence at buffer tail should not throw or leak backslash
+  const truncatedEscape = '{"draft_markdown":"Hello\\';
+  assert.equal(extractPartialJsonStringField(truncatedEscape, "draft_markdown"), "Hello");
+
+  const truncatedUnicode = '{"draft_markdown":"Dash \\u20';
+  assert.equal(extractPartialJsonStringField(truncatedUnicode, "draft_markdown"), "Dash ");
+
+  // Completed field stops cleanly at closing quote
+  const complete = '{"draft_markdown":"Done.","answer_grounding":"user_text_only"}';
+  assert.equal(extractPartialJsonStringField(complete, "draft_markdown"), "Done.");
+});
+
+test("3-state claimRenderer strips raw {{check:}} tokens into Pending, No live results, Verified, and Blocked chips", () => {
+  const checks = [
+    {
+      id: "c1",
+      checkType: "live_fact",
+      allowedByPrivacyGate: true,
+      status: "pending",
+    },
+    {
+      id: "c2",
+      checkType: "static_verification",
+      allowedByPrivacyGate: true,
+      status: "synced",
+    },
+    {
+      id: "c3",
+      checkType: "live_fact",
+      allowedByPrivacyGate: false,
+      status: "blocked_privacy",
+    },
+    {
+      id: "c4",
+      checkType: "external_status",
+      allowedByPrivacyGate: true,
+      status: "no_results",
+    },
+    {
+      id: "c5",
+      checkType: "live_fact",
+      allowedByPrivacyGate: true,
+      status: "synced_override",
+    },
+  ];
+
+  const markdown =
+    "Rate: {{check:c1}}, fact: {{check:c2}}, private: {{check:c3}}, empty: {{check:c4}}, override: {{check:c5}}, unknown: {{check:c9}}.";
+  const segments = parseClaimSegments(markdown, checks);
+  const plain = renderPlainTextWithClaimChips(markdown, checks);
+
+  assert.equal(plain.includes("{{check:"), false, "Raw {{check:}} token must never leak");
+  assert.ok(plain.includes("[Pending check · c1]"));
+  assert.ok(plain.includes("[Verified · c2]"));
+  assert.ok(plain.includes("[Blocked by privacy · c3]"));
+  assert.ok(plain.includes("[No live results · c4]"));
+  assert.ok(plain.includes("[Verified · c5]"));
+  assert.ok(plain.includes("[Pending check · c9]"));
+
+  const claimSegments = segments.filter((s) => s.type === "claim");
+  assert.equal(claimSegments.length, 6);
+  assert.deepEqual(resolveCheckChipState("c1", checks), {
+    checkId: "c1",
+    label: "Pending check · c1",
+    state: "pending",
+  });
+  assert.deepEqual(resolveCheckChipState("c2", checks), {
+    checkId: "c2",
+    label: "Verified · c2",
+    state: "verified",
+  });
+  assert.deepEqual(resolveCheckChipState("c3", checks), {
+    checkId: "c3",
+    label: "Blocked by privacy · c3",
+    state: "blocked_privacy",
+  });
+  assert.deepEqual(resolveCheckChipState("c4", checks), {
+    checkId: "c4",
+    label: "No live results · c4",
+    state: "pending",
+  });
+  assert.deepEqual(resolveCheckChipState("c5", checks), {
+    checkId: "c5",
+    label: "Verified · c5",
+    state: "verified",
+  });
+  assert.deepEqual(resolveCheckChipState("c9", checks), {
+    checkId: "c9",
+    label: "Pending check · c9",
+    state: "pending",
+  });
+
+  // Also verify allowedByPrivacyGate=false alone triggers blocked_privacy even if status is pending
+  assert.deepEqual(
+    resolveCheckChipState("c10", [{ id: "c10", allowedByPrivacyGate: false, status: "pending" }]),
+    {
+      checkId: "c10",
+      label: "Blocked by privacy · c10",
+      state: "blocked_privacy",
+    },
+  );
+});
+
+test("isStaleTtl24h flags only unreconciled live_fact/external_status checks >= 24h old", () => {
+  const nowMs = 1_800_000_000_000;
+  const exactly24h = nowMs - TTL_24H_MS;
+  const olderThan24h = nowMs - TTL_24H_MS - 60_000;
+  const freshMs = nowMs - 60_000;
+
+  assert.equal(
+    isStaleTtl24h(
+      {
+        createdAtMs: olderThan24h,
+        isReconciled: false,
+        checks: [{ checkType: "live_fact" }],
+      },
+      nowMs,
+    ),
+    true,
+  );
+  assert.equal(
+    isStaleTtl24h(
+      {
+        createdAtMs: exactly24h,
+        isReconciled: false,
+        checks: [{ check_type: "external_status" }],
+      },
+      nowMs,
+    ),
+    true,
+  );
+  assert.equal(
+    isStaleTtl24h(
+      {
+        createdAtMs: freshMs,
+        isReconciled: false,
+        checks: [{ checkType: "live_fact" }],
+      },
+      nowMs,
+    ),
+    false,
+  );
+  assert.equal(
+    isStaleTtl24h(
+      {
+        createdAtMs: olderThan24h,
+        isReconciled: true,
+        checks: [{ checkType: "live_fact" }],
+      },
+      nowMs,
+    ),
+    false,
+  );
+  assert.equal(
+    isStaleTtl24h(
+      {
+        createdAtMs: olderThan24h,
+        isReconciled: false,
+        checks: [{ checkType: "static_verification" }, { checkType: "version_or_api" }],
+      },
+      nowMs,
+    ),
+    false,
+  );
+  assert.equal(
+    isStaleTtl24h(
+      {
+        createdAtMs: 0,
+        isReconciled: false,
+        checks: [{ checkType: "live_fact" }],
+      },
+      nowMs,
+    ),
+    false,
+  );
+});

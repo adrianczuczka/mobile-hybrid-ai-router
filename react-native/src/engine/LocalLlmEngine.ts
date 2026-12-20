@@ -1,0 +1,1018 @@
+/**
+ * Cross-platform on-device LLM inference contracts and runtime adapters for React Native
+ * (iOS Metal / Android Vulkan via `llama.rn`, plus OpenAI-compatible `llama-server` HTTP).
+ *
+ * Pure TypeScript with zero static React Native imports so unit tests run directly under Node.
+ */
+
+export type LlmBackend = "metal" | "vulkan" | "gpu" | "cpu" | "http";
+
+export interface LocalModelSpec {
+  id: string;
+  displayName: string;
+  subtitle: string;
+  fileName: string;
+  downloadUrl: string;
+  expectedSizeBytes: number;
+  sha256: string | null;
+  minFreeRamMb: number;
+  recommendedMaxTokens: number;
+  recommendedGpuLayers: number;
+  recommendedForIos: boolean;
+  requiresAuth: boolean;
+  huggingFaceRepo: string;
+  quantization: string;
+}
+
+/**
+ * Curated GGUF catalog for React Native iOS Metal, Android Vulkan, and local `llama-server`.
+ * Weights are downloaded to app storage or sideloaded – never bundled inside app binaries.
+ */
+export const ModelCatalog = {
+  OFFLINE_FIRST_QWEN3_1_7B_Q4KM: {
+    id: "offline-first-qwen3-1.7b-v12-q4km",
+    displayName: "Offline-First Qwen3 1.7B (GGUF Q4_K_M)",
+    subtitle: "Recommended for iOS Metal and fast Android (~1.1 GB)",
+    fileName: "qwen3_1.7b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+    downloadUrl:
+      "https://huggingface.co/adriczuczka/offline-first-qwen3-1.7b-v1.2-gguf/resolve/main/qwen3_1.7b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+    expectedSizeBytes: 1_150_000_000,
+    sha256: null,
+    minFreeRamMb: 1536,
+    recommendedMaxTokens: 2048,
+    recommendedGpuLayers: 99,
+    recommendedForIos: true,
+    requiresAuth: false,
+    huggingFaceRepo: "adriczuczka/offline-first-qwen3-1.7b-v1.2-gguf",
+    quantization: "imatrix-Q4_K_M",
+  } satisfies LocalModelSpec,
+
+  OFFLINE_FIRST_QWEN3_4B_Q4KM: {
+    id: "offline-first-qwen3-4b-v12-q4km",
+    displayName: "Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)",
+    subtitle: "Higher recall for 8 GB+ devices and llama-server (~2.4 GB)",
+    fileName: "qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+    downloadUrl:
+      "https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf/resolve/main/qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+    expectedSizeBytes: 2_497_288_224,
+    sha256: "8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc",
+    minFreeRamMb: 1792,
+    recommendedMaxTokens: 2048,
+    recommendedGpuLayers: 99,
+    recommendedForIos: false,
+    requiresAuth: false,
+    huggingFaceRepo: "adriczuczka/offline-first-qwen3-4b-v1.2-gguf",
+    quantization: "imatrix-Q4_K_M",
+  } satisfies LocalModelSpec,
+
+  get ALL(): readonly LocalModelSpec[] {
+    return [this.OFFLINE_FIRST_QWEN3_1_7B_Q4KM, this.OFFLINE_FIRST_QWEN3_4B_Q4KM];
+  },
+
+  get DEFAULT(): LocalModelSpec {
+    return this.OFFLINE_FIRST_QWEN3_1_7B_Q4KM;
+  },
+
+  findById(modelId: string): LocalModelSpec | undefined {
+    return this.ALL.find((spec) => spec.id === modelId);
+  },
+} as const;
+
+export interface LocalModelConfig {
+  modelId: string;
+  /** Local GGUF path for `llama.rn`, or base URL (for example `http://127.0.0.1:8080/v1`) for `llama-server`. */
+  modelPath: string;
+  preferredBackend?: LlmBackend;
+  fallbackToCpu?: boolean;
+  nCtx?: number;
+  nGpuLayers?: number;
+  nThreads?: number;
+  temperature?: number;
+  topK?: number;
+  topP?: number;
+  useMlock?: boolean;
+}
+
+export function validateLocalModelConfig(config: LocalModelConfig): void {
+  if (!config.modelId || config.modelId.trim().length === 0) {
+    throw new Error("modelId must be non-blank.");
+  }
+  if (!config.modelPath || config.modelPath.trim().length === 0) {
+    throw new Error("modelPath must be non-blank.");
+  }
+  if (config.nCtx !== undefined && (!Number.isInteger(config.nCtx) || config.nCtx <= 0)) {
+    throw new Error(`nCtx must be a positive integer, got ${config.nCtx}.`);
+  }
+  if (
+    config.temperature !== undefined &&
+    (!Number.isFinite(config.temperature) || config.temperature < 0)
+  ) {
+    throw new Error(`temperature must be finite and >= 0, got ${config.temperature}.`);
+  }
+  if (
+    config.topP !== undefined &&
+    (!Number.isFinite(config.topP) || config.topP < 0 || config.topP > 1)
+  ) {
+    throw new Error(`topP must be finite and in [0, 1], got ${config.topP}.`);
+  }
+  if (config.topK !== undefined && (!Number.isInteger(config.topK) || config.topK <= 0)) {
+    throw new Error(`topK must be a positive integer, got ${config.topK}.`);
+  }
+  if (
+    config.nThreads !== undefined &&
+    (!Number.isInteger(config.nThreads) || config.nThreads <= 0)
+  ) {
+    throw new Error(`nThreads must be a positive integer, got ${config.nThreads}.`);
+  }
+}
+
+export type EngineState =
+  | { kind: "unloaded" }
+  | { kind: "loading"; modelId: string; backend: LlmBackend }
+  | {
+      kind: "ready";
+      runtime: string;
+      modelId: string;
+      activeBackend: LlmBackend;
+      fellBackFromGpu?: boolean;
+      fallbackReason?: string | null;
+    }
+  | {
+      kind: "generating";
+      runtime: string;
+      modelId: string;
+      activeBackend: LlmBackend;
+      fellBackFromGpu?: boolean;
+    }
+  | {
+      kind: "error";
+      message: string;
+      modelId?: string | null;
+      recoverable: boolean;
+    };
+
+export type LocalStreamEvent =
+  | {
+      type: "token";
+      text: string;
+      tokenIndex: number;
+    }
+  | {
+      type: "completed";
+      fullText: string;
+      tokenCount: number;
+      ttftMs: number | null;
+      totalLatencyMs: number;
+      decodeTokensPerSec: number | null;
+      meanTokenLogprob: number | null;
+      maxTokenEntropy: number | null;
+      prefix8TokenEntropy: number | null;
+      cancelled: boolean;
+    }
+  | {
+      type: "error";
+      code: string;
+      message: string;
+      recoverable: boolean;
+    };
+
+export interface ConstrainedGenerationOptions {
+  prompt: string;
+  systemPrompt?: string | null;
+  maxTokens?: number;
+  jsonSchema?: string | null;
+  disableThinking?: boolean;
+}
+
+export type EngineStateListener = (state: EngineState) => void;
+
+/**
+ * Pluggable local LLM inference seam shared across `llama.rn` (Metal/Vulkan),
+ * `llama-server` (HTTP), and future C++ JSI TurboModules.
+ */
+export interface LocalLlmEngine {
+  readonly runtimeId: string;
+  getState(): EngineState;
+  subscribe(listener: EngineStateListener): () => void;
+  loadModel(config: LocalModelConfig): Promise<void>;
+  generateConstrainedStream(
+    options: ConstrainedGenerationOptions,
+    onEvent: (event: LocalStreamEvent) => void,
+  ): Promise<void>;
+  cancelActiveGeneration(): Promise<void>;
+  unload(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * Computes exact top-K renormalized Shannon entropy (in nats) from token logprobs,
+ * matching Kotlin `OpenAiCompatLocalLlmEngine.kt` and Python `calibration.py`.
+ */
+export function computeTopKEntropy(logprobs: readonly number[]): number {
+  const finite: number[] = [];
+  for (const v of logprobs) {
+    if (Number.isFinite(v)) finite.push(v);
+  }
+  if (finite.length === 0) return 0.0;
+  let maxLp = finite[0];
+  for (let i = 1; i < finite.length; i += 1) {
+    if (finite[i] > maxLp) maxLp = finite[i];
+  }
+  const weights = finite.map((lp) => Math.exp(lp - maxLp));
+  let total = 0.0;
+  for (const w of weights) total += w;
+  if (total <= 0.0) return 0.0;
+  let ent = 0.0;
+  for (const w of weights) {
+    const p = w / total;
+    if (p > 0.0) ent -= p * Math.log(p);
+  }
+  return Math.max(0.0, ent);
+}
+
+/**
+ * Extracts finite logprobs from either OpenAI's array format
+ * (`[{ token: "a", logprob: -0.1 }, ...]`) or object/map format (`{ "a": -0.1, ... }`).
+ */
+export function extractTopLogprobsValues(rawTop: unknown): number[] {
+  if (Array.isArray(rawTop)) {
+    const out: number[] = [];
+    for (const entry of rawTop) {
+      if (entry && typeof entry === "object") {
+        const lp = (entry as Record<string, unknown>).logprob;
+        if (typeof lp === "number" && Number.isFinite(lp)) {
+          out.push(lp);
+        }
+      }
+    }
+    return out;
+  }
+  if (rawTop && typeof rawTop === "object") {
+    const out: number[] = [];
+    for (const val of Object.values(rawTop as Record<string, unknown>)) {
+      if (typeof val === "number" && Number.isFinite(val)) {
+        out.push(val);
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+function defaultNowMs(): number {
+  if (
+    typeof globalThis.performance !== "undefined" &&
+    typeof globalThis.performance.now === "function"
+  ) {
+    return globalThis.performance.now();
+  }
+  return Date.now();
+}
+
+// ---------------------------------------------------------------------------
+// llama.rn adapter (iOS Metal / Android Vulkan) with injectable native loader
+// ---------------------------------------------------------------------------
+
+export interface LlamaRnInitParams {
+  model: string;
+  use_mlock?: boolean;
+  n_ctx?: number;
+  n_gpu_layers?: number;
+  n_threads?: number;
+}
+
+export interface LlamaRnCompletionMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface LlamaRnCompletionParams {
+  messages: LlamaRnCompletionMessage[];
+  n_predict?: number;
+  temperature?: number;
+  top_k?: number;
+  top_p?: number;
+  stop?: string[];
+  enable_thinking?: boolean;
+  response_format?: {
+    type: "json_schema" | "json_object";
+    json_schema?: {
+      name: string;
+      strict: boolean;
+      schema: Record<string, unknown>;
+    };
+  };
+  /**
+   * Upgrade seam for a future custom C++ JSI TurboModule exposing full top-5 logit entropy.
+   * Upstream `llama.rn` ignores this field and returns null entropies, causing the
+   * dual-branch calibrator to select its validated 10-feature no-entropy branch (ECE 0.0068).
+   */
+  n_probs?: number;
+}
+
+export interface LlamaRnTokenData {
+  token: string;
+  /** Optional top-K logprobs provided by a custom C++ JSI TurboModule seam. */
+  top_logprobs?: ReadonlyArray<{ token?: string; logprob: number }> | Record<string, number>;
+}
+
+export interface LlamaRnCompletionResult {
+  text: string;
+  tokens_predicted?: number;
+  timings?: {
+    prompt_ms?: number;
+    predicted_ms?: number;
+    predicted_per_second?: number;
+  };
+  stopped_eos?: boolean;
+  stopped_limit?: boolean;
+  interrupted?: boolean;
+  /** Optional pre-computed top-5 entropy metrics from a future custom C++ JSI TurboModule. */
+  max_token_entropy?: number | null;
+  prefix8_token_entropy?: number | null;
+}
+
+export interface LlamaRnContext {
+  completion(
+    params: LlamaRnCompletionParams,
+    onToken?: (data: LlamaRnTokenData) => void,
+  ): Promise<LlamaRnCompletionResult>;
+  stopCompletion?(): Promise<void>;
+  release(): Promise<void>;
+}
+
+export interface LlamaRnModuleBinding {
+  initLlama(params: LlamaRnInitParams): Promise<LlamaRnContext>;
+}
+
+export type LlamaRnLoader = () => Promise<LlamaRnModuleBinding>;
+
+export async function defaultLlamaRnLoader(): Promise<LlamaRnModuleBinding> {
+  try {
+    const moduleName = "llama.rn";
+    const mod = (await import(/* @vite-ignore */ moduleName)) as Partial<LlamaRnModuleBinding>;
+    if (typeof mod.initLlama === "function") {
+      return mod as LlamaRnModuleBinding;
+    }
+  } catch {
+    // Handled below with an actionable error message.
+  }
+  throw new Error(
+    "llama.rn native binding is unavailable in this runtime. " +
+      "Build with Expo Dev Client (`npx expo run:ios` or `npx expo run:android`) " +
+      "or pass a custom LlamaRnLoader.",
+  );
+}
+
+export interface LlamaRnEngineOptions {
+  loader?: LlamaRnLoader;
+  nowMs?: () => number;
+}
+
+/**
+ * In-process on-device GGUF engine wrapping `llama.rn` (`initLlama` + `completion`)
+ * with iOS Metal / Android Vulkan GPU layer offload, GBNF JSON Schema response format,
+ * live token callbacks, cancellation, and a clean JSI TurboModule upgrade seam for
+ * top-5 logit entropy.
+ */
+export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
+  readonly runtimeId = "llama_rn";
+
+  private readonly loader: LlamaRnLoader;
+  private readonly nowMs: () => number;
+  private readonly listeners = new Set<EngineStateListener>();
+
+  private state: EngineState = { kind: "unloaded" };
+  private context: LlamaRnContext | null = null;
+  private loadedConfig: LocalModelConfig | null = null;
+  private activeBackend: LlmBackend = "metal";
+  private fellBackFromGpu = false;
+  private closed = false;
+  private cancelRequested = false;
+
+  constructor(options: LlamaRnEngineOptions = {}) {
+    this.loader = options.loader ?? defaultLlamaRnLoader;
+    this.nowMs = options.nowMs ?? defaultNowMs;
+  }
+
+  getState(): EngineState {
+    return this.state;
+  }
+
+  subscribe(listener: EngineStateListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private setState(next: EngineState): void {
+    this.state = next;
+    for (const listener of this.listeners) {
+      listener(next);
+    }
+  }
+
+  async loadModel(config: LocalModelConfig): Promise<void> {
+    if (this.closed) {
+      throw new Error("LlamaRnLocalLlmEngine is closed.");
+    }
+    validateLocalModelConfig(config);
+
+    if (this.context) {
+      await this.unload();
+    }
+
+    const requestedBackend: LlmBackend = config.preferredBackend ?? "metal";
+    const requestedGpuLayers =
+      config.nGpuLayers ?? (requestedBackend === "cpu" ? 0 : 99);
+    const allowCpuFallback = config.fallbackToCpu ?? true;
+
+    this.setState({ kind: "loading", modelId: config.modelId, backend: requestedBackend });
+
+    let binding: LlamaRnModuleBinding;
+    try {
+      binding = await this.loader();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setState({ kind: "error", message: msg, modelId: config.modelId, recoverable: true });
+      throw err;
+    }
+
+    const baseInit: LlamaRnInitParams = {
+      model: config.modelPath,
+      use_mlock: config.useMlock ?? false,
+      n_ctx: config.nCtx ?? 2048,
+      n_gpu_layers: requestedGpuLayers,
+      ...(config.nThreads !== undefined ? { n_threads: config.nThreads } : {}),
+    };
+
+    try {
+      this.context = await binding.initLlama(baseInit);
+      this.loadedConfig = { ...config };
+      this.activeBackend = requestedGpuLayers > 0 ? requestedBackend : "cpu";
+      this.fellBackFromGpu = false;
+      this.setState({
+        kind: "ready",
+        runtime: this.runtimeId,
+        modelId: config.modelId,
+        activeBackend: this.activeBackend,
+        fellBackFromGpu: false,
+        fallbackReason: null,
+      });
+    } catch (gpuErr) {
+      if (requestedGpuLayers > 0 && allowCpuFallback) {
+        const reason = gpuErr instanceof Error ? gpuErr.message : String(gpuErr);
+        try {
+          this.context = await binding.initLlama({ ...baseInit, n_gpu_layers: 0 });
+          this.loadedConfig = { ...config, nGpuLayers: 0 };
+          this.activeBackend = "cpu";
+          this.fellBackFromGpu = true;
+          this.setState({
+            kind: "ready",
+            runtime: this.runtimeId,
+            modelId: config.modelId,
+            activeBackend: "cpu",
+            fellBackFromGpu: true,
+            fallbackReason: reason,
+          });
+          return;
+        } catch (cpuErr) {
+          const msg = cpuErr instanceof Error ? cpuErr.message : String(cpuErr);
+          this.setState({
+            kind: "error",
+            message: msg,
+            modelId: config.modelId,
+            recoverable: true,
+          });
+          throw cpuErr;
+        }
+      }
+      const msg = gpuErr instanceof Error ? gpuErr.message : String(gpuErr);
+      this.setState({ kind: "error", message: msg, modelId: config.modelId, recoverable: true });
+      throw gpuErr;
+    }
+  }
+
+  async generateConstrainedStream(
+    options: ConstrainedGenerationOptions,
+    onEvent: (event: LocalStreamEvent) => void,
+  ): Promise<void> {
+    if (this.closed || !this.context || !this.loadedConfig) {
+      onEvent({
+        type: "error",
+        code: "ENGINE_NOT_LOADED",
+        message: "Load an on-device GGUF model in Settings before running Offline-First mode.",
+        recoverable: true,
+      });
+      return;
+    }
+
+    const cfg = this.loadedConfig;
+    const ctx = this.context;
+    const disableThinking = options.disableThinking ?? true;
+    this.cancelRequested = false;
+
+    this.setState({
+      kind: "generating",
+      runtime: this.runtimeId,
+      modelId: cfg.modelId,
+      activeBackend: this.activeBackend,
+      fellBackFromGpu: this.fellBackFromGpu,
+    });
+
+    const startMs = this.nowMs();
+    let ttftMs: number | null = null;
+    let tokenIndex = 0;
+    const tokenEntropies: number[] = [];
+
+    const messages: LlamaRnCompletionMessage[] = [];
+    if (options.systemPrompt && options.systemPrompt.trim().length > 0) {
+      messages.push({ role: "system", content: options.systemPrompt });
+    }
+    messages.push({ role: "user", content: options.prompt });
+
+    const params: LlamaRnCompletionParams = {
+      messages,
+      n_predict: options.maxTokens ?? 512,
+      temperature: options.jsonSchema ? 0.0 : (cfg.temperature ?? 0.7),
+      top_k: cfg.topK ?? 40,
+      top_p: cfg.topP ?? 0.95,
+      enable_thinking: !disableThinking,
+      n_probs: 5,
+    };
+
+    if (options.jsonSchema) {
+      params.response_format = {
+        type: "json_schema",
+        json_schema: {
+          name: "offline_first_contract",
+          strict: true,
+          schema: JSON.parse(options.jsonSchema) as Record<string, unknown>,
+        },
+      };
+    }
+
+    try {
+      const result = await ctx.completion(params, (data) => {
+        if (ttftMs === null) {
+          ttftMs = Math.max(0.0, this.nowMs() - startMs);
+        }
+        if (data.top_logprobs !== undefined) {
+          const lps = extractTopLogprobsValues(data.top_logprobs);
+          if (lps.length > 0) {
+            tokenEntropies.push(computeTopKEntropy(lps));
+          }
+        }
+        onEvent({
+          type: "token",
+          text: data.token,
+          tokenIndex,
+        });
+        tokenIndex += 1;
+      });
+
+      const totalLatencyMs = Math.max(0.1, this.nowMs() - startMs);
+      const tokenCount = result.tokens_predicted ?? Math.max(1, tokenIndex);
+      const decodeTokensPerSec =
+        result.timings?.predicted_per_second ??
+        (totalLatencyMs > 0 ? tokenCount / (totalLatencyMs / 1000.0) : null);
+
+      const computedMaxEntropy =
+        tokenEntropies.length > 0 ? Math.max(...tokenEntropies) : null;
+      const computedPrefix8Entropy =
+        tokenEntropies.length > 0
+          ? tokenEntropies.slice(0, 8).reduce((a, b) => a + b, 0) /
+            Math.min(8, tokenEntropies.length)
+          : null;
+
+      onEvent({
+        type: "completed",
+        fullText: result.text,
+        tokenCount,
+        ttftMs: ttftMs ?? result.timings?.prompt_ms ?? totalLatencyMs,
+        totalLatencyMs,
+        decodeTokensPerSec,
+        meanTokenLogprob: null,
+        maxTokenEntropy: result.max_token_entropy ?? computedMaxEntropy,
+        prefix8TokenEntropy: result.prefix8_token_entropy ?? computedPrefix8Entropy,
+        cancelled: Boolean(result.interrupted || this.cancelRequested),
+      });
+    } catch (err) {
+      onEvent({
+        type: "error",
+        code: "LLAMA_RN_ERROR",
+        message: err instanceof Error ? err.message : String(err),
+        recoverable: true,
+      });
+    } finally {
+      if (!this.closed && this.context && this.loadedConfig) {
+        this.setState({
+          kind: "ready",
+          runtime: this.runtimeId,
+          modelId: this.loadedConfig.modelId,
+          activeBackend: this.activeBackend,
+          fellBackFromGpu: this.fellBackFromGpu,
+        });
+      }
+    }
+  }
+
+  async cancelActiveGeneration(): Promise<void> {
+    this.cancelRequested = true;
+    if (this.context?.stopCompletion) {
+      await this.context.stopCompletion();
+    }
+  }
+
+  async unload(): Promise<void> {
+    this.cancelRequested = true;
+    const ctx = this.context;
+    this.context = null;
+    this.loadedConfig = null;
+    if (ctx) {
+      await ctx.release();
+    }
+    this.setState({ kind: "unloaded" });
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.unload();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI-compatible llama-server HTTP engine (with top-5 entropy & 400 fallback)
+// ---------------------------------------------------------------------------
+
+export interface OpenAiCompatEngineOptions {
+  fetchFn?: typeof fetch;
+  nowMs?: () => number;
+}
+
+interface ParsedOpenAiCompletion {
+  content: string;
+  completionTokens: number | null;
+  meanLogprob: number | null;
+  maxTokenEntropy: number | null;
+  prefix8TokenEntropy: number | null;
+}
+
+/**
+ * Local LLM engine backed by an OpenAI-compatible `llama-server` HTTP endpoint
+ * (for example `http://127.0.0.1:8080/v1` via iOS Simulator, LAN, or `adb reverse`).
+ *
+ * Sends `chat_template_kwargs.enable_thinking = false`, `logprobs = true`, `top_logprobs = 5`,
+ * and `response_format.type = "json_schema"` with automatic HTTP 400 fallback to `json_object`.
+ * Parses top-5 logprobs into exact renormalized Shannon `maxTokenEntropy` and `prefix8TokenEntropy`.
+ */
+export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
+  readonly runtimeId = "llama_server_http";
+
+  private readonly fetchFn: typeof fetch;
+  private readonly nowMs: () => number;
+  private readonly listeners = new Set<EngineStateListener>();
+
+  private state: EngineState = { kind: "unloaded" };
+  private loadedConfig: LocalModelConfig | null = null;
+  private activeAbortController: AbortController | null = null;
+  private closed = false;
+
+  constructor(options: OpenAiCompatEngineOptions = {}) {
+    this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.nowMs = options.nowMs ?? defaultNowMs;
+  }
+
+  static normalizeBaseUrl(raw: string): string {
+    const trimmed = raw.trim().replace(/\/+$/, "");
+    return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+  }
+
+  getState(): EngineState {
+    return this.state;
+  }
+
+  subscribe(listener: EngineStateListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private setState(next: EngineState): void {
+    this.state = next;
+    for (const listener of this.listeners) {
+      listener(next);
+    }
+  }
+
+  async loadModel(config: LocalModelConfig): Promise<void> {
+    if (this.closed) {
+      throw new Error("OpenAiCompatLocalLlmEngine is closed.");
+    }
+    validateLocalModelConfig(config);
+
+    const baseUrl = OpenAiCompatLocalLlmEngine.normalizeBaseUrl(config.modelPath);
+    const backend: LlmBackend = config.preferredBackend ?? "http";
+    this.setState({ kind: "loading", modelId: config.modelId, backend });
+
+    const healthy = await this.probeServerHealth(baseUrl);
+    if (!healthy) {
+      const msg =
+        `Could not reach llama-server at ${baseUrl}. ` +
+        "Start llama-server with --reasoning-budget 0 and confirm host connectivity.";
+      this.setState({ kind: "error", message: msg, modelId: config.modelId, recoverable: true });
+      throw new Error(msg);
+    }
+
+    this.loadedConfig = { ...config, modelPath: baseUrl, preferredBackend: backend };
+    this.setState({
+      kind: "ready",
+      runtime: this.runtimeId,
+      modelId: config.modelId,
+      activeBackend: backend,
+    });
+  }
+
+  async generateConstrainedStream(
+    options: ConstrainedGenerationOptions,
+    onEvent: (event: LocalStreamEvent) => void,
+  ): Promise<void> {
+    const cfg = this.loadedConfig;
+    if (this.closed || !cfg) {
+      onEvent({
+        type: "error",
+        code: "ENGINE_NOT_LOADED",
+        message: "Connect to llama-server in Settings before running Offline-First mode.",
+        recoverable: true,
+      });
+      return;
+    }
+
+    const startMs = this.nowMs();
+    const backend = cfg.preferredBackend ?? "http";
+    this.setState({
+      kind: "generating",
+      runtime: this.runtimeId,
+      modelId: cfg.modelId,
+      activeBackend: backend,
+    });
+
+    try {
+      const parsed = await this.executeCompletionWithFallback(
+        cfg,
+        options.prompt,
+        options.systemPrompt ?? null,
+        options.maxTokens ?? 512,
+        options.jsonSchema ?? null,
+        options.disableThinking ?? true,
+      );
+      const totalLatencyMs = Math.max(0.1, this.nowMs() - startMs);
+      const tokenCount =
+        parsed.completionTokens ??
+        Math.max(1, parsed.content.trim().split(/\s+/).filter(Boolean).length);
+      const decodeTokensPerSec =
+        totalLatencyMs > 0 ? tokenCount / (totalLatencyMs / 1000.0) : null;
+
+      onEvent({ type: "token", text: parsed.content, tokenIndex: 0 });
+      onEvent({
+        type: "completed",
+        fullText: parsed.content,
+        tokenCount,
+        ttftMs: totalLatencyMs,
+        totalLatencyMs,
+        decodeTokensPerSec,
+        meanTokenLogprob: parsed.meanLogprob,
+        maxTokenEntropy: parsed.maxTokenEntropy,
+        prefix8TokenEntropy: parsed.prefix8TokenEntropy,
+        cancelled: false,
+      });
+    } catch (err) {
+      const aborted = err instanceof Error && err.name === "AbortError";
+      onEvent({
+        type: "error",
+        code: aborted ? "GENERATION_CANCELLED" : "LLAMA_SERVER_ERROR",
+        message: err instanceof Error ? err.message : "llama-server request failed",
+        recoverable: true,
+      });
+    } finally {
+      this.activeAbortController = null;
+      if (!this.closed && this.loadedConfig) {
+        this.setState({
+          kind: "ready",
+          runtime: this.runtimeId,
+          modelId: this.loadedConfig.modelId,
+          activeBackend: this.loadedConfig.preferredBackend ?? "http",
+        });
+      }
+    }
+  }
+
+  async cancelActiveGeneration(): Promise<void> {
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+      this.activeAbortController = null;
+    }
+  }
+
+  async unload(): Promise<void> {
+    await this.cancelActiveGeneration();
+    this.loadedConfig = null;
+    this.setState({ kind: "unloaded" });
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.unload();
+  }
+
+  private async executeCompletionWithFallback(
+    cfg: LocalModelConfig,
+    prompt: string,
+    systemPrompt: string | null,
+    maxTokens: number,
+    jsonSchema: string | null,
+    disableThinking: boolean,
+  ): Promise<ParsedOpenAiCompletion> {
+    const url = `${cfg.modelPath.replace(/\/+$/, "")}/chat/completions`;
+    const primaryBody = this.buildRequestBody({
+      cfg,
+      prompt,
+      systemPrompt,
+      maxTokens,
+      jsonSchema,
+      useJsonSchemaFormat: jsonSchema !== null,
+      disableThinking,
+      includeLogprobs: true,
+    });
+    const primaryResp = await this.sendPost(url, primaryBody);
+    if (primaryResp.status === 400 && jsonSchema !== null) {
+      const fallbackBody = this.buildRequestBody({
+        cfg,
+        prompt,
+        systemPrompt,
+        maxTokens,
+        jsonSchema,
+        useJsonSchemaFormat: false,
+        disableThinking,
+        includeLogprobs: false,
+      });
+      const fallbackResp = await this.sendPost(url, fallbackBody);
+      if (!fallbackResp.ok) {
+        throw new Error(`HTTP ${fallbackResp.status}: ${fallbackResp.body}`);
+      }
+      return OpenAiCompatLocalLlmEngine.parseOpenAiResponse(fallbackResp.body);
+    }
+    if (!primaryResp.ok) {
+      throw new Error(`HTTP ${primaryResp.status}: ${primaryResp.body}`);
+    }
+    return OpenAiCompatLocalLlmEngine.parseOpenAiResponse(primaryResp.body);
+  }
+
+  private async sendPost(
+    url: string,
+    bodyJson: string,
+  ): Promise<{ status: number; ok: boolean; body: string }> {
+    const controller = new AbortController();
+    this.activeAbortController = controller;
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: bodyJson,
+      signal: controller.signal,
+    });
+    const body = await resp.text();
+    return { status: resp.status, ok: resp.ok, body };
+  }
+
+  private buildRequestBody(args: {
+    cfg: LocalModelConfig;
+    prompt: string;
+    systemPrompt: string | null;
+    maxTokens: number;
+    jsonSchema: string | null;
+    useJsonSchemaFormat: boolean;
+    disableThinking: boolean;
+    includeLogprobs: boolean;
+  }): string {
+    const messages: Array<{ role: string; content: string }> = [];
+    if (args.systemPrompt && args.systemPrompt.trim().length > 0) {
+      messages.push({ role: "system", content: args.systemPrompt });
+    }
+    messages.push({ role: "user", content: args.prompt });
+
+    const payload: Record<string, unknown> = {
+      model: args.cfg.modelId,
+      messages,
+      temperature:
+        args.useJsonSchemaFormat || args.jsonSchema !== null
+          ? 0.0
+          : (args.cfg.temperature ?? 0.7),
+      max_tokens: args.maxTokens,
+    };
+
+    if (args.includeLogprobs) {
+      payload.logprobs = true;
+      payload.top_logprobs = 5;
+    }
+    if (args.disableThinking) {
+      payload.chat_template_kwargs = { enable_thinking: false };
+    }
+    if (args.useJsonSchemaFormat && args.jsonSchema !== null) {
+      payload.response_format = {
+        type: "json_schema",
+        json_schema: {
+          name: "offline_first_contract",
+          strict: true,
+          schema: JSON.parse(args.jsonSchema),
+        },
+      };
+    } else if (args.jsonSchema !== null) {
+      payload.response_format = { type: "json_object" };
+    }
+
+    return JSON.stringify(payload);
+  }
+
+  static parseOpenAiResponse(body: string): ParsedOpenAiCompletion {
+    const root = JSON.parse(body) as Record<string, unknown>;
+    const choices = root.choices;
+    if (!Array.isArray(choices) || choices.length === 0) {
+      throw new Error("Missing or empty choices in OpenAI response.");
+    }
+    const first = choices[0] as Record<string, unknown>;
+    const message = first.message as Record<string, unknown> | undefined;
+    const content = message?.content;
+    if (typeof content !== "string") {
+      throw new Error("Missing message.content in OpenAI response.");
+    }
+
+    const usage = root.usage as Record<string, unknown> | undefined;
+    const completionTokens =
+      typeof usage?.completion_tokens === "number" && Number.isFinite(usage.completion_tokens)
+        ? Math.trunc(usage.completion_tokens)
+        : null;
+
+    const logprobsObj = first.logprobs as Record<string, unknown> | undefined;
+    const logprobsContent = Array.isArray(logprobsObj?.content)
+      ? (logprobsObj.content as Array<Record<string, unknown>>)
+      : null;
+
+    let meanLogprob: number | null = null;
+    let maxTokenEntropy: number | null = null;
+    let prefix8TokenEntropy: number | null = null;
+
+    if (logprobsContent && logprobsContent.length > 0) {
+      const tokenLogprobs: number[] = [];
+      const tokenEntropies: number[] = [];
+      for (const item of logprobsContent) {
+        if (!item || typeof item !== "object") continue;
+        if (typeof item.logprob === "number" && Number.isFinite(item.logprob)) {
+          tokenLogprobs.push(item.logprob);
+        }
+        const topValues = extractTopLogprobsValues(item.top_logprobs);
+        if (topValues.length > 0) {
+          tokenEntropies.push(computeTopKEntropy(topValues));
+        }
+      }
+      if (tokenLogprobs.length > 0) {
+        meanLogprob =
+          tokenLogprobs.reduce((sum, lp) => sum + lp, 0) / tokenLogprobs.length;
+      }
+      if (tokenEntropies.length > 0) {
+        maxTokenEntropy = Math.max(...tokenEntropies);
+        const prefixCount = Math.min(8, tokenEntropies.length);
+        let prefixSum = 0.0;
+        for (let i = 0; i < prefixCount; i += 1) {
+          prefixSum += tokenEntropies[i];
+        }
+        prefix8TokenEntropy = prefixSum / prefixCount;
+      }
+    }
+
+    return {
+      content,
+      completionTokens,
+      meanLogprob,
+      maxTokenEntropy,
+      prefix8TokenEntropy,
+    };
+  }
+
+  private async probeServerHealth(baseUrl: string): Promise<boolean> {
+    const rootUrl = baseUrl.replace(/\/v1$/, "").replace(/\/+$/, "");
+    const candidates = [`${rootUrl}/health`, `${baseUrl}/models`];
+    for (const url of candidates) {
+      try {
+        const resp = await this.fetchFn(url, { method: "GET" });
+        if (resp.ok) return true;
+      } catch {
+        // Try next health endpoint.
+      }
+    }
+    return false;
+  }
+}

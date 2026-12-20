@@ -1,0 +1,845 @@
+/**
+ * Pure TypeScript contracts, validators, prompts, and JSON schemas mirroring
+ * `offline-first-llm/src/offline_first_llm/contracts.py` and Kotlin `OfflineFirstContracts.kt`.
+ */
+
+export type AnswerGrounding =
+  | "user_text_only"
+  | "deferred_to_checks"
+  | "unverified_memory"
+  | "mixed_memory_and_checks";
+
+export type CheckType =
+  | "live_fact"
+  | "static_verification"
+  | "version_or_api"
+  | "external_status";
+
+export type InvalidationScope = "slot_fill" | "premise_critical";
+
+export type ReconciliationStatus =
+  | "verified_no_changes"
+  | "updated_slots"
+  | "rewritten_premise_changed"
+  | "partially_resolved";
+
+export type ChangeOutcome =
+  | "confirmed"
+  | "filled"
+  | "corrected"
+  | "premise_invalidated";
+
+export interface PendingCheck {
+  id: string;
+  query: string;
+  check_type: CheckType;
+  invalidation_scope: InvalidationScope;
+  model_uncertainty: number;
+}
+
+export interface OfflineDraftResponse {
+  schema_version: "1.0";
+  draft_markdown: string;
+  answer_grounding: AnswerGrounding;
+  offline_uncertainty: number;
+  pending_checks: PendingCheck[];
+}
+
+export interface ReconciliationChange {
+  check_id: string;
+  outcome: ChangeOutcome;
+  summary: string;
+  source_urls: string[];
+}
+
+export interface ReconciliationResult {
+  schema_version: "1.0";
+  status: ReconciliationStatus;
+  updated_markdown: string;
+  changes: ReconciliationChange[];
+  unresolved_check_ids: string[];
+}
+
+export interface RetrievedCheckFact {
+  check_id: string;
+  status: "ok" | "unavailable" | "failed";
+  fact: string | null;
+  source_urls: string[];
+  error?: string | null;
+}
+
+export interface DraftValidationResult {
+  isValid: boolean;
+  parsed: OfflineDraftResponse | null;
+  schemaErrors: string[];
+  semanticErrors: string[];
+  usedMarkdownFence: boolean;
+  strippedThinkingWrapper: boolean;
+}
+
+export interface ReconciliationValidationResult {
+  isValid: boolean;
+  parsed: ReconciliationResult | null;
+  schemaErrors: string[];
+  semanticErrors: string[];
+  usedMarkdownFence: boolean;
+  strippedThinkingWrapper: boolean;
+}
+
+export const ALLOWED_GROUNDING = new Set<string>([
+  "user_text_only",
+  "deferred_to_checks",
+  "unverified_memory",
+  "mixed_memory_and_checks",
+]);
+
+export const ALLOWED_CHECK_TYPES = new Set<string>([
+  "live_fact",
+  "static_verification",
+  "version_or_api",
+  "external_status",
+]);
+
+export const ALLOWED_SCOPES = new Set<string>(["slot_fill", "premise_critical"]);
+
+export const ALLOWED_RECONCILE_STATUSES = new Set<string>([
+  "verified_no_changes",
+  "updated_slots",
+  "rewritten_premise_changed",
+  "partially_resolved",
+]);
+
+export const ALLOWED_CHANGE_OUTCOMES = new Set<string>([
+  "confirmed",
+  "filled",
+  "corrected",
+  "premise_invalidated",
+]);
+
+const CHECK_ID_RE = /^c[0-9]+$/;
+const PLACEHOLDER_RE = /\{\{check:([A-Za-z0-9_-]+)\}\}/g;
+const FULL_THINK_RE = /<think>[\s\S]*?<\/think>/gi;
+const FENCE_RE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i;
+
+const DRAFT_REQUIRED_KEYS = new Set([
+  "schema_version",
+  "draft_markdown",
+  "answer_grounding",
+  "offline_uncertainty",
+  "pending_checks",
+]);
+const CHECK_REQUIRED_KEYS = new Set([
+  "id",
+  "query",
+  "check_type",
+  "invalidation_scope",
+  "model_uncertainty",
+]);
+const RECONCILE_REQUIRED_KEYS = new Set([
+  "schema_version",
+  "status",
+  "updated_markdown",
+  "changes",
+  "unresolved_check_ids",
+]);
+const CHANGE_REQUIRED_KEYS = new Set(["check_id", "outcome", "summary"]);
+const CHANGE_ALLOWED_KEYS = new Set(["check_id", "outcome", "summary", "source_urls"]);
+
+export const DRAFT_SYSTEM_PROMPT = `You are an offline-first assistant running locally with no internet access.
+Return ONLY a valid JSON object matching OfflineDraftResponseV1 (no extra prose outside JSON).
+
+Rules:
+1. Pure local tasks (rewriting, summarizing, formatting, extracting from text the user gave you):
+   complete the answer directly in draft_markdown, set answer_grounding to "user_text_only",
+   set offline_uncertainty to a low probability (for example 0.02 to 0.08), and return pending_checks: [].
+2. Live data, current versions, prices, schedules, or external facts you are not certain about:
+   produce a useful draft in draft_markdown using {{check:c1}}, {{check:c2}}, ... placeholders
+   for the missing values, set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"),
+   set offline_uncertainty to a high probability (for example 0.85 to 0.98) matching the turn's
+   need for internet verification, and list each lookup in pending_checks.
+3. Static external facts answered from offline memory with no checks: set answer_grounding to
+   "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
+   the answer could be wrong or stale without internet.
+4. Never put personal or private details from the user prompt (names, emails, IBANs, phone numbers,
+   order/account IDs, internal project names) into pending_checks[*].query. Keep private details in
+   draft_markdown and write blinded, public-only queries in pending_checks.
+5. Set invalidation_scope to "slot_fill" if a retrieved value simply fills a placeholder, or
+   "premise_critical" if the retrieved fact could contradict the draft and require a rewrite.
+
+Required JSON keys (example for a deferred turn):
+{
+  "schema_version": "1.0",
+  "draft_markdown": "Current rate: {{check:c1}}.",
+  "answer_grounding": "deferred_to_checks",
+  "offline_uncertainty": 0.90,
+  "pending_checks": [{
+    "id": "c1",
+    "query": "current ECB deposit facility rate",
+    "check_type": "live_fact",
+    "invalidation_scope": "slot_fill",
+    "model_uncertainty": 0.90
+  }]
+}`;
+
+export const RECONCILIATION_SYSTEM_PROMPT = `You are reconciling an offline draft with newly retrieved internet facts.
+Return ONLY a valid JSON object matching ReconciliationResultV1 (no extra prose outside JSON).
+
+Rules:
+1. Preserve all private user details (names, IDs, amounts, constraints) from the original prompt and draft.
+2. Replace every resolved {{check:cN}} placeholder with the verified fact.
+3. If any retrieved fact contradicts the draft's core assumption, rewrite updated_markdown cleanly
+   (removing the outdated plan/advice), mark that change outcome as "premise_invalidated", and set
+   status to "rewritten_premise_changed".
+4. If all checks are resolved with simple replacements, set status to "updated_slots" (or
+   "verified_no_changes" if everything matched). If any check has status "failed", list its ID ONLY
+   in unresolved_check_ids (do NOT add failed checks to the changes array), keep its {{check:cN}}
+   placeholder in updated_markdown, and set status to "partially_resolved".
+
+Required JSON keys:
+{
+  "schema_version": "1.0",
+  "status": "verified_no_changes|updated_slots|rewritten_premise_changed|partially_resolved",
+  "updated_markdown": "...",
+  "changes": [{
+    "check_id": "c1",
+    "outcome": "confirmed|filled|corrected|premise_invalidated",
+    "summary": "...",
+    "source_urls": ["https://..."]
+  }],
+  "unresolved_check_ids": []
+}`;
+
+export const OFFLINE_DRAFT_JSON_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "schema_version",
+    "draft_markdown",
+    "answer_grounding",
+    "offline_uncertainty",
+    "pending_checks",
+  ],
+  properties: {
+    schema_version: { type: "string", enum: ["1.0"] },
+    draft_markdown: { type: "string", minLength: 1 },
+    answer_grounding: {
+      type: "string",
+      enum: [
+        "user_text_only",
+        "deferred_to_checks",
+        "unverified_memory",
+        "mixed_memory_and_checks",
+      ],
+    },
+    offline_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+    pending_checks: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "id",
+          "query",
+          "check_type",
+          "invalidation_scope",
+          "model_uncertainty",
+        ],
+        properties: {
+          id: { type: "string", pattern: "^c[0-9]+$" },
+          query: { type: "string", minLength: 3, maxLength: 240 },
+          check_type: {
+            type: "string",
+            enum: ["live_fact", "static_verification", "version_or_api", "external_status"],
+          },
+          invalidation_scope: { type: "string", enum: ["slot_fill", "premise_critical"] },
+          model_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+        },
+      },
+    },
+  },
+});
+
+export const RECONCILIATION_JSON_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "schema_version",
+    "status",
+    "updated_markdown",
+    "changes",
+    "unresolved_check_ids",
+  ],
+  properties: {
+    schema_version: { type: "string", enum: ["1.0"] },
+    status: {
+      type: "string",
+      enum: [
+        "verified_no_changes",
+        "updated_slots",
+        "rewritten_premise_changed",
+        "partially_resolved",
+      ],
+    },
+    updated_markdown: { type: "string", minLength: 1 },
+    changes: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["check_id", "outcome", "summary"],
+        properties: {
+          check_id: { type: "string", pattern: "^c[0-9]+$" },
+          outcome: {
+            type: "string",
+            enum: ["confirmed", "filled", "corrected", "premise_invalidated"],
+          },
+          summary: { type: "string", minLength: 1, maxLength: 300 },
+          source_urls: { type: "array", items: { type: "string" } },
+        },
+      },
+    },
+    unresolved_check_ids: {
+      type: "array",
+      items: { type: "string", pattern: "^c[0-9]+$" },
+    },
+  },
+});
+
+export function extractPlaceholderIds(markdown: string): string[] {
+  const out: string[] = [];
+  for (const match of markdown.matchAll(PLACEHOLDER_RE)) {
+    out.push(match[1]);
+  }
+  return out;
+}
+
+export function buildReconciliationUserPayload(
+  originalUserPrompt: string,
+  offlineDraft: OfflineDraftResponse,
+  retrievedFacts: RetrievedCheckFact[],
+): string {
+  return JSON.stringify(
+    {
+      original_user_prompt: originalUserPrompt,
+      offline_draft: offlineDraft,
+      retrieved_facts: retrievedFacts,
+    },
+    null,
+    2,
+  );
+}
+
+interface UnwrappedJson {
+  text: string;
+  usedFence: boolean;
+  strippedThink: boolean;
+}
+
+function unwrapRawJson(raw: string): UnwrappedJson {
+  let text = raw.trim();
+  let strippedThink = false;
+  if (FULL_THINK_RE.test(text)) {
+    FULL_THINK_RE.lastIndex = 0;
+    text = text.replace(FULL_THINK_RE, "").trim();
+    strippedThink = true;
+  }
+  FULL_THINK_RE.lastIndex = 0;
+  const closingIdx = text.toLowerCase().indexOf("</think>");
+  if (closingIdx >= 0) {
+    text = text.slice(closingIdx + "</think>".length).trim();
+    strippedThink = true;
+  }
+  let usedFence = false;
+  const fenceMatch = FENCE_RE.exec(text);
+  if (fenceMatch) {
+    text = fenceMatch[1].trim();
+    usedFence = true;
+  }
+  return { text, usedFence, strippedThink };
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function strictProbability(
+  value: unknown,
+  fieldName: string,
+  errors: string[],
+): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0.0 || value > 1.0) {
+    errors.push(`${fieldName} must be a finite number in [0.0, 1.0].`);
+    return null;
+  }
+  return value;
+}
+
+function strictString(
+  value: unknown,
+  fieldName: string,
+  errors: string[],
+): string | null {
+  if (typeof value !== "string") {
+    errors.push(`${fieldName} must be a string.`);
+    return null;
+  }
+  return value;
+}
+
+function isValidHttpUri(raw: string): boolean {
+  if (!raw || raw.trim().length === 0) return false;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  try {
+    const url = new URL(raw);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function validateOfflineDraft(rawOutput: string): DraftValidationResult {
+  const unwrapped = unwrapRawJson(rawOutput);
+  let parsedRaw: unknown;
+  try {
+    parsedRaw = JSON.parse(unwrapped.text);
+  } catch (err) {
+    return {
+      isValid: false,
+      parsed: null,
+      schemaErrors: [`Invalid JSON object: ${err instanceof Error ? err.message : String(err)}`],
+      semanticErrors: [],
+      usedMarkdownFence: unwrapped.usedFence,
+      strippedThinkingWrapper: unwrapped.strippedThink,
+    };
+  }
+  if (!isPlainObject(parsedRaw)) {
+    return {
+      isValid: false,
+      parsed: null,
+      schemaErrors: ["Root JSON value must be an object."],
+      semanticErrors: [],
+      usedMarkdownFence: unwrapped.usedFence,
+      strippedThinkingWrapper: unwrapped.strippedThink,
+    };
+  }
+
+  const schemaErrors: string[] = [];
+  const semanticErrors: string[] = [];
+  const keys = Object.keys(parsedRaw);
+
+  const missing = [...DRAFT_REQUIRED_KEYS].filter((k) => !(k in parsedRaw)).sort();
+  if (missing.length > 0) schemaErrors.push(`Missing required keys: ${missing.join(", ")}`);
+  const extra = keys.filter((k) => !DRAFT_REQUIRED_KEYS.has(k)).sort();
+  if (extra.length > 0) schemaErrors.push(`Unexpected keys: ${extra.join(", ")}`);
+
+  const version = strictString(parsedRaw.schema_version, "schema_version", schemaErrors);
+  if (version !== null && version !== "1.0") {
+    schemaErrors.push(`Unsupported schema_version: ${version}`);
+  }
+  const draftMarkdown = strictString(parsedRaw.draft_markdown, "draft_markdown", schemaErrors);
+  if (draftMarkdown !== null && draftMarkdown.trim().length === 0) {
+    schemaErrors.push("draft_markdown must be non-empty.");
+  }
+  const grounding = strictString(parsedRaw.answer_grounding, "answer_grounding", schemaErrors);
+  if (grounding !== null && !ALLOWED_GROUNDING.has(grounding)) {
+    schemaErrors.push(`Invalid answer_grounding: ${grounding}`);
+  }
+  const uncertainty = strictProbability(
+    parsedRaw.offline_uncertainty,
+    "offline_uncertainty",
+    schemaErrors,
+  );
+
+  const rawChecks = parsedRaw.pending_checks;
+  if (!Array.isArray(rawChecks)) {
+    schemaErrors.push("pending_checks must be a JSON array.");
+  }
+
+  const parsedChecks: PendingCheck[] = [];
+  const seenIds = new Set<string>();
+  if (Array.isArray(rawChecks)) {
+    rawChecks.forEach((item, idx) => {
+      if (!isPlainObject(item)) {
+        schemaErrors.push(`pending_checks[${idx}] must be an object.`);
+        return;
+      }
+      const cMissing = [...CHECK_REQUIRED_KEYS].filter((k) => !(k in item)).sort();
+      if (cMissing.length > 0) {
+        schemaErrors.push(`pending_checks[${idx}] missing: ${cMissing.join(", ")}`);
+      }
+      const cExtra = Object.keys(item).filter((k) => !CHECK_REQUIRED_KEYS.has(k)).sort();
+      if (cExtra.length > 0) {
+        schemaErrors.push(`pending_checks[${idx}] extra keys: ${cExtra.join(", ")}`);
+      }
+
+      const id = strictString(item.id, `pending_checks[${idx}].id`, schemaErrors);
+      if (id !== null && !CHECK_ID_RE.test(id)) {
+        schemaErrors.push(`Invalid check id: ${id}`);
+      }
+      if (id !== null) {
+        if (seenIds.has(id)) semanticErrors.push(`Duplicate check id: ${id}`);
+        seenIds.add(id);
+      }
+
+      const query = strictString(item.query, `pending_checks[${idx}].query`, schemaErrors);
+      const trimmedQuery = query !== null ? query.trim() : null;
+      if (trimmedQuery !== null && (trimmedQuery.length < 3 || trimmedQuery.length > 240)) {
+        schemaErrors.push(`pending_checks[${idx}].query length must be in 3..240.`);
+      }
+
+      const checkType = strictString(
+        item.check_type,
+        `pending_checks[${idx}].check_type`,
+        schemaErrors,
+      );
+      if (checkType !== null && !ALLOWED_CHECK_TYPES.has(checkType)) {
+        schemaErrors.push(`Invalid check_type: ${checkType}`);
+      }
+
+      const scope = strictString(
+        item.invalidation_scope,
+        `pending_checks[${idx}].invalidation_scope`,
+        schemaErrors,
+      );
+      if (scope !== null && !ALLOWED_SCOPES.has(scope)) {
+        schemaErrors.push(`Invalid invalidation_scope: ${scope}`);
+      }
+
+      const modelUnc = strictProbability(
+        item.model_uncertainty,
+        `pending_checks[${idx}].model_uncertainty`,
+        schemaErrors,
+      );
+
+      if (
+        id !== null &&
+        trimmedQuery !== null &&
+        checkType !== null &&
+        scope !== null &&
+        modelUnc !== null
+      ) {
+        parsedChecks.push({
+          id,
+          query: trimmedQuery,
+          check_type: checkType as CheckType,
+          invalidation_scope: scope as InvalidationScope,
+          model_uncertainty: modelUnc,
+        });
+      }
+    });
+  }
+
+  if (schemaErrors.length > 0) {
+    return {
+      isValid: false,
+      parsed: null,
+      schemaErrors,
+      semanticErrors,
+      usedMarkdownFence: unwrapped.usedFence,
+      strippedThinkingWrapper: unwrapped.strippedThink,
+    };
+  }
+
+  const md = draftMarkdown!;
+  const gr = grounding!;
+  const checkIds = new Set(parsedChecks.map((c) => c.id));
+  const placeholders = new Set(extractPlaceholderIds(md));
+
+  const dangling = [...placeholders].filter((id) => !checkIds.has(id)).sort();
+  if (dangling.length > 0) {
+    semanticErrors.push(`draft_markdown references unknown check IDs: ${dangling.join(", ")}`);
+  }
+
+  const unreferencedNonStatic = parsedChecks
+    .filter((c) => c.check_type !== "static_verification" && !placeholders.has(c.id))
+    .map((c) => c.id)
+    .sort();
+  if (unreferencedNonStatic.length > 0) {
+    semanticErrors.push(
+      `pending_checks contains unreferenced non-static check IDs: ${unreferencedNonStatic.join(", ")}`,
+    );
+  }
+
+  if (gr === "user_text_only" && parsedChecks.length > 0) {
+    semanticErrors.push(`answer_grounding '${gr}' requires empty pending_checks.`);
+  }
+  if (
+    (gr === "deferred_to_checks" || gr === "mixed_memory_and_checks") &&
+    parsedChecks.length === 0
+  ) {
+    semanticErrors.push(`answer_grounding '${gr}' requires at least one pending_check.`);
+  }
+
+  const isValid = schemaErrors.length === 0 && semanticErrors.length === 0;
+  return {
+    isValid,
+    parsed: isValid
+      ? {
+          schema_version: "1.0",
+          draft_markdown: md,
+          answer_grounding: gr as AnswerGrounding,
+          offline_uncertainty: uncertainty!,
+          pending_checks: parsedChecks,
+        }
+      : null,
+    schemaErrors,
+    semanticErrors,
+    usedMarkdownFence: unwrapped.usedFence,
+    strippedThinkingWrapper: unwrapped.strippedThink,
+  };
+}
+
+export function validateReconciliation(
+  rawOutput: string,
+  expectedCheckIds?: ReadonlySet<string> | null,
+): ReconciliationValidationResult {
+  const unwrapped = unwrapRawJson(rawOutput);
+  let parsedRaw: unknown;
+  try {
+    parsedRaw = JSON.parse(unwrapped.text);
+  } catch (err) {
+    return {
+      isValid: false,
+      parsed: null,
+      schemaErrors: [`Invalid JSON object: ${err instanceof Error ? err.message : String(err)}`],
+      semanticErrors: [],
+      usedMarkdownFence: unwrapped.usedFence,
+      strippedThinkingWrapper: unwrapped.strippedThink,
+    };
+  }
+  if (!isPlainObject(parsedRaw)) {
+    return {
+      isValid: false,
+      parsed: null,
+      schemaErrors: ["Root JSON value must be an object."],
+      semanticErrors: [],
+      usedMarkdownFence: unwrapped.usedFence,
+      strippedThinkingWrapper: unwrapped.strippedThink,
+    };
+  }
+
+  const schemaErrors: string[] = [];
+  const semanticErrors: string[] = [];
+  const keys = Object.keys(parsedRaw);
+
+  const missing = [...RECONCILE_REQUIRED_KEYS].filter((k) => !(k in parsedRaw)).sort();
+  if (missing.length > 0) schemaErrors.push(`Missing required keys: ${missing.join(", ")}`);
+  const extra = keys.filter((k) => !RECONCILE_REQUIRED_KEYS.has(k)).sort();
+  if (extra.length > 0) schemaErrors.push(`Unexpected keys: ${extra.join(", ")}`);
+
+  const version = strictString(parsedRaw.schema_version, "schema_version", schemaErrors);
+  if (version !== null && version !== "1.0") {
+    schemaErrors.push(`Unsupported schema_version: ${version}`);
+  }
+  const status = strictString(parsedRaw.status, "status", schemaErrors);
+  if (status !== null && !ALLOWED_RECONCILE_STATUSES.has(status)) {
+    schemaErrors.push(`Invalid status: ${status}`);
+  }
+  const updatedMd = strictString(parsedRaw.updated_markdown, "updated_markdown", schemaErrors);
+  if (updatedMd !== null && updatedMd.trim().length === 0) {
+    schemaErrors.push("updated_markdown must be non-empty.");
+  }
+
+  const rawChanges = parsedRaw.changes;
+  if (!Array.isArray(rawChanges)) schemaErrors.push("changes must be an array.");
+
+  const rawUnresolved = parsedRaw.unresolved_check_ids;
+  if (!Array.isArray(rawUnresolved)) schemaErrors.push("unresolved_check_ids must be an array.");
+
+  const parsedChanges: ReconciliationChange[] = [];
+  const changedIds = new Set<string>();
+  if (Array.isArray(rawChanges)) {
+    rawChanges.forEach((item, idx) => {
+      if (!isPlainObject(item)) {
+        schemaErrors.push(`changes[${idx}] must be an object.`);
+        return;
+      }
+      const cMissing = [...CHANGE_REQUIRED_KEYS].filter((k) => !(k in item)).sort();
+      if (cMissing.length > 0) schemaErrors.push(`changes[${idx}] missing: ${cMissing.join(", ")}`);
+      const cExtra = Object.keys(item).filter((k) => !CHANGE_ALLOWED_KEYS.has(k)).sort();
+      if (cExtra.length > 0) schemaErrors.push(`changes[${idx}] extra keys: ${cExtra.join(", ")}`);
+
+      const checkId = strictString(item.check_id, `changes[${idx}].check_id`, schemaErrors);
+      if (checkId !== null && !CHECK_ID_RE.test(checkId)) {
+        schemaErrors.push(`Invalid check_id: ${checkId}`);
+      }
+      if (checkId !== null) {
+        if (changedIds.has(checkId)) semanticErrors.push(`Duplicate change check_id: ${checkId}`);
+        changedIds.add(checkId);
+      }
+
+      const outcome = strictString(item.outcome, `changes[${idx}].outcome`, schemaErrors);
+      if (outcome !== null && !ALLOWED_CHANGE_OUTCOMES.has(outcome)) {
+        schemaErrors.push(`Invalid outcome: ${outcome}`);
+      }
+
+      const summary = strictString(item.summary, `changes[${idx}].summary`, schemaErrors);
+      if (summary !== null && (summary.trim().length === 0 || summary.length > 300)) {
+        schemaErrors.push(`changes[${idx}].summary must be 1..300 chars.`);
+      }
+
+      const urls: string[] = [];
+      let urlsValid = true;
+      if ("source_urls" in item && item.source_urls !== undefined) {
+        if (!Array.isArray(item.source_urls)) {
+          schemaErrors.push(`changes[${idx}].source_urls must be an array.`);
+          urlsValid = false;
+        } else {
+          item.source_urls.forEach((uItem, uIdx) => {
+            const u = strictString(
+              uItem,
+              `changes[${idx}].source_urls[${uIdx}]`,
+              schemaErrors,
+            );
+            if (u === null) {
+              urlsValid = false;
+            } else if (!isValidHttpUri(u)) {
+              schemaErrors.push(`changes[${idx}].source_urls[${uIdx}] must be an http/https URI.`);
+              urlsValid = false;
+            } else {
+              urls.push(u);
+            }
+          });
+        }
+      }
+
+      if (checkId !== null && outcome !== null && summary !== null && urlsValid) {
+        parsedChanges.push({
+          check_id: checkId,
+          outcome: outcome as ChangeOutcome,
+          summary: summary.trim(),
+          source_urls: urls,
+        });
+      }
+    });
+  }
+
+  const unresolvedIds: string[] = [];
+  if (Array.isArray(rawUnresolved)) {
+    rawUnresolved.forEach((item, idx) => {
+      const id = strictString(item, `unresolved_check_ids[${idx}]`, schemaErrors);
+      if (id !== null) {
+        if (!CHECK_ID_RE.test(id)) schemaErrors.push(`Invalid unresolved check id: ${id}`);
+        unresolvedIds.push(id);
+      }
+    });
+  }
+
+  if (schemaErrors.length > 0) {
+    return {
+      isValid: false,
+      parsed: null,
+      schemaErrors,
+      semanticErrors,
+      usedMarkdownFence: unwrapped.usedFence,
+      strippedThinkingWrapper: unwrapped.strippedThink,
+    };
+  }
+
+  const md = updatedMd!;
+  const st = status! as ReconciliationStatus;
+  const unresolvedSet = new Set(unresolvedIds);
+  const overlap = [...changedIds].filter((id) => unresolvedSet.has(id)).sort();
+  if (overlap.length > 0) {
+    semanticErrors.push(`Checks listed in both changes and unresolved_check_ids: ${overlap.join(", ")}`);
+  }
+
+  const remainingPlaceholders = new Set(extractPlaceholderIds(md));
+  const leftoverResolved = [...remainingPlaceholders].filter((id) => !unresolvedSet.has(id)).sort();
+  if (leftoverResolved.length > 0) {
+    semanticErrors.push(`updated_markdown still contains resolved placeholders: ${leftoverResolved.join(", ")}`);
+  }
+
+  const hasPremiseInvalidated = parsedChanges.some((c) => c.outcome === "premise_invalidated");
+  if (hasPremiseInvalidated && st !== "rewritten_premise_changed" && st !== "partially_resolved") {
+    semanticErrors.push(
+      "premise_invalidated outcome requires status 'rewritten_premise_changed' or 'partially_resolved'.",
+    );
+  }
+  if (unresolvedSet.size > 0 && st !== "partially_resolved") {
+    semanticErrors.push("Non-empty unresolved_check_ids requires status 'partially_resolved'.");
+  }
+  if (unresolvedSet.size === 0 && st === "partially_resolved") {
+    semanticErrors.push("status 'partially_resolved' requires at least one unresolved_check_id.");
+  }
+
+  if (expectedCheckIds) {
+    const accounted = new Set([...changedIds, ...unresolvedSet]);
+    const missingIds = [...expectedCheckIds].filter((id) => !accounted.has(id)).sort();
+    if (missingIds.length > 0) {
+      semanticErrors.push(`Missing check IDs in reconciliation output: ${missingIds.join(", ")}`);
+    }
+  }
+
+  const isValid = schemaErrors.length === 0 && semanticErrors.length === 0;
+  return {
+    isValid,
+    parsed: isValid
+      ? {
+          schema_version: "1.0",
+          status: st,
+          updated_markdown: md,
+          changes: parsedChanges,
+          unresolved_check_ids: unresolvedIds,
+        }
+      : null,
+    schemaErrors,
+    semanticErrors,
+    usedMarkdownFence: unwrapped.usedFence,
+    strippedThinkingWrapper: unwrapped.strippedThink,
+  };
+}
+
+/**
+ * Incrementally extracts and unescapes the string value of `fieldName` from an
+ * in-progress JSON object buffer so mobile UIs stream clean prose live while
+ * GBNF JSON decoding is still running.
+ */
+export function extractPartialJsonStringField(rawJson: string, fieldName: string): string | null {
+  const keyToken = `"${fieldName}"`;
+  const keyIdx = rawJson.indexOf(keyToken);
+  if (keyIdx < 0) return null;
+  let i = keyIdx + keyToken.length;
+  const n = rawJson.length;
+  while (i < n && /\s/.test(rawJson[i])) i += 1;
+  if (i >= n || rawJson[i] !== ":") return null;
+  i += 1;
+  while (i < n && /\s/.test(rawJson[i])) i += 1;
+  if (i >= n || rawJson[i] !== '"') return null;
+  i += 1;
+
+  let out = "";
+  while (i < n) {
+    const ch = rawJson[i];
+    if (ch === '"') break;
+    if (ch === "\\") {
+      if (i + 1 >= n) break;
+      const esc = rawJson[i + 1];
+      switch (esc) {
+        case '"': out += '"'; i += 2; break;
+        case "\\": out += "\\"; i += 2; break;
+        case "/": out += "/"; i += 2; break;
+        case "n": out += "\n"; i += 2; break;
+        case "r": out += "\r"; i += 2; break;
+        case "t": out += "\t"; i += 2; break;
+        case "b": out += "\b"; i += 2; break;
+        case "f": out += "\f"; i += 2; break;
+        case "u": {
+          if (i + 6 > n) { i = n; break; }
+          const code = Number.parseInt(rawJson.slice(i + 2, i + 6), 16);
+          if (!Number.isNaN(code)) out += String.fromCharCode(code);
+          i += 6;
+          break;
+        }
+        default: out += esc; i += 2; break;
+      }
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}

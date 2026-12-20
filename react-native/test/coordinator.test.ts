@@ -1,0 +1,842 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  OFFLINE_DRAFT_JSON_SCHEMA,
+  OfflineUncertaintyCalibrator,
+} from "../../packages/offline-first-core-ts/src/index.ts";
+import { OfflineFirstCoordinator } from "../src/coordinator/OfflineFirstCoordinator.ts";
+import {
+  LlamaRnLocalLlmEngine,
+  ModelCatalog,
+  OpenAiCompatLocalLlmEngine,
+  computeTopKEntropy,
+  type ConstrainedGenerationOptions,
+  type EngineState,
+  type EngineStateListener,
+  type LlamaRnContext,
+  type LlamaRnInitParams,
+  type LocalLlmEngine,
+  type LocalModelConfig,
+  type LocalStreamEvent,
+} from "../src/engine/LocalLlmEngine.ts";
+import {
+  LiveOfflineCheckSearchGateway,
+  type OfflineCheckSearchClient,
+  type PublicSearchSnippet,
+} from "../src/search/OfflineCheckSearchGateway.ts";
+import {
+  ExpoSqliteOfflineDraftStore,
+  InMemoryOfflineDraftStore,
+  type ExpoSqliteDatabaseLike,
+} from "../src/storage/OfflineDraftStore.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CALIBRATOR_JSON_PATH = path.resolve(
+  __dirname,
+  "../../shared/offline_first/v12_grpo_q4km_calibrator.json",
+);
+const BUNDLED_CALIBRATOR = OfflineUncertaintyCalibrator.fromJsonText(
+  fs.readFileSync(CALIBRATOR_JSON_PATH, "utf8"),
+);
+
+interface ScriptedResponse {
+  chunks: string[];
+  maxTokenEntropy?: number | null;
+  prefix8TokenEntropy?: number | null;
+  meanTokenLogprob?: number | null;
+}
+
+class ScriptedLocalLlmEngine implements LocalLlmEngine {
+  readonly runtimeId = "scripted_test_engine";
+  readonly calls: ConstrainedGenerationOptions[] = [];
+
+  private state: EngineState = {
+    kind: "ready",
+    runtime: "scripted_test_engine",
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id,
+    activeBackend: "metal",
+  };
+  private readonly queue: ScriptedResponse[];
+  private readonly listeners = new Set<EngineStateListener>();
+
+  constructor(responses: ScriptedResponse[]) {
+    this.queue = [...responses];
+  }
+
+  getState(): EngineState {
+    return this.state;
+  }
+
+  subscribe(listener: EngineStateListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async loadModel(_config: LocalModelConfig): Promise<void> {
+    // Already ready in test double.
+  }
+
+  async generateConstrainedStream(
+    options: ConstrainedGenerationOptions,
+    onEvent: (event: LocalStreamEvent) => void,
+  ): Promise<void> {
+    this.calls.push(options);
+    const next = this.queue.shift();
+    if (!next) {
+      throw new Error("No scripted response queued for ScriptedLocalLlmEngine.");
+    }
+    let fullText = "";
+    next.chunks.forEach((chunk, idx) => {
+      fullText += chunk;
+      onEvent({ type: "token", text: chunk, tokenIndex: idx });
+    });
+    onEvent({
+      type: "completed",
+      fullText,
+      tokenCount: next.chunks.length,
+      ttftMs: 12.0,
+      totalLatencyMs: 42.0,
+      decodeTokensPerSec: 35.0,
+      meanTokenLogprob: next.meanTokenLogprob ?? -0.45,
+      maxTokenEntropy: next.maxTokenEntropy ?? null,
+      prefix8TokenEntropy: next.prefix8TokenEntropy ?? null,
+      cancelled: false,
+    });
+  }
+
+  async cancelActiveGeneration(): Promise<void> {}
+  async unload(): Promise<void> {
+    this.state = { kind: "unloaded" };
+  }
+  async close(): Promise<void> {
+    await this.unload();
+  }
+}
+
+class SpySearchClient implements OfflineCheckSearchClient {
+  readonly queries: string[] = [];
+  private readonly responder: (query: string) => PublicSearchSnippet[];
+
+  constructor(responder: (query: string) => PublicSearchSnippet[]) {
+    this.responder = responder;
+  }
+
+  async searchPublicFact(query: string, _maxResults = 3): Promise<PublicSearchSnippet[]> {
+    this.queries.push(query);
+    return this.responder(query);
+  }
+}
+
+function makeHttpResponse(status: number, body: string): Response {
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+test("PII blocking + partial reconciliation sends only blinded query and produces line diff", async () => {
+  const draftJson = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown:
+      "Hi Sarah Jenkins,\n\nInvoice INV-998811 status: {{check:c1}}.\nCurrent ECB deposit facility rate: {{check:c2}}.",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.91,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "Sarah Jenkins INV-998811 invoice status",
+        check_type: "external_status",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.9,
+      },
+      {
+        id: "c2",
+        query: "current ECB deposit facility rate",
+        check_type: "live_fact",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.92,
+      },
+    ],
+  });
+
+  const reconcileJson = JSON.stringify({
+    schema_version: "1.0",
+    status: "partially_resolved",
+    updated_markdown:
+      "Hi Sarah Jenkins,\n\nInvoice INV-998811 status: {{check:c1}}.\nCurrent ECB deposit facility rate: 2.25%.",
+    changes: [
+      {
+        check_id: "c2",
+        outcome: "filled",
+        summary: "Filled ECB deposit facility rate as 2.25%.",
+        source_urls: ["https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html"],
+      },
+    ],
+    unresolved_check_ids: ["c1"],
+  });
+
+  // Chunk the draft JSON to verify incremental partial markdown extraction.
+  const chunks = [
+    draftJson.slice(0, 45),
+    draftJson.slice(45, 95),
+    draftJson.slice(95, 160),
+    draftJson.slice(160),
+  ];
+
+  const engine = new ScriptedLocalLlmEngine([
+    { chunks, maxTokenEntropy: null, prefix8TokenEntropy: null },
+    { chunks: [reconcileJson] },
+  ]);
+  const store = new InMemoryOfflineDraftStore();
+  const search = new SpySearchClient((query) => {
+    if (query.includes("ECB")) {
+      return [
+        {
+          title: "Key ECB interest rates",
+          snippet: "The deposit facility rate is 2.25%.",
+          sourceUrl:
+            "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/key_ecb_interest_rates/html/index.en.html",
+        },
+      ];
+    }
+    return [];
+  });
+
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: search,
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+    wallClockMs: () => 1_700_000_000_000,
+  });
+
+  const partialDrafts: string[] = [];
+  const draftResult = await coordinator.draftOffline({
+    turnId: "turn-pii-partial",
+    userPrompt:
+      "Draft an email for client Sarah Jenkins about invoice INV-998811 and include the current ECB deposit facility rate.",
+    onPartialDraft: (p) => partialDrafts.push(p),
+  });
+
+  assert.ok(partialDrafts.length >= 2, "Expected progressive partial draft_markdown updates");
+  assert.equal(draftResult.record.status, "draft_needs_check");
+  assert.equal(draftResult.record.checks.length, 2);
+  assert.equal(draftResult.record.checks[0].id, "c1");
+  assert.equal(draftResult.record.checks[0].allowedByPrivacyGate, false);
+  assert.equal(draftResult.record.checks[0].status, "blocked_privacy");
+  assert.ok(draftResult.record.checks[0].blockReasons.length > 0);
+  assert.equal(draftResult.record.checks[1].id, "c2");
+  assert.equal(draftResult.record.checks[1].allowedByPrivacyGate, true);
+  assert.equal(draftResult.record.checks[1].status, "pending");
+  assert.ok(
+    draftResult.warnings.some((w) => w.includes("Privacy Firewall blocked 1 check(s)")),
+  );
+
+  const syncResult = await coordinator.syncAndReconcile({
+    turnId: "turn-pii-partial",
+    isOnline: true,
+  });
+
+  assert.deepEqual(search.queries, ["current ECB deposit facility rate"]);
+  assert.equal(syncResult.record.status, "reconciled_slots");
+  assert.equal(syncResult.record.reconciliation?.status, "partially_resolved");
+  assert.deepEqual(syncResult.record.reconciliation?.unresolved_check_ids, ["c1"]);
+  assert.equal(syncResult.record.checks[0].status, "blocked_privacy");
+  assert.equal(syncResult.record.checks[1].status, "synced");
+  assert.ok(syncResult.diffLines.some((l) => l.kind === "removed" && l.text.includes("{{check:c2}}")));
+  assert.ok(syncResult.diffLines.some((l) => l.kind === "added" && l.text.includes("2.25%")));
+});
+
+test("high-uncertainty empty-check draft becomes local_unverified without -meanLogprob hack", async () => {
+  const highUncDraft = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "The treaty was likely signed in 1814, though I am not fully sure.",
+    answer_grounding: "unverified_memory",
+    offline_uncertainty: 0.82,
+    pending_checks: [],
+  });
+  const lowUncDraft = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "Summary: The meeting moves to Tuesday at 10:00.",
+    answer_grounding: "user_text_only",
+    offline_uncertainty: 0.03,
+    pending_checks: [],
+  });
+
+  const engine = new ScriptedLocalLlmEngine([
+    {
+      chunks: [highUncDraft],
+      meanTokenLogprob: -0.02, // Deliberately tiny logprob; must NOT override null entropy
+      maxTokenEntropy: null,
+      prefix8TokenEntropy: null,
+    },
+    {
+      chunks: [lowUncDraft],
+      meanTokenLogprob: -3.5, // Deliberately large negative logprob; must NOT cause false positive
+      maxTokenEntropy: null,
+      prefix8TokenEntropy: null,
+    },
+  ]);
+
+  const store = new InMemoryOfflineDraftStore();
+  const search = new SpySearchClient(() => []);
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: search,
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  const unverifiedRes = await coordinator.draftOffline({
+    turnId: "turn-unverified",
+    userPrompt: "What exact date was the Treaty of Kiel signed?",
+  });
+
+  assert.equal(unverifiedRes.record.status, "local_unverified");
+  assert.notEqual(unverifiedRes.record.calibratorAction, "accept_offline");
+  assert.ok(unverifiedRes.record.calibratedProbability >= 0.25);
+  assert.ok(
+    unverifiedRes.warnings.some((w) => w.includes("Calibrated uncertainty is elevated")),
+  );
+
+  // Confirm calibrator used exact null-entropy fallback branch (zero -meanLogprob hack).
+  const expectedNoEntropyProb = BUNDLED_CALIBRATOR.predictProba(
+    unverifiedRes.record.draft,
+    "What exact date was the Treaty of Kiel signed?",
+    null,
+    null,
+  );
+  assert.ok(Math.abs(unverifiedRes.record.calibratedProbability - expectedNoEntropyProb) <= 1e-12);
+
+  const localCompleteRes = await coordinator.draftOffline({
+    turnId: "turn-local-complete",
+    userPrompt: "Summarize this note: Meeting moved from Monday to Tuesday at 10:00.",
+  });
+  assert.equal(localCompleteRes.record.status, "local_complete");
+  assert.equal(localCompleteRes.record.calibratorAction, "accept_offline");
+  assert.equal(localCompleteRes.warnings.length, 0);
+});
+
+test("all-blocked privacy sync returns structured result gracefully without throwing or calling network", async () => {
+  const allPrivateDraft = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "Account details for john.doe@acme-private.example: {{check:c1}}.",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.9,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "lookup john.doe@acme-private.example account balance",
+        check_type: "external_status",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.9,
+      },
+    ],
+  });
+
+  const engine = new ScriptedLocalLlmEngine([{ chunks: [allPrivateDraft] }]);
+  const store = new InMemoryOfflineDraftStore();
+  const search = new SpySearchClient(() => [
+    { title: "Should never run", snippet: "nope", sourceUrl: "https://example.com" },
+  ]);
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: search,
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  await coordinator.draftOffline({
+    turnId: "turn-all-blocked",
+    userPrompt: "Check the account balance for john.doe@acme-private.example",
+  });
+
+  const syncResult = await coordinator.syncAndReconcile({
+    turnId: "turn-all-blocked",
+    isOnline: true,
+  });
+
+  assert.equal(search.queries.length, 0, "Blocked queries must never reach search client");
+  assert.equal(engine.calls.length, 1, "Reconciliation LLM must not be called when 0 checks succeed");
+  assert.equal(syncResult.record.status, "draft_needs_check");
+  assert.equal(syncResult.record.reconciliation, null);
+  assert.equal(syncResult.diffLines.length, 0);
+  assert.equal(syncResult.record.checks[0].status, "blocked_privacy");
+  assert.ok(
+    syncResult.warnings.some((w) =>
+      w.includes("All pending checks were blocked by the Privacy Firewall"),
+    ),
+  );
+});
+
+test("no-results live search sync returns structured result gracefully without throwing", async () => {
+  const draft = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "Latest status: {{check:c1}}.",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.88,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "obscure public status page xyz",
+        check_type: "external_status",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.88,
+      },
+    ],
+  });
+
+  const engine = new ScriptedLocalLlmEngine([{ chunks: [draft] }]);
+  const store = new InMemoryOfflineDraftStore();
+  const search = new SpySearchClient(() => []);
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: search,
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  await coordinator.draftOffline({
+    turnId: "turn-no-results",
+    userPrompt: "Check obscure public status page xyz right now",
+  });
+
+  const syncResult = await coordinator.syncAndReconcile({
+    turnId: "turn-no-results",
+    isOnline: true,
+  });
+
+  assert.deepEqual(search.queries, ["obscure public status page xyz"]);
+  assert.equal(syncResult.record.status, "draft_needs_check");
+  assert.equal(syncResult.record.checks[0].status, "no_results");
+  assert.equal(syncResult.record.reconciliation, null);
+  assert.ok(
+    syncResult.warnings.some((w) => w.includes("No live public evidence was returned")),
+  );
+});
+
+test("offline manual-override premise flip reconciles without internet and builds diff", async () => {
+  const draft = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown:
+      "Take the Heathrow Express from Paddington.\nService status: {{check:c1}}.",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.92,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "Heathrow Express service status today",
+        check_type: "external_status",
+        invalidation_scope: "premise_critical",
+        model_uncertainty: 0.92,
+      },
+    ],
+  });
+
+  const reconcilePremiseFlip = JSON.stringify({
+    schema_version: "1.0",
+    status: "rewritten_premise_changed",
+    updated_markdown:
+      "Do not take the Heathrow Express today – it is suspended for engineering works.\nUse the Elizabeth line from Paddington instead.",
+    changes: [
+      {
+        check_id: "c1",
+        outcome: "premise_invalidated",
+        summary: "Heathrow Express is suspended today; switched recommendation to Elizabeth line.",
+        source_urls: [],
+      },
+    ],
+    unresolved_check_ids: [],
+  });
+
+  const engine = new ScriptedLocalLlmEngine([
+    { chunks: [draft] },
+    { chunks: [reconcilePremiseFlip] },
+  ]);
+  const store = new InMemoryOfflineDraftStore();
+  const search = new SpySearchClient(() => {
+    throw new Error("Search client must not be invoked when manual overrides cover checks offline");
+  });
+
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: search,
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  await coordinator.draftOffline({
+    turnId: "turn-premise-flip",
+    userPrompt: "Should I take the Heathrow Express from Paddington right now?",
+  });
+
+  const reconciledPartials: string[] = [];
+  const syncResult = await coordinator.syncAndReconcile({
+    turnId: "turn-premise-flip",
+    isOnline: false,
+    manualFactOverrides: {
+      c1: "Heathrow Express is suspended all day due to engineering works; use Elizabeth line instead.",
+    },
+    onPartialReconciled: (p) => reconciledPartials.push(p),
+  });
+
+  assert.equal(search.queries.length, 0);
+  assert.equal(syncResult.record.status, "reconciled_premise_flip");
+  assert.equal(syncResult.record.reconciliation?.status, "rewritten_premise_changed");
+  assert.equal(syncResult.record.checks[0].status, "synced_override");
+  assert.equal(syncResult.record.checks[0].evidence[0].isManualOverride, true);
+  assert.ok(reconciledPartials.length >= 1);
+  assert.ok(syncResult.diffLines.some((l) => l.kind === "removed"));
+  assert.ok(syncResult.diffLines.some((l) => l.kind === "added" && l.text.includes("Elizabeth line")));
+
+  const persisted = await coordinator.loadPersistedDrafts();
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0].record.status, "reconciled_premise_flip");
+  assert.ok(persisted[0].diffLines.length > 0);
+});
+
+test("OpenAiCompatLocalLlmEngine parses top-5 entropy (array and object formats) and handles 400 fallback", async () => {
+  const capturedBodies: Array<Record<string, unknown>> = [];
+
+  // 10 tokens: tokens 0..7 have moderate entropy, token 8 has higher entropy (to verify max vs prefix8).
+  const arrayLogprobsContent = Array.from({ length: 10 }, (_, i) => {
+    const lps =
+      i === 8
+        ? [-1.5, -1.6, -1.7, -1.8, -1.9] // Near-uniform -> highest entropy
+        : [-0.1, -2.8, -3.5, -4.0, -4.5];
+    return {
+      token: `tok${i}`,
+      logprob: lps[0],
+      top_logprobs: lps.map((lp, j) => ({ token: `cand${j}`, logprob: lp })),
+    };
+  });
+
+  const objectLogprobsContent = [
+    {
+      token: "a",
+      logprob: -0.2,
+      top_logprobs: { a: -0.2, b: -1.4, c: -2.6, d: -3.1, e: -4.0 },
+    },
+    {
+      token: "b",
+      logprob: -0.5,
+      top_logprobs: { b: -0.5, x: -0.9, y: -1.8, z: -2.2, w: -2.9 },
+    },
+  ];
+
+  let completionAttempt = 0;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.endsWith("/health")) {
+      return makeHttpResponse(200, JSON.stringify({ status: "ok" }));
+    }
+    assert.equal(url, "http://127.0.0.1:8080/v1/chat/completions");
+    const parsedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    capturedBodies.push(parsedBody);
+    completionAttempt += 1;
+
+    if (completionAttempt === 1) {
+      // Array format top_logprobs
+      return makeHttpResponse(
+        200,
+        JSON.stringify({
+          choices: [
+            {
+              message: { content: '{"ok": true}' },
+              logprobs: { content: arrayLogprobsContent },
+            },
+          ],
+          usage: { completion_tokens: 10 },
+        }),
+      );
+    }
+    if (completionAttempt === 2) {
+      // Object/map format top_logprobs
+      return makeHttpResponse(
+        200,
+        JSON.stringify({
+          choices: [
+            {
+              message: { content: '{"ok": true}' },
+              logprobs: { content: objectLogprobsContent },
+            },
+          ],
+          usage: { completion_tokens: 2 },
+        }),
+      );
+    }
+    if (completionAttempt === 3) {
+      // Primary request fails with 400 on json_schema
+      return makeHttpResponse(400, JSON.stringify({ error: "json_schema unsupported" }));
+    }
+    // Attempt 4: fallback json_object succeeds
+    return makeHttpResponse(
+      200,
+      JSON.stringify({
+        choices: [{ message: { content: '{"fallback": true}' } }],
+        usage: { completion_tokens: 4 },
+      }),
+    );
+  };
+
+  const engine = new OpenAiCompatLocalLlmEngine({ fetchFn: fakeFetch });
+  await engine.loadModel({
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM.id,
+    modelPath: "http://127.0.0.1:8080",
+  });
+  assert.equal(engine.getState().kind, "ready");
+
+  // 1) Array format top_logprobs
+  const events1: LocalStreamEvent[] = [];
+  await engine.generateConstrainedStream(
+    {
+      prompt: "Hello",
+      systemPrompt: "System",
+      maxTokens: 128,
+      jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA,
+      disableThinking: true,
+    },
+    (ev) => events1.push(ev),
+  );
+
+  const req1 = capturedBodies[0];
+  assert.equal(req1.logprobs, true);
+  assert.equal(req1.top_logprobs, 5);
+  assert.deepEqual(req1.chat_template_kwargs, { enable_thinking: false });
+  assert.equal((req1.response_format as Record<string, unknown>).type, "json_schema");
+
+  const done1 = events1.find((e) => e.type === "completed");
+  assert.ok(done1 && done1.type === "completed");
+  const expectedLowEnt = computeTopKEntropy([-0.1, -2.8, -3.5, -4.0, -4.5]);
+  const expectedHighEnt = computeTopKEntropy([-1.5, -1.6, -1.7, -1.8, -1.9]);
+  assert.ok(Math.abs((done1.maxTokenEntropy ?? 0) - expectedHighEnt) < 1e-12);
+  assert.ok(Math.abs((done1.prefix8TokenEntropy ?? 0) - expectedLowEnt) < 1e-12);
+
+  // 2) Object format top_logprobs
+  const events2: LocalStreamEvent[] = [];
+  await engine.generateConstrainedStream(
+    { prompt: "Hello 2", jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA },
+    (ev) => events2.push(ev),
+  );
+  const done2 = events2.find((e) => e.type === "completed");
+  assert.ok(done2 && done2.type === "completed");
+  const objEnt0 = computeTopKEntropy([-0.2, -1.4, -2.6, -3.1, -4.0]);
+  const objEnt1 = computeTopKEntropy([-0.5, -0.9, -1.8, -2.2, -2.9]);
+  assert.ok(Math.abs((done2.maxTokenEntropy ?? 0) - Math.max(objEnt0, objEnt1)) < 1e-12);
+  assert.ok(Math.abs((done2.prefix8TokenEntropy ?? 0) - (objEnt0 + objEnt1) / 2) < 1e-12);
+
+  // 3) 400 schema fallback -> json_object without logprobs
+  const events3: LocalStreamEvent[] = [];
+  await engine.generateConstrainedStream(
+    { prompt: "Hello 3", jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA },
+    (ev) => events3.push(ev),
+  );
+  assert.equal((capturedBodies[2].response_format as Record<string, unknown>).type, "json_schema");
+  assert.equal((capturedBodies[3].response_format as Record<string, unknown>).type, "json_object");
+  assert.equal(capturedBodies[3].logprobs, undefined);
+  const done3 = events3.find((e) => e.type === "completed");
+  assert.ok(done3 && done3.type === "completed");
+  assert.equal(done3.fullText, '{"fallback": true}');
+  assert.equal(done3.maxTokenEntropy, null);
+  assert.equal(done3.prefix8TokenEntropy, null);
+});
+
+test("LlamaRnLocalLlmEngine falls back to CPU on GPU init failure and streams live tokens", async () => {
+  const initCalls: LlamaRnInitParams[] = [];
+  let released = false;
+  let stopped = false;
+
+  const fakeContext: LlamaRnContext = {
+    async completion(params, onToken) {
+      assert.equal(params.enable_thinking, false);
+      assert.equal(params.response_format?.type, "json_schema");
+      onToken?.({ token: '{"a":' });
+      onToken?.({ token: "1}" });
+      return { text: '{"a":1}', tokens_predicted: 2 };
+    },
+    async stopCompletion() {
+      stopped = true;
+    },
+    async release() {
+      released = true;
+    },
+  };
+
+  const engine = new LlamaRnLocalLlmEngine({
+    loader: async () => ({
+      async initLlama(params) {
+        initCalls.push(params);
+        if ((params.n_gpu_layers ?? 0) > 0) {
+          throw new Error("Vulkan device unavailable");
+        }
+        return fakeContext;
+      },
+    }),
+  });
+
+  await engine.loadModel({
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id,
+    modelPath: "/models/qwen3-1.7b.gguf",
+    preferredBackend: "vulkan",
+  });
+
+  assert.equal(initCalls.length, 2);
+  assert.equal(initCalls[0].n_gpu_layers, 99);
+  assert.equal(initCalls[1].n_gpu_layers, 0);
+  const readyState = engine.getState();
+  assert.equal(readyState.kind, "ready");
+  assert.equal(readyState.activeBackend, "cpu");
+  assert.equal(readyState.fellBackFromGpu, true);
+
+  const events: LocalStreamEvent[] = [];
+  await engine.generateConstrainedStream(
+    { prompt: "hi", jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA, disableThinking: true },
+    (ev) => events.push(ev),
+  );
+  assert.equal(events.filter((e) => e.type === "token").length, 2);
+  const completed = events.find((e) => e.type === "completed");
+  assert.ok(completed && completed.type === "completed");
+  assert.equal(completed.maxTokenEntropy, null);
+  assert.equal(completed.prefix8TokenEntropy, null);
+
+  await engine.cancelActiveGeneration();
+  assert.equal(stopped, true);
+  await engine.close();
+  assert.equal(released, true);
+  assert.equal(engine.getState().kind, "unloaded");
+});
+
+test("ExpoSqliteOfflineDraftStore persists and reloads drafts via injectable database handle", async () => {
+  const rows = new Map<string, Record<string, unknown>>();
+  let ddlExecuted = false;
+
+  const fakeDb: ExpoSqliteDatabaseLike = {
+    async execAsync(sql) {
+      if (sql.includes("CREATE TABLE IF NOT EXISTS offline_drafts")) {
+        ddlExecuted = true;
+      }
+    },
+    async runAsync(sql, ...params) {
+      if (sql.startsWith("INSERT OR REPLACE INTO offline_drafts")) {
+        const turnId = String(params[0]);
+        rows.set(turnId, {
+          turn_id: params[0],
+          user_prompt: params[1],
+          created_at_ms: params[2],
+          status: params[3],
+          draft_json: params[4],
+          calibrated_prob: params[5],
+          calibrator_action: params[6],
+          calibrator_latency_ms: params[7],
+          checks_json: params[8],
+          reconciliation_json: params[9],
+          model_id: params[10],
+          runtime_id: params[11],
+          draft_latency_ms: params[12],
+          reconcile_latency_ms: params[13],
+        });
+      } else if (sql.startsWith("UPDATE offline_drafts SET checks_json")) {
+        const row = rows.get(String(params[1]));
+        if (row) row.checks_json = params[0];
+      } else if (sql.includes("SET status = ?, reconciliation_json = ?")) {
+        const row = rows.get(String(params[3]));
+        if (row) {
+          row.status = params[0];
+          row.reconciliation_json = params[1];
+          row.reconcile_latency_ms = params[2];
+        }
+      } else if (sql.startsWith("DELETE FROM offline_drafts")) {
+        rows.delete(String(params[0]));
+      }
+    },
+    async getFirstAsync<T>(_sql: string, ...params: unknown[]): Promise<T | null> {
+      return (rows.get(String(params[0])) as T | undefined) ?? null;
+    },
+    async getAllAsync<T>(_sql: string, ...params: unknown[]): Promise<T[]> {
+      const limit = Number(params[0] ?? 50);
+      return [...rows.values()]
+        .sort((a, b) => Number(a.created_at_ms) - Number(b.created_at_ms))
+        .slice(0, limit) as T[];
+    },
+  };
+
+  const store = new ExpoSqliteOfflineDraftStore(fakeDb);
+  await store.saveDraft({
+    turnId: "sql-1",
+    userPrompt: "Test SQLite prompt",
+    createdAtMs: 12345,
+    status: "local_complete",
+    draft: {
+      schema_version: "1.0",
+      draft_markdown: "Done locally.",
+      answer_grounding: "user_text_only",
+      offline_uncertainty: 0.04,
+      pending_checks: [],
+    },
+    calibratedProbability: 0.05,
+    calibratorAction: "accept_offline",
+    calibratorLatencyMs: 0.12,
+    checks: [],
+    reconciliation: null,
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id,
+    runtimeId: "llama_rn",
+    draftLatencyMs: 320,
+    reconcileLatencyMs: null,
+  });
+
+  assert.equal(ddlExecuted, true);
+  const loaded = await store.getDraft("sql-1");
+  assert.ok(loaded);
+  assert.equal(loaded.status, "local_complete");
+  assert.equal(loaded.draft.draft_markdown, "Done locally.");
+  assert.equal((await store.listDrafts()).length, 1);
+
+  await store.deleteDraft("sql-1");
+  assert.equal(await store.getDraft("sql-1"), null);
+});
+
+test("LiveOfflineCheckSearchGateway falls back from DuckDuckGo to Wikipedia and cleans HTML", async () => {
+  const gateway = new LiveOfflineCheckSearchGateway({
+    fetchFn: async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("duckduckgo.com")) {
+        return makeHttpResponse(
+          200,
+          JSON.stringify({
+            Heading: "ECB",
+            Answer: "2.25%",
+            AbstractText: "",
+            AbstractURL: "https://www.ecb.europa.eu/",
+          }),
+        );
+      }
+      if (url.includes("wikipedia.org")) {
+        return makeHttpResponse(
+          200,
+          JSON.stringify({
+            query: {
+              search: [
+                {
+                  title: "European Central Bank",
+                  snippet: "The <span class=\"searchmatch\">ECB</span> sets &quot;key&quot; rates.",
+                },
+              ],
+            },
+          }),
+        );
+      }
+      return makeHttpResponse(404, "{}");
+    },
+  });
+
+  const results = await gateway.searchPublicFact("ECB deposit facility rate", 2);
+  assert.equal(results.length, 2);
+  assert.equal(results[0].snippet, "2.25%");
+  assert.equal(results[1].title, "European Central Bank");
+  assert.equal(results[1].snippet, 'The ECB sets "key" rates.');
+  assert.equal(results[1].sourceUrl, "https://en.wikipedia.org/wiki/European_Central_Bank");
+});
