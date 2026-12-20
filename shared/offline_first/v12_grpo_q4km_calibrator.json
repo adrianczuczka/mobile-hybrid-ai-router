@@ -81,6 +81,80 @@
       "brier_score": 0.023039,
       "log_loss": 0.069864,
       "auroc": 0.994791
+    },
+    "no_entropy_oof_calibrated_metrics": {
+      "adaptive_ece": 0.006753,
+      "uniform_ece": 0.014542,
+      "brier_score": 0.022817,
+      "log_loss": 0.069869,
+      "auroc": 0.994551
+    }
+  },
+  "fallback_no_entropy": {
+    "schema_version": "1.0",
+    "feature_names": [
+      "offline_uncertainty",
+      "offline_uncertainty_logit",
+      "has_pending_checks",
+      "num_pending_checks_norm",
+      "max_check_uncertainty",
+      "has_premise_critical",
+      "grounding_deferred",
+      "grounding_mixed",
+      "grounding_memory",
+      "prompt_freshness_cue"
+    ],
+    "means": [
+      0.64264103,
+      0.814171,
+      0.68205128,
+      0.25470085,
+      0.62271795,
+      0.11794872,
+      0.64358974,
+      0.03846154,
+      0.08974359,
+      0.4974359
+    ],
+    "stds": [
+      0.39998006,
+      2.45370519,
+      0.46567943,
+      0.19560516,
+      0.42880789,
+      0.32254739,
+      0.47893839,
+      0.19230769,
+      0.28581406,
+      0.49999343
+    ],
+    "weights": [
+      1.27824099,
+      1.7157323,
+      0.83666423,
+      0.70895353,
+      0.95791702,
+      0.20062009,
+      1.08345595,
+      -0.67231492,
+      1.13215266,
+      -0.78962474
+    ],
+    "bias": 3.24093896,
+    "l2_reg": 0.001,
+    "background_verify_threshold": 0.25,
+    "defer_threshold": 0.65,
+    "metadata": {
+      "examples": 390,
+      "k_folds": 5,
+      "feature_set": "no_entropy_10f",
+      "oof_calibrated_metrics": {
+        "adaptive_ece": 0.006753,
+        "uniform_ece": 0.014542,
+        "brier_score": 0.022817,
+        "log_loss": 0.069869,
+        "auroc": 0.994551
+      }
     }
   }
 }

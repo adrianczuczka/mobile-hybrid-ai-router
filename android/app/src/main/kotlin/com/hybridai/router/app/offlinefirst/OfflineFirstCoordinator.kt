@@ -63,7 +63,6 @@ class OfflineFirstCoordinator(
         val startNanos = clock.elapsedRealtimeNanos()
         var completedText: String? = null
         var errorMessage: String? = null
-        var meanLogprob: Double? = null
         var maxEntropy: Double? = null
         var prefix8Entropy: Double? = null
         var completedTtftMs: Double? = null
@@ -95,7 +94,6 @@ class OfflineFirstCoordinator(
                 }
                 is LocalStreamEvent.Completed -> {
                     completedText = event.fullText
-                    meanLogprob = event.meanTokenLogprob
                     maxEntropy = event.maxTokenEntropy
                     prefix8Entropy = event.prefix8TokenEntropy
                     completedTtftMs = event.ttftMs
@@ -125,7 +123,6 @@ class OfflineFirstCoordinator(
         val calDecision = scoreWithCalibrator(
             draft = draft,
             userPrompt = userPrompt,
-            meanLogprob = meanLogprob,
             maxEntropy = maxEntropy,
             prefix8Entropy = prefix8Entropy,
         )
@@ -138,13 +135,20 @@ class OfflineFirstCoordinator(
             gateOutcome = gateOutcome,
         )
 
-        val status = if (draft.pendingChecks.isEmpty()) {
-            OfflineDraftStatus.LOCAL_COMPLETE
-        } else {
-            OfflineDraftStatus.DRAFT_NEEDS_CHECK
+        val status = when {
+            draft.pendingChecks.isNotEmpty() -> OfflineDraftStatus.DRAFT_NEEDS_CHECK
+            calDecision.action == "accept_offline" -> OfflineDraftStatus.LOCAL_COMPLETE
+            else -> OfflineDraftStatus.LOCAL_UNVERIFIED
         }
 
         val warnings = buildList {
+            if (status == OfflineDraftStatus.LOCAL_UNVERIFIED) {
+                val pct = (calDecision.calibratedProbability * 100.0).toInt()
+                add(
+                    "Calibrated uncertainty is elevated ($pct%, action=${calDecision.action}); " +
+                        "treat this local answer as unverified until checked online.",
+                )
+            }
             if (gateOutcome.report.blockedCheckIds.isNotEmpty()) {
                 add(
                     "Privacy Firewall blocked ${gateOutcome.report.blockedCheckIds.size} check(s) " +
@@ -328,8 +332,18 @@ class OfflineFirstCoordinator(
         queueRepository.updateEvidence(turnId, updatedChecks)
 
         if (retrievedFacts.none { it.status == "ok" }) {
-            throw IOException(
-                "No allowed public evidence was retrieved (all checks were blocked by the Privacy Firewall or returned no results).",
+            val allBlocked = updatedChecks.none { it.allowedByPrivacyGate }
+            val fallbackWarning = if (allBlocked) {
+                "All pending checks were blocked by the Privacy Firewall; draft kept locally without network calls."
+            } else {
+                "No live public evidence was returned for the allowed checks; draft kept locally."
+            }
+            val finalWarnings = (warnings + fallbackWarning).distinct()
+            val updatedRecord = existing.copy(checks = updatedChecks)
+            return@runCatching OfflineFirstTurnResult(
+                record = updatedRecord,
+                diffLines = emptyList(),
+                warnings = finalWarnings,
             )
         }
 
@@ -441,25 +455,23 @@ class OfflineFirstCoordinator(
     private fun scoreWithCalibrator(
         draft: OfflineDraftResponse,
         userPrompt: String,
-        meanLogprob: Double?,
         maxEntropy: Double?,
         prefix8Entropy: Double?,
     ): CalibrationDecision {
         val calibrator = calibratorProvider()
         if (calibrator != null) {
-            val fallbackEntropy = meanLogprob?.let { (-it).coerceIn(0.0, 5.0) }
             return calibrator.scoreDraft(
                 draft = draft,
                 userPrompt = userPrompt,
-                maxEntropy = maxEntropy ?: fallbackEntropy,
-                prefix8Entropy = prefix8Entropy ?: fallbackEntropy,
+                maxEntropy = maxEntropy,
+                prefix8Entropy = prefix8Entropy,
             )
         }
         val prob = draft.offlineUncertainty.coerceIn(0.0, 1.0)
         val action = when {
-            prob >= 0.65 || draft.pendingChecks.isNotEmpty() -> "defer_or_flag"
+            prob >= 0.65 || draft.pendingChecks.isNotEmpty() -> "defer_to_checks"
             prob >= 0.25 -> "background_verify"
-            else -> "answer_local"
+            else -> "accept_offline"
         }
         return CalibrationDecision(
             rawProbability = prob,

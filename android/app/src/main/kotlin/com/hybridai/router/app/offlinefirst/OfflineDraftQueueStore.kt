@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 enum class OfflineDraftStatus(val wireValue: String) {
     LOCAL_COMPLETE("local_complete"),
+    LOCAL_UNVERIFIED("local_unverified"),
     DRAFT_NEEDS_CHECK("draft_needs_check"),
     RECONCILED_SLOTS("reconciled_slots"),
     RECONCILED_PREMISE_FLIP("reconciled_premise_flip"),

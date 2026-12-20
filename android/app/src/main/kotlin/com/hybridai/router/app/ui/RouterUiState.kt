@@ -30,6 +30,7 @@ enum class RoutingBadgeKind(val label: String) {
     LOCAL_FALLBACK("Cloud Failed · Local"),
     BLOCKED("Blocked"),
     OFFLINE_DRAFT("Offline Draft · Needs Sync"),
+    LOCAL_UNVERIFIED("Local · Unverified"),
     RECONCILED_SLOTS("Reconciled · Slots Filled"),
     RECONCILED_PREMISE_FLIP("Reconciled · Premise Changed"),
 }
@@ -57,6 +58,7 @@ data class OfflineFirstTurnUi(
     val calibratorLatencyMs: Double,
     val checks: List<OfflineCheckUi> = emptyList(),
     val isReconciled: Boolean = false,
+    val isLocalUnverified: Boolean = false,
     val reconciliationMode: String? = null,
     val premiseInvalidated: Boolean = false,
     val changeSummary: String? = null,

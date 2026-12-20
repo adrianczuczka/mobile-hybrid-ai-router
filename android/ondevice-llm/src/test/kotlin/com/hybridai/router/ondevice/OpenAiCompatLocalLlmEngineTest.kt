@@ -125,6 +125,54 @@ class OpenAiCompatLocalLlmEngineTest {
     }
 
     @Test
+    fun extractsTop5RenormalizedEntropyFromTopLogprobsArrayAndObject() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
+        // Token 0: uniform over 2 candidates -> entropy = ln(2) = 0.69314718056
+        // Token 1: single certain candidate -> entropy = 0.0
+        val openAiResp = """
+            {
+              "choices": [{
+                "message": {"role": "assistant", "content": "{\"ok\":true}"},
+                "logprobs": {
+                  "content": [
+                    {
+                      "token": "{",
+                      "logprob": -0.69314718056,
+                      "top_logprobs": [
+                        {"token": "{", "logprob": -0.69314718056},
+                        {"token": "[", "logprob": -0.69314718056}
+                      ]
+                    },
+                    {
+                      "token": "}",
+                      "logprob": 0.0,
+                      "top_logprobs": {"}": 0.0}
+                    }
+                  ]
+                }
+              }],
+              "usage": {"completion_tokens": 2}
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(openAiResp))
+
+        val loadRes = engine.loadModel(
+            LocalModelConfig(
+                modelId = "offline-first-qwen3-4b-v12-q4km",
+                modelPath = server.url("/").toString().trimEnd('/'),
+            ),
+        )
+        assertTrue(loadRes.isSuccess)
+
+        val events = engine.generateConstrainedStream(prompt = "test", disableThinking = true).toList()
+        val completed = events.filterIsInstance<LocalStreamEvent.Completed>().single()
+        assertNotNull(completed.maxTokenEntropy)
+        assertNotNull(completed.prefix8TokenEntropy)
+        assertEquals(kotlin.math.ln(2.0), completed.maxTokenEntropy!!, 1e-6)
+        assertEquals(kotlin.math.ln(2.0) / 2.0, completed.prefix8TokenEntropy!!, 1e-6)
+    }
+
+    @Test
     fun returnsErrorWhenUnloaded() = runTest {
         val events = engine.generateConstrainedStream(prompt = "Hello").toList()
         val err = events.filterIsInstance<LocalStreamEvent.Error>().single()

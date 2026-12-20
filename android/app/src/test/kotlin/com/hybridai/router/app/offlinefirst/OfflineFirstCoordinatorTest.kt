@@ -264,4 +264,87 @@ class OfflineFirstCoordinatorTest {
             ),
         )
     }
+
+    @Test
+    fun emptyChecksWithHighCalibratedUncertaintyProducesLocalUnverifiedStatus() = runTest {
+        val draftJson = """
+            {
+              "schema_version": "1.0",
+              "draft_markdown": "I think the current ECB rate might be around 3%, though I am not sure.",
+              "answer_grounding": "unverified_memory",
+              "offline_uncertainty": 0.85,
+              "pending_checks": []
+            }
+        """.trimIndent()
+        val engine = ScriptedConstrainedEngine(ArrayDeque(listOf(draftJson)))
+        val store = InMemoryOfflineDraftQueueStore()
+        val coordinator = OfflineFirstCoordinator(
+            localLlmEngine = engine,
+            queueRepository = store,
+            searchClient = object : OfflineCheckSearchClient {
+                override suspend fun searchPublicFact(query: String, maxResults: Int) = emptyList<PublicSearchSnippet>()
+            },
+            calibratorProvider = { loadBundledCalibrator() },
+            clock = FakeMonotonicClock(initialNanos = 1_000_000L),
+        )
+
+        val result = coordinator.draftOffline(
+            turnId = "turn-unverified",
+            userPrompt = "What is the current ECB deposit rate today?",
+        ).getOrThrow()
+
+        assertEquals(OfflineDraftStatus.LOCAL_UNVERIFIED, result.record.status)
+        assertTrue(
+            "Expected elevated uncertainty warning, got: ${result.warnings}",
+            result.warnings.any { it.contains("unverified", ignoreCase = true) },
+        )
+    }
+
+    @Test
+    fun allPrivacyBlockedSyncSettlesGracefullyWithoutThrowing() = runTest {
+        val draftJson = """
+            {
+              "schema_version": "1.0",
+              "draft_markdown": "Checking Sarah's account {{check:c1}}.",
+              "answer_grounding": "deferred_to_checks",
+              "offline_uncertainty": 0.90,
+              "pending_checks": [
+                {"id": "c1", "query": "Sarah Chen IBAN DE89 3704 0044 0532 0130 00", "check_type": "live_fact", "invalidation_scope": "slot_fill", "model_uncertainty": 0.90}
+              ]
+            }
+        """.trimIndent()
+        val engine = ScriptedConstrainedEngine(ArrayDeque(listOf(draftJson)))
+        val store = InMemoryOfflineDraftQueueStore()
+        var searchCalls = 0
+        val coordinator = OfflineFirstCoordinator(
+            localLlmEngine = engine,
+            queueRepository = store,
+            searchClient = object : OfflineCheckSearchClient {
+                override suspend fun searchPublicFact(query: String, maxResults: Int): List<PublicSearchSnippet> {
+                    searchCalls += 1
+                    return emptyList()
+                }
+            },
+            calibratorProvider = { loadBundledCalibrator() },
+            clock = FakeMonotonicClock(initialNanos = 1_000_000L),
+        )
+
+        val drafted = coordinator.draftOffline(
+            turnId = "turn-blocked",
+            userPrompt = "Check Sarah Chen IBAN DE89 3704 0044 0532 0130 00 status.",
+        ).getOrThrow()
+        // Without entropy, fallback_no_entropy must still yield high deferred probability (no -84 std collapse!)
+        assertTrue(
+            "Expected fallback_no_entropy to keep deferred probability high, got ${drafted.record.calibratedProbability}",
+            drafted.record.calibratedProbability > 0.70,
+        )
+
+        val syncRes = coordinator.syncAndReconcile(turnId = "turn-blocked", isOnline = true)
+        assertTrue("All-blocked sync should return graceful Result.success, got ${syncRes.exceptionOrNull()}", syncRes.isSuccess)
+        val settled = syncRes.getOrThrow()
+        assertEquals(0, searchCalls)
+        assertEquals(null, settled.record.reconciliation)
+        assertEquals("blocked_privacy", settled.record.checks.single().status)
+        assertTrue(settled.warnings.any { it.contains("Privacy Firewall", ignoreCase = true) })
+    }
 }

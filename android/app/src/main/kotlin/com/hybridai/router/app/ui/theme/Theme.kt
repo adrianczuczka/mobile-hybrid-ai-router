@@ -192,7 +192,9 @@ fun badgeColorsFor(kind: RoutingBadgeKind): BadgeColors {
             content = MaterialTheme.colorScheme.onErrorContainer,
         )
 
-        RoutingBadgeKind.OFFLINE_DRAFT -> if (dark) {
+        RoutingBadgeKind.OFFLINE_DRAFT,
+        RoutingBadgeKind.LOCAL_UNVERIFIED,
+        -> if (dark) {
             BadgeColors(Color(0xFF533900), Color(0xFFFFDFA0))
         } else {
             BadgeColors(Color(0xFFFFF1C9), Color(0xFF6A4500))

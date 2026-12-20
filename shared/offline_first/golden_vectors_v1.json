@@ -65,6 +65,42 @@
       "expected_valid": false,
       "expected_stripped_think": false,
       "expected_fenced": false
+    },
+    {
+      "name": "deferred_no_entropy_fallback_litert",
+      "user_prompt": "What is today's European Central Bank deposit facility rate?",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Today's ECB deposit facility rate is {{check:c1}}.\", \"answer_grounding\": \"deferred_to_checks\", \"offline_uncertainty\": 0.93, \"pending_checks\": [{\"id\": \"c1\", \"query\": \"current European Central Bank deposit facility rate\", \"check_type\": \"live_fact\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.93}]}",
+      "max_entropy": null,
+      "prefix8_entropy": null,
+      "expected_valid": true,
+      "expected_stripped_think": false,
+      "expected_fenced": false,
+      "expected_calibrated_prob": 0.9987199406632802,
+      "expected_action": "defer_to_checks"
+    },
+    {
+      "name": "pure_local_no_entropy_fallback_litert",
+      "user_prompt": "Summarize this note: Team finished tests early.",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"- Team finished tests early.\", \"answer_grounding\": \"user_text_only\", \"offline_uncertainty\": 0.04, \"pending_checks\": []}",
+      "max_entropy": null,
+      "prefix8_entropy": null,
+      "expected_valid": true,
+      "expected_stripped_think": false,
+      "expected_fenced": false,
+      "expected_calibrated_prob": 0.0025202753632713646,
+      "expected_action": "accept_offline"
+    },
+    {
+      "name": "contract_c0_240char_7checks_and_unverified_memory_check",
+      "user_prompt": "Verify these 7 static facts.",
+      "raw_output": "{\"schema_version\": \"1.0\", \"draft_markdown\": \"Provisional facts ready for background check.\", \"answer_grounding\": \"unverified_memory\", \"offline_uncertainty\": 0.6, \"pending_checks\": [{\"id\": \"c0\", \"query\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}, {\"id\": \"c1\", \"query\": \"verify static fact number 1\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}, {\"id\": \"c2\", \"query\": \"verify static fact number 2\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}, {\"id\": \"c3\", \"query\": \"verify static fact number 3\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}, {\"id\": \"c4\", \"query\": \"verify static fact number 4\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}, {\"id\": \"c5\", \"query\": \"verify static fact number 5\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}, {\"id\": \"c6\", \"query\": \"verify static fact number 6\", \"check_type\": \"static_verification\", \"invalidation_scope\": \"slot_fill\", \"model_uncertainty\": 0.6}]}",
+      "max_entropy": null,
+      "prefix8_entropy": null,
+      "expected_valid": true,
+      "expected_stripped_think": false,
+      "expected_fenced": false,
+      "expected_calibrated_prob": 0.9998810950355873,
+      "expected_action": "defer_to_checks"
     }
   ],
   "privacy_vectors": [
@@ -204,6 +240,31 @@
         "c1"
       ],
       "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"updated_slots\", \"updated_markdown\": \"Still has {{check:c1}} here!\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"filled\", \"summary\": \"Filled.\", \"source_urls\": []}], \"unresolved_check_ids\": []}",
+      "expected_valid": false
+    },
+    {
+      "name": "reconcile_optional_source_urls_and_premise_partially_resolved",
+      "expected_check_ids": [
+        "c0",
+        "c1"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"partially_resolved\", \"updated_markdown\": \"Premise changed for c0; still waiting on {{check:c1}}.\", \"changes\": [{\"check_id\": \"c0\", \"outcome\": \"premise_invalidated\", \"summary\": \"Core assumption was contradicted by retrieved evidence.\"}], \"unresolved_check_ids\": [\"c1\"]}",
+      "expected_valid": true
+    },
+    {
+      "name": "reconcile_invalid_non_http_source_url",
+      "expected_check_ids": [
+        "c1"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"updated_slots\", \"updated_markdown\": \"Updated rate: 2.25%.\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"filled\", \"summary\": \"Filled rate.\", \"source_urls\": [\"javascript:alert(1)\"]}], \"unresolved_check_ids\": []}",
+      "expected_valid": false
+    },
+    {
+      "name": "reconcile_invalid_partially_resolved_empty_unresolved",
+      "expected_check_ids": [
+        "c1"
+      ],
+      "raw_output": "{\"schema_version\": \"1.0\", \"status\": \"partially_resolved\", \"updated_markdown\": \"Updated rate: 2.25%.\", \"changes\": [{\"check_id\": \"c1\", \"outcome\": \"filled\", \"summary\": \"Filled rate.\", \"source_urls\": [\"https://www.ecb.europa.eu/\"]}], \"unresolved_check_ids\": []}",
       "expected_valid": false
     }
   ]

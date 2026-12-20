@@ -1,5 +1,7 @@
 package com.hybridai.router.ondevice
 
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -157,6 +159,8 @@ class OpenAiCompatLocalLlmEngine(
                     totalLatencyMs = totalMs,
                     decodeTokensPerSec = tps,
                     meanTokenLogprob = responseText.meanLogprob,
+                    maxTokenEntropy = responseText.maxTokenEntropy,
+                    prefix8TokenEntropy = responseText.prefix8TokenEntropy,
                     cancelled = false,
                 ),
             )
@@ -204,6 +208,8 @@ class OpenAiCompatLocalLlmEngine(
         val content: String,
         val completionTokens: Int?,
         val meanLogprob: Double?,
+        val maxTokenEntropy: Double? = null,
+        val prefix8TokenEntropy: Double? = null,
     )
 
     private fun executeCompletionWithFallback(
@@ -354,11 +360,41 @@ class OpenAiCompatLocalLlmEngine(
             ?.mapNotNull { it.jsonObject["logprob"]?.jsonPrimitive?.doubleOrNull }
             ?.takeIf { it.isNotEmpty() }
             ?.average()
+        val tokenEntropies = logprobsContent?.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val rawTop = obj["top_logprobs"] ?: return@mapNotNull null
+            val lps: List<Double> = when (rawTop) {
+                is JsonArray -> rawTop.mapNotNull { entry ->
+                    (entry as? JsonObject)?.get("logprob")?.jsonPrimitive?.doubleOrNull
+                }
+                is JsonObject -> rawTop.values.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+                else -> emptyList()
+            }.filter { it.isFinite() }
+            if (lps.isEmpty()) null else computeTopKEntropy(lps)
+        }?.takeIf { it.isNotEmpty() }
+        val maxEnt = tokenEntropies?.maxOrNull()
+        val prefix8Ent = tokenEntropies?.take(8)?.average()
         return ParsedCompletion(
             content = content,
             completionTokens = usageTokens,
             meanLogprob = meanLp,
+            maxTokenEntropy = maxEnt,
+            prefix8TokenEntropy = prefix8Ent,
         )
+    }
+
+    private fun computeTopKEntropy(logprobs: List<Double>): Double {
+        if (logprobs.isEmpty()) return 0.0
+        val maxLp = logprobs.max()
+        val weights = logprobs.map { exp(it - maxLp) }
+        val total = weights.sum()
+        if (total <= 0.0) return 0.0
+        var ent = 0.0
+        for (w in weights) {
+            val p = w / total
+            if (p > 0.0) ent -= p * ln(p)
+        }
+        return ent.coerceAtLeast(0.0)
     }
 
     private fun probeServerHealth(baseUrl: String): Boolean {

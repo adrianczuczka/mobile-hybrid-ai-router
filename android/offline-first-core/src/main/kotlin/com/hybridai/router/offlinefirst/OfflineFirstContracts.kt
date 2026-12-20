@@ -106,7 +106,7 @@ object OfflineFirstContracts {
         "premise_invalidated",
     )
 
-    private val CHECK_ID_RE = Regex("^c[1-9][0-9]*$")
+    private val CHECK_ID_RE = Regex("^c[0-9]+$")
     private val PLACEHOLDER_RE = Regex("""\{\{check:([A-Za-z0-9_-]+)\}\}""")
     private val FULL_THINK_RE = Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE)
     private val FENCE_RE = Regex("""^```(?:json)?\s*([\s\S]*?)\s*```$""", RegexOption.IGNORE_CASE)
@@ -136,8 +136,8 @@ object OfflineFirstContracts {
         "check_id",
         "outcome",
         "summary",
-        "source_urls",
     )
+    private val CHANGE_ALLOWED_KEYS = CHANGE_REQUIRED_KEYS + "source_urls"
 
     private val json = Json {
         ignoreUnknownKeys = false
@@ -223,14 +223,13 @@ Required JSON keys:
     "offline_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0},
     "pending_checks": {
       "type": "array",
-      "maxItems": 6,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "query", "check_type", "invalidation_scope", "model_uncertainty"],
         "properties": {
-          "id": {"type": "string", "pattern": "^c[1-9][0-9]*$"},
-          "query": {"type": "string", "minLength": 3, "maxLength": 200},
+          "id": {"type": "string", "pattern": "^c[0-9]+$"},
+          "query": {"type": "string", "minLength": 3, "maxLength": 240},
           "check_type": {
             "type": "string",
             "enum": ["live_fact", "static_verification", "version_or_api", "external_status"]
@@ -259,9 +258,9 @@ Required JSON keys:
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["check_id", "outcome", "summary", "source_urls"],
+        "required": ["check_id", "outcome", "summary"],
         "properties": {
-          "check_id": {"type": "string", "pattern": "^c[1-9][0-9]*$"},
+          "check_id": {"type": "string", "pattern": "^c[0-9]+$"},
           "outcome": {"type": "string", "enum": ["confirmed", "filled", "corrected", "premise_invalidated"]},
           "summary": {"type": "string", "minLength": 1, "maxLength": 300},
           "source_urls": {"type": "array", "items": {"type": "string"}}
@@ -270,7 +269,7 @@ Required JSON keys:
     },
     "unresolved_check_ids": {
       "type": "array",
-      "items": {"type": "string", "pattern": "^c[1-9][0-9]*$"}
+      "items": {"type": "string", "pattern": "^c[0-9]+$"}
     }
   }
 }"""
@@ -345,6 +344,17 @@ Required JSON keys:
         return prim.content
     }
 
+    private fun isValidHttpUri(raw: String): Boolean {
+        if (raw.isBlank() || raw.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) {
+            return false
+        }
+        return runCatching {
+            val uri = java.net.URI(raw)
+            val scheme = uri.scheme?.lowercase()
+            (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
+    }
+
     fun validateOfflineDraft(rawOutput: String): DraftValidationResult {
         val unwrapped = unwrapRawJson(rawOutput)
         val obj = try {
@@ -383,8 +393,6 @@ Required JSON keys:
         val checksElem = obj["pending_checks"] as? JsonArray
         if (checksElem == null) {
             schemaErrors.add("pending_checks must be a JSON array.")
-        } else if (checksElem.size > 6) {
-            schemaErrors.add("pending_checks exceeds maxItems=6.")
         }
 
         val parsedChecks = mutableListOf<PendingCheck>()
@@ -408,8 +416,9 @@ Required JSON keys:
                 semanticErrors.add("Duplicate check id: $id")
             }
             val query = strictString(cObj["query"], "pending_checks[$idx].query", schemaErrors)
-            if (query != null && (query.trim().length < 3 || query.length > 200)) {
-                schemaErrors.add("pending_checks[$idx].query length must be in 3..200.")
+            val trimmedQuery = query?.trim()
+            if (trimmedQuery != null && (trimmedQuery.length < 3 || trimmedQuery.length > 240)) {
+                schemaErrors.add("pending_checks[$idx].query length must be in 3..240.")
             }
             val checkType = strictString(cObj["check_type"], "pending_checks[$idx].check_type", schemaErrors)
             if (checkType != null && checkType !in ALLOWED_CHECK_TYPES) {
@@ -420,11 +429,11 @@ Required JSON keys:
                 schemaErrors.add("Invalid invalidation_scope: $scope")
             }
             val modelUnc = strictProbability(cObj["model_uncertainty"], "pending_checks[$idx].model_uncertainty", schemaErrors)
-            if (id != null && query != null && checkType != null && scope != null && modelUnc != null) {
+            if (id != null && trimmedQuery != null && checkType != null && scope != null && modelUnc != null) {
                 parsedChecks.add(
                     PendingCheck(
                         id = id,
-                        query = query,
+                        query = trimmedQuery,
                         checkType = checkType,
                         invalidationScope = scope,
                         modelUncertainty = modelUnc,
@@ -459,7 +468,7 @@ Required JSON keys:
         if (unreferencedNonStatic.isNotEmpty()) {
             semanticErrors.add("pending_checks contains unreferenced non-static check IDs: $unreferencedNonStatic")
         }
-        if (gr in setOf("user_text_only", "unverified_memory") && parsedChecks.isNotEmpty()) {
+        if (gr == "user_text_only" && parsedChecks.isNotEmpty()) {
             semanticErrors.add("answer_grounding '$gr' requires empty pending_checks.")
         }
         if (gr in setOf("deferred_to_checks", "mixed_memory_and_checks") && parsedChecks.isEmpty()) {
@@ -540,7 +549,7 @@ Required JSON keys:
             }
             val cMissing = CHANGE_REQUIRED_KEYS - cObj.keys
             if (cMissing.isNotEmpty()) schemaErrors.add("changes[$idx] missing: ${cMissing.sorted()}")
-            val cExtra = cObj.keys - CHANGE_REQUIRED_KEYS
+            val cExtra = cObj.keys - CHANGE_ALLOWED_KEYS
             if (cExtra.isNotEmpty()) schemaErrors.add("changes[$idx] extra keys: ${cExtra.sorted()}")
 
             val checkId = strictString(cObj["check_id"], "changes[$idx].check_id", schemaErrors)
@@ -555,23 +564,37 @@ Required JSON keys:
                 schemaErrors.add("changes[$idx].summary must be 1..300 chars.")
             }
 
-            val urlsArr = cObj["source_urls"] as? JsonArray
+            val rawUrlsElem = cObj["source_urls"]
             val urls = mutableListOf<String>()
-            if (urlsArr == null) {
-                schemaErrors.add("changes[$idx].source_urls must be an array.")
-            } else {
-                urlsArr.forEachIndexed { uIdx, uElem ->
-                    val u = strictString(uElem, "changes[$idx].source_urls[$uIdx]", schemaErrors)
-                    if (u != null) urls.add(u)
+            var urlsValid = true
+            if (rawUrlsElem != null) {
+                val urlsArr = rawUrlsElem as? JsonArray
+                if (urlsArr == null) {
+                    schemaErrors.add("changes[$idx].source_urls must be an array.")
+                    urlsValid = false
+                } else {
+                    urlsArr.forEachIndexed { uIdx, uElem ->
+                        val u = strictString(uElem, "changes[$idx].source_urls[$uIdx]", schemaErrors)
+                        if (u != null) {
+                            if (!isValidHttpUri(u)) {
+                                schemaErrors.add("changes[$idx].source_urls[$uIdx] must be an http/https URI.")
+                                urlsValid = false
+                            } else {
+                                urls.add(u)
+                            }
+                        } else {
+                            urlsValid = false
+                        }
+                    }
                 }
             }
 
-            if (checkId != null && outcome != null && summary != null && urlsArr != null) {
+            if (checkId != null && outcome != null && summary != null && urlsValid) {
                 parsedChanges.add(
                     ReconciliationChange(
                         checkId = checkId,
                         outcome = outcome,
-                        summary = summary,
+                        summary = summary.trim(),
                         sourceUrls = urls,
                     ),
                 )
@@ -612,8 +635,8 @@ Required JSON keys:
         }
 
         val hasPremiseInvalidated = parsedChanges.any { it.outcome == "premise_invalidated" }
-        if (hasPremiseInvalidated && st != "rewritten_premise_changed") {
-            semanticErrors.add("premise_invalidated outcome requires status 'rewritten_premise_changed'.")
+        if (hasPremiseInvalidated && st !in setOf("rewritten_premise_changed", "partially_resolved")) {
+            semanticErrors.add("premise_invalidated outcome requires status 'rewritten_premise_changed' or 'partially_resolved'.")
         }
         if (unresolvedSet.isNotEmpty() && st != "partially_resolved") {
             semanticErrors.add("Non-empty unresolved_check_ids requires status 'partially_resolved'.")

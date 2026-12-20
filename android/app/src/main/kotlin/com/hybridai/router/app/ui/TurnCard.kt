@@ -591,6 +591,24 @@ fun TurnCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (
+                        turn.offlineFirst != null &&
+                        !turn.offlineFirst.isReconciled &&
+                        !turn.offlineFirst.isSyncing &&
+                        turn.offlineFirst.checks.any { it.allowedByPrivacyGate && it.status == "no_results" }
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                inspectorOpen = false
+                                onRetryOfflineAutoSync(turn.id)
+                            },
+                            enabled = !isQueryRunning && isOnline,
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Retry Sync")
+                        }
+                    }
                     if (firstCheck != null && turn.offlineFirst?.isSyncing != true) {
                         OutlinedButton(
                             onClick = {
@@ -687,13 +705,17 @@ private fun resolveStatusDotColor(
 ): Color {
     val offline = turn.offlineFirst
     if (offline != null) {
-        val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
+        val allowedChecks = offline.checks.filter { it.allowedByPrivacyGate }
+        val hasAllowed = allowedChecks.isNotEmpty()
+        val allAllowedNoResults = hasAllowed && allowedChecks.all { it.status == "no_results" }
         return when {
             offline.isSyncing -> MaterialTheme.colorScheme.primary
             offline.premiseInvalidated -> MaterialTheme.colorScheme.error
             offline.isReconciled -> if (dark) Color(0xFF5CE0CE) else Color(0xFF0D7668)
+            offline.isLocalUnverified -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             offline.checks.isEmpty() -> if (dark) Color(0xFF5CE0CE) else Color(0xFF0D7668)
             !hasAllowed -> MaterialTheme.colorScheme.error
+            allAllowedNoResults -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             !isOnline -> if (dark) Color(0xFFFFCA6B) else Color(0xFFB4690E)
             else -> MaterialTheme.colorScheme.primary
         }
@@ -711,7 +733,9 @@ private fun resolveStatusDotColor(
 private fun formatQuietStatusPill(turn: ChatTurnUi, isOnline: Boolean): String {
     val offline = turn.offlineFirst
     if (offline != null) {
-        val hasAllowed = offline.checks.any { it.allowedByPrivacyGate }
+        val allowedChecks = offline.checks.filter { it.allowedByPrivacyGate }
+        val hasAllowed = allowedChecks.isNotEmpty()
+        val allAllowedNoResults = hasAllowed && allowedChecks.all { it.status == "no_results" }
         val count = offline.checks.size
         val noun = if (count == 1) "check" else "checks"
         return when {
@@ -721,8 +745,13 @@ private fun formatQuietStatusPill(turn: ChatTurnUi, isOnline: Boolean): String {
                 val src = turn.citations.size
                 if (src > 0) "Updated · $src source${if (src == 1) "" else "s"}" else "Updated"
             }
+            offline.isLocalUnverified -> {
+                val pct = (offline.calibratedProbability * 100.0).toInt()
+                "Unverified locally · $pct% uncertain"
+            }
             count == 0 -> "Answered locally"
             !hasAllowed -> "Held locally · privacy guard"
+            allAllowedNoResults -> "No live results · tap details"
             !isOnline -> "Waiting for connection · $count $noun"
             else -> "Queued · $count $noun"
         }

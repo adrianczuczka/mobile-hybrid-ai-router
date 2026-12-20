@@ -21,6 +21,7 @@ data class CalibratorWeightsConfig(
     @SerialName("l2_reg") val l2Reg: Double = 1.0,
     @SerialName("background_verify_threshold") val backgroundVerifyThreshold: Double = 0.25,
     @SerialName("defer_threshold") val deferThreshold: Double = 0.65,
+    @SerialName("fallback_no_entropy") val fallbackNoEntropy: CalibratorWeightsConfig? = null,
 )
 
 data class CalibrationDecision(
@@ -38,6 +39,12 @@ class OfflineUncertaintyCalibrator(
         if (s > 1e-8) s else 1.0
     }
 
+    private val usesEntropyFeatures: Boolean =
+        config.featureNames.any { it in ENTROPY_FEATURE_NAMES }
+
+    private val fallbackCalibrator: OfflineUncertaintyCalibrator? =
+        config.fallbackNoEntropy?.let { OfflineUncertaintyCalibrator(it) }
+
     init {
         val n = config.featureNames.size
         require(config.means.size == n && config.stds.size == n && config.weights.size == n) {
@@ -46,9 +53,17 @@ class OfflineUncertaintyCalibrator(
     }
 
     fun predictProbaFromFeatures(featureMap: Map<String, Double>): Double {
+        val missingEntropy = usesEntropyFeatures && (featureMap["has_entropy"] ?: 0.0) < 0.5
+        if (missingEntropy && fallbackCalibrator != null) {
+            return fallbackCalibrator.predictProbaFromFeatures(featureMap)
+        }
         var z = config.bias
         for (i in config.featureNames.indices) {
-            val v = featureMap[config.featureNames[i]] ?: 0.0
+            val name = config.featureNames[i]
+            if (missingEntropy && name in ENTROPY_FEATURE_NAMES) {
+                continue
+            }
+            val v = featureMap[name] ?: 0.0
             z += config.weights[i] * ((v - config.means[i]) / safeStds[i])
         }
         return clipProb(sigmoid(z), eps = 1e-4)
@@ -98,6 +113,12 @@ class OfflineUncertaintyCalibrator(
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
+
+        private val ENTROPY_FEATURE_NAMES: Set<String> = setOf(
+            "max_token_entropy",
+            "prefix8_entropy",
+            "has_entropy",
+        )
 
         private val FRESHNESS_CUE_RE = Regex(
             """\b(?:today|tonight|now|right now|current|currently|latest|newest|live|""" +

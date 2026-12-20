@@ -156,8 +156,10 @@ std::string pop_valid_utf8_prefix(std::string & buf) {
 }
 
 /**
- * Computes exact natural-log Shannon entropy H(p) and chosen-token logprob log(p[tok])
- * from the raw vocabulary logits at the last decoded position.
+ * Computes chosen-token logprob log(p[tok]) and exact top-5 renormalized Shannon entropy H(p_top5)
+ * (in nats, bounded by ln(5) = 1.6094) matching `offline_first_llm/uncertainty.py:token_entropy`
+ * and `llama-server` `top_logprobs=5` so the companion uncertainty calibrator receives identical
+ * feature distributions across HF eval, llama-server HTTP, and Android JNI.
  */
 void compute_token_uncertainty(
     const float * logits,
@@ -170,31 +172,55 @@ void compute_token_uncertainty(
     out_entropy = 0.0;
     if (logits == nullptr || n_vocab <= 0) return;
 
-    float max_logit = -std::numeric_limits<float>::infinity();
-    for (int32_t v = 0; v < n_vocab; ++v) {
-        if (logits[v] > max_logit) {
-            max_logit = logits[v];
-        }
+    // Single pass to find top-5 logits (descending) for exact top-5 renormalized entropy
+    constexpr int kTopK = 5;
+    float top_k[kTopK];
+    int top_count = 0;
+    for (int i = 0; i < kTopK; ++i) {
+        top_k[i] = -std::numeric_limits<float>::infinity();
     }
-    if (!std::isfinite(max_logit)) return;
 
-    const float cutoff = max_logit - 16.0f;  // exp(-16) ~ 1.1e-7; skips >99.9% of 151k vocab logits
-    double sum_exp = 0.0;
-    double weighted_logit = 0.0;
     for (int32_t v = 0; v < n_vocab; ++v) {
         const float lv = logits[v];
-        if (lv < cutoff) continue;
-        const double shifted = static_cast<double>(lv - max_logit);
-        const double e = std::exp(shifted);
-        sum_exp += e;
-        weighted_logit += e * shifted;
+        if (!std::isfinite(lv)) continue;
+        if (top_count < kTopK || lv > top_k[kTopK - 1]) {
+            int pos = top_count < kTopK ? top_count++ : kTopK - 1;
+            while (pos > 0 && lv > top_k[pos - 1]) {
+                top_k[pos] = top_k[pos - 1];
+                --pos;
+            }
+            top_k[pos] = lv;
+        }
     }
-    if (sum_exp <= 0.0) return;
+    if (top_count == 0 || !std::isfinite(top_k[0])) return;
 
-    const double log_z = std::log(sum_exp);
-    out_entropy = std::max(0.0, log_z - (weighted_logit / sum_exp));
+    const float max_logit = top_k[0];
+
+    // Exact top-5 renormalized Shannon entropy (log_z cancels out in logit - max_logit)
+    double top_sum_exp = 0.0;
+    double top_weighted = 0.0;
+    for (int i = 0; i < top_count; ++i) {
+        const double shifted = static_cast<double>(top_k[i] - max_logit);
+        const double w = std::exp(shifted);
+        top_sum_exp += w;
+        top_weighted += w * shifted;
+    }
+    if (top_sum_exp > 0.0) {
+        out_entropy = std::max(0.0, std::log(top_sum_exp) - (top_weighted / top_sum_exp));
+    }
+
+    // Chosen-token log-probability over full vocab (fast tail cutoff exp(-16) ~ 1.1e-7)
     if (chosen_token >= 0 && chosen_token < n_vocab) {
-        out_logprob = static_cast<double>(logits[chosen_token] - max_logit) - log_z;
+        const float cutoff = max_logit - 16.0f;
+        double sum_exp = 0.0;
+        for (int32_t v = 0; v < n_vocab; ++v) {
+            const float lv = logits[v];
+            if (lv < cutoff) continue;
+            sum_exp += std::exp(static_cast<double>(lv - max_logit));
+        }
+        if (sum_exp > 0.0) {
+            out_logprob = static_cast<double>(logits[chosen_token] - max_logit) - std::log(sum_exp);
+        }
     }
 }
 

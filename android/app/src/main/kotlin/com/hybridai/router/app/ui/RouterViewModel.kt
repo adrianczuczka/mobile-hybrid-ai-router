@@ -611,7 +611,23 @@ class RouterViewModel(
         _uiState.update { current ->
             current.copy(
                 turns = current.turns.map { t ->
-                    if (t.id == turnId) t.copy(errorMessage = null) else t
+                    if (t.id == turnId) {
+                        val resetChecks = t.offlineFirst?.checks?.map { c ->
+                            if (c.allowedByPrivacyGate && c.status == "no_results") {
+                                c.copy(status = "pending")
+                            } else {
+                                c
+                            }
+                        }
+                        t.copy(
+                            errorMessage = null,
+                            offlineFirst = t.offlineFirst?.copy(
+                                checks = resetChecks ?: t.offlineFirst.checks,
+                            ),
+                        )
+                    } else {
+                        t
+                    }
                 },
             )
         }
@@ -641,7 +657,7 @@ class RouterViewModel(
         val offline = turn.offlineFirst ?: return false
         if (offline.isReconciled || offline.isSyncing || turn.isStreaming) return false
         if (turn.id in autoSyncFailedTurnIds) return false
-        return offline.checks.any { it.allowedByPrivacyGate }
+        return offline.checks.any { it.allowedByPrivacyGate && it.status == "pending" }
     }
 
     private suspend fun drainAutoReconcileQueue(coordinator: OfflineFirstCoordinator) {
@@ -723,10 +739,16 @@ class RouterViewModel(
                             privacyMode = _uiState.value.privacyMode,
                             expandDiffByDefault = true,
                         )
-                        val notice = if (updatedTurn.offlineFirst?.premiseInvalidated == true) {
-                            "Rewrote draft – retrieved fact changed the premise"
-                        } else {
-                            "Updated offline draft with live facts"
+                        val notice = when {
+                            snapshot.record.reconciliation == null &&
+                                snapshot.record.checks.none { it.allowedByPrivacyGate } ->
+                                "Checks held locally by Privacy Firewall"
+                            snapshot.record.reconciliation == null ->
+                                "No live evidence found – draft kept locally"
+                            updatedTurn.offlineFirst?.premiseInvalidated == true ->
+                                "Rewrote draft – retrieved fact changed the premise"
+                            else ->
+                                "Updated offline draft with live facts"
                         }
                         _uiState.update { current ->
                             current.copy(
@@ -2224,6 +2246,7 @@ class RouterViewModel(
         val rec = snapshot.record
         val badge = when (rec.status) {
             OfflineDraftStatus.LOCAL_COMPLETE -> RoutingBadgeKind.LOCAL
+            OfflineDraftStatus.LOCAL_UNVERIFIED -> RoutingBadgeKind.LOCAL_UNVERIFIED
             OfflineDraftStatus.DRAFT_NEEDS_CHECK -> RoutingBadgeKind.OFFLINE_DRAFT
             OfflineDraftStatus.RECONCILED_SLOTS -> RoutingBadgeKind.RECONCILED_SLOTS
             OfflineDraftStatus.RECONCILED_PREMISE_FLIP -> RoutingBadgeKind.RECONCILED_PREMISE_FLIP
@@ -2276,6 +2299,7 @@ class RouterViewModel(
             calibratorLatencyMs = rec.calibratorLatencyMs,
             checks = checkUis,
             isReconciled = rec.reconciliation != null,
+            isLocalUnverified = rec.status == OfflineDraftStatus.LOCAL_UNVERIFIED,
             reconciliationMode = rec.reconciliation?.status,
             premiseInvalidated = premiseInvalidated,
             changeSummary = changeSummary,
