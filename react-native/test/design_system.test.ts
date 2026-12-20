@@ -142,6 +142,11 @@ test("UI screens compose shared primitives with no raw fontSize, Pressable, or d
       `${file} contains a raw fontSize literal – use theme.typography.* or AppText instead`,
     );
     assert.equal(
+      /["']#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})["']|rgba?\s*\(/.test(source),
+      false,
+      `${file} contains a raw color literal – use theme.colors.* from tokens.ts instead`,
+    );
+    assert.equal(
       /allowFontScaling\s*=\s*\{\s*false\s*\}/.test(source),
       false,
       `${file} disables Dynamic Type / system font scaling`,
