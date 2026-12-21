@@ -45,6 +45,7 @@ class LiveOfflineCheckSearchGateway(
     private val wikipediaApiBaseUrl: String = "https://en.wikipedia.org/w/api.php",
     private val backendBaseUrlProvider: () -> String? = { null },
     private val backendAuthTokenProvider: () -> String? = { null },
+    private val duckDuckGoHtmlBaseUrl: String = "https://html.duckduckgo.com/html/",
 ) : OfflineCheckSearchClient {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -58,7 +59,17 @@ class LiveOfflineCheckSearchGateway(
 
             val backendBaseUrl = backendBaseUrlProvider()?.trim().orEmpty()
             if (isUsableBackendBaseUrl(backendBaseUrl)) {
-                runCatching { queryBackendExtract(backendBaseUrl, cleanQuery, maxResults) }
+                val backendResults = runCatching {
+                    queryBackendExtract(backendBaseUrl, cleanQuery, maxResults)
+                }.getOrNull().orEmpty()
+                if (backendResults.isNotEmpty()) {
+                    return@withContext backendResults.take(maxResults)
+                }
+            }
+
+            if (collected.size < maxResults) {
+                val remaining = maxResults - collected.size
+                runCatching { queryDuckDuckGoHtml(cleanQuery, remaining) }
                     .getOrNull()
                     ?.let { collected.addAll(it) }
             }
@@ -136,6 +147,76 @@ class LiveOfflineCheckSearchGateway(
                     sourceUrl = url,
                 )
             }
+        }
+    }
+
+    private fun queryDuckDuckGoHtml(query: String, maxResults: Int): List<PublicSearchSnippet> {
+        val url = duckDuckGoHtmlBaseUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .get()
+            .build()
+
+        okHttpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val html = resp.body?.string().orEmpty()
+            if (html.isBlank()) return emptyList()
+
+            val titles = DDG_HTML_TITLE_RE.findAll(html).mapNotNull { m ->
+                val rawHref = cleanHtml(m.groupValues[1])
+                val title = cleanHtml(m.groupValues[2])
+                if (title.isEmpty()) null else Pair(unwrapDdgUrl(rawHref), title)
+            }.toList()
+
+            val snippets = DDG_HTML_SNIPPET_RE.findAll(html).mapNotNull { m ->
+                val snippet = cleanHtml(m.groupValues[1])
+                snippet.ifEmpty { null }
+            }.toList()
+
+            val count = minOf(maxResults, titles.size, snippets.size)
+            val out = mutableListOf<PublicSearchSnippet>()
+            for (i in 0 until count) {
+                out.add(
+                    PublicSearchSnippet(
+                        title = titles[i].second.take(100),
+                        snippet = snippets[i].take(420),
+                        sourceUrl = titles[i].first,
+                    ),
+                )
+            }
+            return out
+        }
+    }
+
+    private fun cleanHtml(raw: String): String =
+        raw
+            .replace(HTML_TAG_RE, "")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&#039;", "'")
+            .replace("&#x27;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun unwrapDdgUrl(rawHref: String): String {
+        val normalized = if (rawHref.startsWith("//")) "https:$rawHref" else rawHref
+        val parsed = normalized.toHttpUrlOrNull()
+        val uddg = parsed?.queryParameter("uddg")
+        if (!uddg.isNullOrBlank() && (uddg.startsWith("http://") || uddg.startsWith("https://"))) {
+            return uddg
+        }
+        return if (normalized.startsWith("http://") || normalized.startsWith("https://")) {
+            normalized
+        } else {
+            ""
         }
     }
 
@@ -251,8 +332,18 @@ class LiveOfflineCheckSearchGateway(
         java.net.URLEncoder.encode(text, "UTF-8")
 
     companion object {
-        private const val USER_AGENT = "HybridAiRouter-OfflineFirst/1.3 (Android)"
+        private const val USER_AGENT = "HybridAiRouter-OfflineFirst/1.4 (Android)"
+        private const val BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Pixel 10 Pro XL) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val HTML_TAG_RE = Regex("<[^>]+>")
+        private val DDG_HTML_TITLE_RE = Regex(
+            """<a[^>]+class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val DDG_HTML_SNIPPET_RE = Regex(
+            """<(?:a|div)[^>]+class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)</(?:a|div)>""",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

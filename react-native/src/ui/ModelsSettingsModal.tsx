@@ -35,6 +35,7 @@ export interface ModelsSettingsModalProps {
   models: readonly ModelItemView[];
   llamaServerUrl: string;
   llamaServerModelId: string;
+  searchBackendUrl: string;
   reviewChecksBeforeSend: boolean;
   calibratorLoaded: boolean;
   actionError: string | null;
@@ -50,6 +51,7 @@ export interface ModelsSettingsModalProps {
   onLlamaServerUrlChange: (url: string) => void;
   onSelectLlamaServerModelId: (modelId: string) => void;
   onConnectLlamaServer: () => void;
+  onSearchBackendUrlChange: (url: string) => void;
   onToggleReviewChecksBeforeSend: (enabled: boolean) => void;
   onShowFeedback: (message: string) => void;
 }
@@ -81,6 +83,7 @@ export function ModelsSettingsModal({
   models,
   llamaServerUrl,
   llamaServerModelId,
+  searchBackendUrl,
   reviewChecksBeforeSend,
   calibratorLoaded,
   actionError,
@@ -96,6 +99,7 @@ export function ModelsSettingsModal({
   onLlamaServerUrlChange,
   onSelectLlamaServerModelId,
   onConnectLlamaServer,
+  onSearchBackendUrlChange,
   onToggleReviewChecksBeforeSend,
   onShowFeedback,
 }: ModelsSettingsModalProps): React.JSX.Element {
@@ -579,10 +583,48 @@ export function ModelsSettingsModal({
               ]}
             />
 
+            {/* Optional $0-LLM /v1/search/extract Backend URL */}
+            <View
+              style={[
+                styles.serverBox,
+                {
+                  backgroundColor: theme.colors.surfaceLow,
+                  borderColor: theme.colors.borderSubtle,
+                  borderRadius: theme.radii.lg,
+                },
+              ]}
+            >
+              <AppText variant="titleSmall">
+                Live Search Backend (Optional)
+              </AppText>
+              <AppText variant="bodySmall" color={theme.colors.textSecondary}>
+                Optional $0-LLM /v1/search/extract server URL for clean page
+                extraction via Brave or Tavily. Leave blank to use keyless
+                public search fallback.
+              </AppText>
+              <AppInput
+                value={searchBackendUrl}
+                onChangeText={onSearchBackendUrlChange}
+                placeholder="https://your-search-backend.example.com"
+                accessibilityLabel="Optional search extraction backend URL"
+                variant="monoSmall"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+              />
+            </View>
+
+            <View
+              style={[
+                styles.divider,
+                { backgroundColor: theme.colors.borderSubtle },
+              ]}
+            />
+
             <AppText variant="labelSmall" color={theme.colors.textTertiary}>
               Calibrator:{" "}
               {calibratorLoaded
-                ? "v12_grpo_q4km dual-branch active (< 1 ms on-device)"
+                ? "v14_1_7b_grpo_q4km active (< 1 ms on-device)"
                 : "fallback heuristic"}
               {" · "}Privacy Firewall: fail-closed on-device
             </AppText>

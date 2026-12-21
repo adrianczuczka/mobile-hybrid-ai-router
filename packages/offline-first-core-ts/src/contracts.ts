@@ -153,10 +153,15 @@ Rules:
    complete the answer directly in draft_markdown, set answer_grounding to "user_text_only",
    set offline_uncertainty to a low probability (for example 0.02 to 0.08), and return pending_checks: [].
 2. Live data, current versions, prices, schedules, or external facts you are not certain about:
-   produce a useful draft in draft_markdown using {{check:c1}}, {{check:c2}}, ... placeholders
+   produce a natural, useful draft in draft_markdown using {{check:c1}}, {{check:c2}}, ... placeholders
    for the missing values, set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"),
    set offline_uncertainty to a high probability (for example 0.85 to 0.98) matching the turn's
-   need for internet verification, and list each lookup in pending_checks.
+   need for internet verification, and list each lookup in pending_checks. Never start draft_markdown
+   with boilerplate like "Offline draft - waiting for internet". For slowly changing software versions
+   (check_type "version_or_api"), you may include your best cutoff-dated baseline clearly marked as
+   offline knowledge (for example "As of my offline knowledge, the latest version I know is X;
+   verifying online: {{check:c1}}."). For fast-changing live facts (rates, prices, weather), keep a
+   direct sentence with {{check:c1}} and do not guess stale numbers.
 3. Static external facts answered from offline memory with no checks: set answer_grounding to
    "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
    the answer could be wrong or stale without internet.
@@ -186,14 +191,18 @@ Return ONLY a valid JSON object matching ReconciliationResultV1 (no extra prose 
 
 Rules:
 1. Preserve all private user details (names, IDs, amounts, constraints) from the original prompt and draft.
-2. Replace every resolved {{check:cN}} placeholder with the verified fact.
+2. Replace every resolved {{check:cN}} placeholder with the concrete verified fact from retrieved_facts,
+   and remove any leftover offline-draft phrasing ("Offline draft", "waiting for internet", "verifying online")
+   so updated_markdown reads cleanly as a live-verified answer (for example "Checked online: ...").
 3. If any retrieved fact contradicts the draft's core assumption, rewrite updated_markdown cleanly
    (removing the outdated plan/advice), mark that change outcome as "premise_invalidated", and set
    status to "rewritten_premise_changed".
-4. If all checks are resolved with simple replacements, set status to "updated_slots" (or
-   "verified_no_changes" if everything matched). If any check has status "failed", list its ID ONLY
-   in unresolved_check_ids (do NOT add failed checks to the changes array), keep its {{check:cN}}
-   placeholder in updated_markdown, and set status to "partially_resolved".
+4. Never invent a value or fill a placeholder with a generic word (such as "version" or "rate") if
+   retrieved_facts does not actually contain the specific requested fact. If any check has status "failed"
+   or retrieved_facts lacks the concrete answer, list its ID ONLY in unresolved_check_ids (do NOT add
+   unresolved checks to the changes array), keep its {{check:cN}} placeholder in updated_markdown, and
+   set status to "partially_resolved". Otherwise set status to "updated_slots" (or "verified_no_changes"
+   if everything matched).
 
 Required JSON keys:
 {

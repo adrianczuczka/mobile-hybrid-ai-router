@@ -16,41 +16,115 @@ export interface OfflineCheckSearchClient {
 export interface LiveSearchGatewayOptions {
   fetchFn?: typeof fetch;
   duckDuckGoBaseUrl?: string;
+  duckDuckGoHtmlBaseUrl?: string;
   wikipediaApiBaseUrl?: string;
   /**
    * Optional backend clean-extraction search URL (for example
-   * `https://your-host/v1/offline-first/search`). When configured, queried first before
-   * falling back to DuckDuckGo Instant Answer and Wikipedia Search APIs.
+   * `https://your-host` or `https://your-host/v1/search/extract`). When configured,
+   * queried first before falling back to keyless DuckDuckGo / Wikipedia search.
    */
   backendSearchUrl?: string | null;
+  backendSearchUrlProvider?: () => string | null;
   backendApiKey?: string | null;
   timeoutMs?: number;
   userAgent?: string;
 }
 
-const DEFAULT_USER_AGENT = "HybridAiRouter-OfflineFirst/1.2 (ReactNative)";
+const DEFAULT_USER_AGENT = "HybridAiRouter-OfflineFirst/1.4 (ReactNative)";
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Linux; Android 15; Pixel 10 Pro XL) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const HTML_TAG_RE = /<[^>]+>/g;
+const DDG_TITLE_RE =
+  /<a[^>]+class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+const DDG_SNIPPET_RE =
+  /<(?:a|div)[^>]+class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div)>/gi;
 
 function cleanHtmlSnippet(raw: string): string {
   return raw
     .replace(HTML_TAG_RE, "")
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&")
-    .replace(/&#039;/g, "'")
+    .replace(/&#039;|&#x27;|&apos;/gi, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
+function unwrapDuckDuckGoRedirectUrl(rawHref: string): string {
+  const cleaned = cleanHtmlSnippet(rawHref);
+  try {
+    const normalized = cleaned.startsWith("//") ? `https:${cleaned}` : cleaned;
+    const parsed = new URL(normalized, "https://duckduckgo.com");
+    const uddg = parsed.searchParams.get("uddg");
+    if (uddg && (uddg.startsWith("http://") || uddg.startsWith("https://"))) {
+      return uddg;
+    }
+    if (normalized.startsWith("http://") || normalized.startsWith("https://")) {
+      return normalized;
+    }
+  } catch {
+    // Fall through cleanly.
+  }
+  return "";
+}
+
 /**
- * Zero-backend live search gateway directly from iOS/Android using DuckDuckGo Instant Answer
- * with Wikipedia Search API fallback, plus an optional backend clean-extraction seam.
+ * Extracts public search titles, URLs, and snippets from DuckDuckGo's keyless HTML
+ * endpoint (`https://html.duckduckgo.com/html/`). Used strictly as a zero-backend
+ * fallback when no `POST /v1/search/extract` server is configured.
+ */
+export function parseDuckDuckGoHtmlResults(
+  html: string,
+  maxResults: number,
+): PublicSearchSnippet[] {
+  if (!html || maxResults <= 0) return [];
+  const titles: Array<{ url: string; title: string }> = [];
+  DDG_TITLE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = DDG_TITLE_RE.exec(html)) !== null) {
+    const url = unwrapDuckDuckGoRedirectUrl(m[1] ?? "");
+    const title = cleanHtmlSnippet(m[2] ?? "");
+    if (title.length > 0) {
+      titles.push({ url, title });
+    }
+  }
+
+  const snippets: string[] = [];
+  DDG_SNIPPET_RE.lastIndex = 0;
+  while ((m = DDG_SNIPPET_RE.exec(html)) !== null) {
+    const text = cleanHtmlSnippet(m[1] ?? "");
+    if (text.length > 0) {
+      snippets.push(text);
+    }
+  }
+
+  const out: PublicSearchSnippet[] = [];
+  const count = Math.min(maxResults, titles.length, snippets.length);
+  for (let i = 0; i < count; i += 1) {
+    out.push({
+      title: titles[i].title.slice(0, 100),
+      snippet: snippets[i].slice(0, 420),
+      sourceUrl: titles[i].url,
+    });
+  }
+  return out;
+}
+
+/**
+ * Hybrid search gateway for Offline-First reconciliation.
+ *
+ * Primary path: stateless `$0`-LLM `POST /v1/search/extract` backend when configured.
+ * Zero-backend fallback: DuckDuckGo HTML web search -> DuckDuckGo Instant Answer ->
+ * Wikipedia Search API.
  */
 export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
   private readonly fetchFn: typeof fetch;
   private readonly duckDuckGoBaseUrl: string;
+  private readonly duckDuckGoHtmlBaseUrl: string;
   private readonly wikipediaApiBaseUrl: string;
-  private readonly backendSearchUrl: string | null;
+  private readonly backendSearchUrlProvider: () => string | null;
   private readonly backendApiKey: string | null;
   private readonly timeoutMs: number;
   private readonly userAgent: string;
@@ -58,9 +132,13 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
   constructor(options: LiveSearchGatewayOptions = {}) {
     this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.duckDuckGoBaseUrl = options.duckDuckGoBaseUrl ?? "https://api.duckduckgo.com/";
+    this.duckDuckGoHtmlBaseUrl =
+      options.duckDuckGoHtmlBaseUrl ?? "https://html.duckduckgo.com/html/";
     this.wikipediaApiBaseUrl =
       options.wikipediaApiBaseUrl ?? "https://en.wikipedia.org/w/api.php";
-    this.backendSearchUrl = options.backendSearchUrl?.trim() || null;
+    const staticUrl = options.backendSearchUrl?.trim() || null;
+    this.backendSearchUrlProvider =
+      options.backendSearchUrlProvider ?? (() => staticUrl);
     this.backendApiKey = options.backendApiKey?.trim() || null;
     this.timeoutMs = options.timeoutMs ?? 10_000;
     this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
@@ -74,12 +152,27 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
 
     const collected: PublicSearchSnippet[] = [];
 
-    if (this.backendSearchUrl) {
+    const backendUrl = this.backendSearchUrlProvider()?.trim() || null;
+    if (backendUrl) {
       try {
-        const backendItems = await this.queryBackend(cleanQuery, maxResults);
-        collected.push(...backendItems);
+        const backendItems = await this.queryBackend(backendUrl, cleanQuery, maxResults);
+        if (backendItems.length > 0) {
+          return backendItems.slice(0, maxResults);
+        }
       } catch {
-        // Fall through to public zero-backend sources.
+        // Fall through to keyless public fallbacks.
+      }
+    }
+
+    if (collected.length < maxResults) {
+      try {
+        const htmlItems = await this.queryDuckDuckGoHtml(
+          cleanQuery,
+          maxResults - collected.length,
+        );
+        collected.push(...htmlItems);
+      } catch {
+        // Fall through to Instant Answer API.
       }
     }
 
@@ -145,11 +238,11 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
   }
 
   private async queryBackend(
+    backendBaseUrl: string,
     query: string,
     maxResults: number,
   ): Promise<PublicSearchSnippet[]> {
-    if (!this.backendSearchUrl) return [];
-    const trimmed = this.backendSearchUrl.replace(/\/+$/, "");
+    const trimmed = backendBaseUrl.replace(/\/+$/, "");
     const endpoint = trimmed.endsWith("/v1/search/extract")
       ? trimmed
       : `${trimmed}/v1/search/extract`;
@@ -215,6 +308,31 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
       if (out.length >= maxResults) break;
     }
     return out;
+  }
+
+  private async queryDuckDuckGoHtml(
+    query: string,
+    maxResults: number,
+  ): Promise<PublicSearchSnippet[]> {
+    const url = new URL(this.duckDuckGoHtmlBaseUrl);
+    url.searchParams.set("q", query);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const resp = await this.fetchFn(url.toString(), {
+        method: "GET",
+        headers: {
+          "User-Agent": BROWSER_USER_AGENT,
+          Accept: "text/html,application/xhtml+xml",
+        },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      return parseDuckDuckGoHtmlResults(html, maxResults);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async queryDuckDuckGo(

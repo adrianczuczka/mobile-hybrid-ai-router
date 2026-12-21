@@ -129,12 +129,16 @@ export function ChatScreen(): React.JSX.Element {
     httpEngineRef.current = new OpenAiCompatLocalLlmEngine();
   }
 
+  const searchBackendUrlRef = useRef<string>("");
+
   const coordinatorRef = useRef<OfflineFirstCoordinator | null>(null);
   if (coordinatorRef.current === null) {
     coordinatorRef.current = new OfflineFirstCoordinator({
       localLlmEngine: llamaRnEngineRef.current,
       queueRepository: queueStoreRef.current,
-      searchClient: new LiveOfflineCheckSearchGateway(),
+      searchClient: new LiveOfflineCheckSearchGateway({
+        backendSearchUrlProvider: () => searchBackendUrlRef.current.trim() || null,
+      }),
       calibratorProvider: () => calibratorRef.current,
     });
   }
@@ -189,6 +193,8 @@ export function ChatScreen(): React.JSX.Element {
   const [llamaServerModelId, setLlamaServerModelId] = useState<string>(
     ModelCatalog.DEFAULT.id,
   );
+  const [searchBackendUrl, setSearchBackendUrl] = useState<string>("");
+  searchBackendUrlRef.current = searchBackendUrl;
   const [modelPaths, setModelPaths] = useState<Record<string, string>>(() => {
     const baseDir = `${FileSystem.documentDirectory ?? ""}models/`;
     return {
@@ -1186,6 +1192,7 @@ export function ChatScreen(): React.JSX.Element {
         models={modelItems}
         llamaServerUrl={llamaServerUrl}
         llamaServerModelId={llamaServerModelId}
+        searchBackendUrl={searchBackendUrl}
         reviewChecksBeforeSend={reviewChecksBeforeSend}
         calibratorLoaded={calibratorRef.current !== null}
         actionError={modelActionError}
@@ -1201,6 +1208,7 @@ export function ChatScreen(): React.JSX.Element {
         onLlamaServerUrlChange={setLlamaServerUrl}
         onSelectLlamaServerModelId={setLlamaServerModelId}
         onConnectLlamaServer={() => void handleConnectLlamaServer()}
+        onSearchBackendUrlChange={setSearchBackendUrl}
         onToggleReviewChecksBeforeSend={handleToggleReviewChecksBeforeSend}
         onShowFeedback={showFeedback}
       />

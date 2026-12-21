@@ -35,6 +35,7 @@ import {
 import { resolveStatusPill } from "../src/ui/types.ts";
 import {
   LiveOfflineCheckSearchGateway,
+  parseDuckDuckGoHtmlResults,
   type OfflineCheckSearchClient,
   type PublicSearchSnippet,
 } from "../src/search/OfflineCheckSearchGateway.ts";
@@ -1081,4 +1082,46 @@ test("BackgroundModelDownloader streams progress, validates size, commits atomic
   assert.equal(reattached, 1);
   assert.equal(files.get(downloader.getDestUri(spec4b)), spec4b.expectedSizeBytes);
   assert.equal(completedUris.length, 2);
+});
+
+test("parseDuckDuckGoHtmlResults extracts clean titles, unwrapped URLs, and unescaped snippets", () => {
+  const sampleHtml = `
+    <div class="result">
+      <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Freleases.html&amp;rut=123">Kotlin releases | Kotlin Documentation</a>
+      <a class="result__snippet">Latest Kotlin version: 2.5.0 See What&#x27;s new in <b>Kotlin</b> 2.5.0.</a>
+    </div>
+  `;
+  const parsed = parseDuckDuckGoHtmlResults(sampleHtml, 3);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, "Kotlin releases | Kotlin Documentation");
+  assert.equal(parsed[0].sourceUrl, "https://kotlinlang.org/docs/releases.html");
+  assert.equal(parsed[0].snippet, "Latest Kotlin version: 2.5.0 See What's new in Kotlin 2.5.0.");
+});
+
+test("LiveOfflineCheckSearchGateway prioritizes configured /v1/search/extract backend over keyless fallbacks", async () => {
+  const calledUrls: string[] = [];
+  const gateway = new LiveOfflineCheckSearchGateway({
+    backendSearchUrlProvider: () => "https://search.example.com",
+    fetchFn: async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      calledUrls.push(url);
+      return makeHttpResponse(
+        200,
+        JSON.stringify({
+          results: [
+            {
+              title: "Kotlin Releases",
+              url: "https://kotlinlang.org/docs/releases.html",
+              snippet: "Latest stable Kotlin version is 2.5.0.",
+            },
+          ],
+        }),
+      );
+    },
+  });
+
+  const results = await gateway.searchPublicFact("latest stable Kotlin release version", 3);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].snippet, "Latest stable Kotlin version is 2.5.0.");
+  assert.deepEqual(calledUrls, ["https://search.example.com/v1/search/extract"]);
 });
