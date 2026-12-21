@@ -15,6 +15,7 @@ import {
   OpenAiCompatLocalLlmEngine,
   computeTopKEntropy,
   sanitizeJsonSchemaForLlamaCpp,
+  validateDownloadedModelFile,
   type ConstrainedGenerationOptions,
   type EngineState,
   type EngineStateListener,
@@ -929,4 +930,30 @@ test("resolveStatusPill reports Generation failed instead of Answered locally on
   );
   assert.equal(pill.label, "Generation failed");
   assert.equal(pill.tone, "danger");
+});
+
+test("validateDownloadedModelFile rejects HTTP 404 error bodies and truncated GGUFs", () => {
+  const expected = ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.expectedSizeBytes;
+  const http404 = validateDownloadedModelFile({
+    status: 404,
+    sizeBytes: 1200,
+    expectedSizeBytes: expected,
+  });
+  assert.equal(http404.ok, false);
+  if (!http404.ok) assert.match(http404.reason, /HTTP 404/);
+
+  const truncated = validateDownloadedModelFile({
+    status: 200,
+    sizeBytes: 500_000,
+    expectedSizeBytes: expected,
+  });
+  assert.equal(truncated.ok, false);
+  if (!truncated.ok) assert.match(truncated.reason, /incomplete or invalid/);
+
+  const valid = validateDownloadedModelFile({
+    status: 200,
+    sizeBytes: expected,
+    expectedSizeBytes: expected,
+  });
+  assert.equal(valid.ok, true);
 });

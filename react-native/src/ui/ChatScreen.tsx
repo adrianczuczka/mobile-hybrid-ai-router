@@ -30,6 +30,7 @@ import {
   LlamaRnLocalLlmEngine,
   ModelCatalog,
   OpenAiCompatLocalLlmEngine,
+  validateDownloadedModelFile,
   type EngineState,
 } from "../engine/LocalLlmEngine";
 import { LiveOfflineCheckSearchGateway } from "../search/OfflineCheckSearchGateway";
@@ -220,10 +221,25 @@ export function ChatScreen(): React.JSX.Element {
   const refreshInstalledModels = useCallback(async (): Promise<void> => {
     const next: Record<string, boolean> = {};
     for (const spec of ModelCatalog.ALL) {
-      const targetUri = modelPaths[spec.id] ?? `${FileSystem.documentDirectory ?? ""}models/${spec.fileName}`;
+      const defaultUri = `${FileSystem.documentDirectory ?? ""}models/${spec.fileName}`;
+      const targetUri = modelPaths[spec.id] ?? defaultUri;
       try {
         const info = await FileSystem.getInfoAsync(targetUri);
-        next[spec.id] = Boolean(info.exists && !info.isDirectory);
+        if (!info.exists || info.isDirectory) {
+          next[spec.id] = false;
+          continue;
+        }
+        const check = validateDownloadedModelFile({
+          sizeBytes: info.size,
+          expectedSizeBytes: spec.expectedSizeBytes,
+        });
+        if (!check.ok && targetUri === defaultUri) {
+          // Clean up truncated or HTTP error-body files left in app storage.
+          await FileSystem.deleteAsync(targetUri, { idempotent: true }).catch(() => {});
+          next[spec.id] = false;
+          continue;
+        }
+        next[spec.id] = check.ok;
       } catch {
         next[spec.id] = false;
       }
@@ -613,15 +629,17 @@ export function ChatScreen(): React.JSX.Element {
 
       const modelsDir = `${FileSystem.documentDirectory ?? ""}models/`;
       const destUri = `${modelsDir}${spec.fileName}`;
+      const partUri = `${destUri}.part`;
       setModelActionError(null);
       setModelActionNotice(`Downloading ${spec.displayName}...`);
       setDownloadProgressMap((prev) => ({ ...prev, [modelId]: 0 }));
 
       try {
         await FileSystem.makeDirectoryAsync(modelsDir, { intermediates: true });
+        await FileSystem.deleteAsync(partUri, { idempotent: true }).catch(() => {});
         const resumable = FileSystem.createDownloadResumable(
           spec.downloadUrl,
-          destUri,
+          partUri,
           {},
           (progress) => {
             const total =
@@ -634,12 +652,26 @@ export function ChatScreen(): React.JSX.Element {
         );
         activeDownloadsRef.current[modelId] = resumable;
         const result = await resumable.downloadAsync();
-        if (result?.uri) {
-          setModelPaths((prev) => ({ ...prev, [modelId]: result.uri }));
-          setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
-          setModelActionNotice(`Downloaded ${spec.displayName}. Tap Load to start.`);
+        if (!result?.uri) {
+          throw new Error("Download did not complete.");
         }
+        const info = await FileSystem.getInfoAsync(result.uri);
+        const validation = validateDownloadedModelFile({
+          status: result.status,
+          sizeBytes: info.exists && !info.isDirectory ? info.size : 0,
+          expectedSizeBytes: spec.expectedSizeBytes,
+        });
+        if (!validation.ok) {
+          await FileSystem.deleteAsync(partUri, { idempotent: true }).catch(() => {});
+          throw new Error(validation.reason);
+        }
+        await FileSystem.deleteAsync(destUri, { idempotent: true }).catch(() => {});
+        await FileSystem.moveAsync({ from: result.uri, to: destUri });
+        setModelPaths((prev) => ({ ...prev, [modelId]: destUri }));
+        setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
+        setModelActionNotice(`Downloaded ${spec.displayName}. Tap Load to start.`);
       } catch (err) {
+        await FileSystem.deleteAsync(partUri, { idempotent: true }).catch(() => {});
         setModelActionError(err instanceof Error ? err.message : String(err));
         setModelActionNotice(null);
       } finally {
@@ -696,9 +728,22 @@ export function ChatScreen(): React.JSX.Element {
       setModelActionError(null);
       setModelActionNotice(null);
       const rawPath = (modelPaths[modelId] ?? spec.fileName).trim();
+      const targetUri = rawPath.startsWith("file://") ? rawPath : `file://${rawPath}`;
       const localPath = rawPath.replace(/^file:\/\//, "");
 
       try {
+        const info = await FileSystem.getInfoAsync(targetUri);
+        if (!info.exists || info.isDirectory) {
+          throw new Error(
+            `Model file not found at ${localPath}. Download the model or check the custom path.`,
+          );
+        }
+        const minReasonableBytes = 10 * 1024 * 1024;
+        if (typeof info.size === "number" && info.size < minReasonableBytes) {
+          throw new Error(
+            `Model file is incomplete or corrupted (${(info.size / 1024).toFixed(1)} KB). Tap Delete and download again.`,
+          );
+        }
         await engine.loadModel({
           modelId: spec.id,
           modelPath: localPath,

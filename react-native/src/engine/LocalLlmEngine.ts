@@ -78,6 +78,51 @@ export const ModelCatalog = {
   },
 } as const;
 
+export interface ModelDownloadValidationInput {
+  status?: number | null;
+  sizeBytes?: number | null;
+  expectedSizeBytes: number;
+}
+
+export type ModelDownloadValidationResult =
+  | { ok: true }
+  | { ok: false; reason: string };
+
+/**
+ * Validates an HTTP model download result before moving it into place.
+ * Catches non-2xx responses (e.g. HTTP 404 saved as a ~1 KB error body by
+ * `expo-file-system`) and truncated files before `llama.cpp` ever tries to mmap them.
+ */
+export function validateDownloadedModelFile(
+  input: ModelDownloadValidationInput,
+): ModelDownloadValidationResult {
+  if (
+    typeof input.status === "number" &&
+    (input.status < 200 || input.status >= 300)
+  ) {
+    return {
+      ok: false,
+      reason: `Download failed (HTTP ${input.status}). Check your connection or update to the latest app build.`,
+    };
+  }
+  const minExpectedBytes = Math.max(
+    10 * 1024 * 1024,
+    Math.floor(input.expectedSizeBytes * 0.95),
+  );
+  if (typeof input.sizeBytes !== "number" || input.sizeBytes < minExpectedBytes) {
+    const gotMb =
+      typeof input.sizeBytes === "number"
+        ? (input.sizeBytes / (1024 * 1024)).toFixed(2)
+        : "0.00";
+    const wantMb = (input.expectedSizeBytes / (1024 * 1024)).toFixed(0);
+    return {
+      ok: false,
+      reason: `Downloaded file is incomplete or invalid (${gotMb} MB received, expected ~${wantMb} MB). Delete and try again.`,
+    };
+  }
+  return { ok: true };
+}
+
 export interface LocalModelConfig {
   modelId: string;
   /** Local GGUF path for `llama.rn`, or base URL (for example `http://127.0.0.1:8080/v1`) for `llama-server`. */
