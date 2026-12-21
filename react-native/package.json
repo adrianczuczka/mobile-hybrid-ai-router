@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@hybrid-edge-ai/offline-first-core": "file:../packages/offline-first-core-ts",
+    "@kesha-antonov/react-native-background-downloader": "^5.1.1",
     "@react-native-community/netinfo": "^11.4.1",
     "expo": "~52.0.0",
     "expo-asset": "~11.0.5",

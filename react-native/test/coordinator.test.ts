@@ -10,6 +10,12 @@ import {
 } from "../../packages/offline-first-core-ts/src/index.ts";
 import { OfflineFirstCoordinator } from "../src/coordinator/OfflineFirstCoordinator.ts";
 import {
+  BackgroundModelDownloader,
+  makeModelDownloadTaskId,
+  type BackgroundDownloaderBinding,
+  type NativeDownloadTaskLike,
+} from "../src/engine/BackgroundModelDownloader.ts";
+import {
   LlamaRnLocalLlmEngine,
   ModelCatalog,
   OpenAiCompatLocalLlmEngine,
@@ -956,4 +962,123 @@ test("validateDownloadedModelFile rejects HTTP 404 error bodies and truncated GG
     expectedSizeBytes: expected,
   });
   assert.equal(valid.ok, true);
+});
+
+test("BackgroundModelDownloader streams progress, validates size, commits atomically, and re-attaches after restart", async () => {
+  const spec = ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM;
+  const files = new Map<string, number>();
+  const completedJobIds: string[] = [];
+  const stoppedIds: string[] = [];
+
+  class FakeTask implements NativeDownloadTaskLike {
+    readonly id: string;
+    state: string;
+    bytesDownloaded: number;
+    bytesTotal: number;
+    beginCb?: (p: { expectedBytes: number }) => void;
+    progressCb?: (p: { bytesDownloaded: number; bytesTotal: number }) => void;
+    doneCb?: (p: { location: string; bytesDownloaded: number; bytesTotal: number }) => void;
+    errorCb?: (p: { error: string; errorCode: number }) => void;
+    started = false;
+
+    constructor(id: string, state = "PENDING", bytesDownloaded = 0, bytesTotal = spec.expectedSizeBytes) {
+      this.id = id;
+      this.state = state;
+      this.bytesDownloaded = bytesDownloaded;
+      this.bytesTotal = bytesTotal;
+    }
+    begin(cb: (p: { expectedBytes: number }) => void) { this.beginCb = cb; return this; }
+    progress(cb: (p: { bytesDownloaded: number; bytesTotal: number }) => void) { this.progressCb = cb; return this; }
+    done(cb: (p: { location: string; bytesDownloaded: number; bytesTotal: number }) => void) { this.doneCb = cb; return this; }
+    error(cb: (p: { error: string; errorCode: number }) => void) { this.errorCb = cb; return this; }
+    start() { this.started = true; this.state = "DOWNLOADING"; }
+    async stop() { this.state = "STOPPED"; stoppedIds.push(this.id); }
+  }
+
+  let createdTask: FakeTask | null = null;
+  let existingTasks: FakeTask[] = [];
+  let configCalls = 0;
+
+  const binding: BackgroundDownloaderBinding = {
+    setConfig() { configCalls += 1; },
+    createDownloadTask(params) {
+      createdTask = new FakeTask(params.id);
+      return createdTask;
+    },
+    async getExistingDownloadTasks() {
+      return existingTasks;
+    },
+    completeHandler(jobId) {
+      completedJobIds.push(jobId);
+    },
+  };
+
+  const downloader = new BackgroundModelDownloader({
+    modelsDirUri: "file:///app/models/",
+    loader: () => binding,
+    fileOps: {
+      ensureDir: async () => {},
+      getFileSize: async (uri) => files.get(uri) ?? null,
+      deleteIfExists: async (uri) => { files.delete(uri); },
+      moveFile: async (from, to) => {
+        const size = files.get(from);
+        if (size !== undefined) {
+          files.set(to, size);
+          files.delete(from);
+        }
+      },
+    },
+  });
+
+  const progressEvents: number[] = [];
+  const completedUris: string[] = [];
+  const errors: string[] = [];
+  const callbacks = {
+    onProgress: (_id: string, frac: number) => progressEvents.push(frac),
+    onComplete: (_id: string, uri: string) => completedUris.push(uri),
+    onError: (_id: string, msg: string) => errors.push(msg),
+  };
+
+  const started = await downloader.startDownload(spec, callbacks);
+  assert.equal(started, true);
+  assert.equal(configCalls, 1);
+  assert.ok(createdTask);
+  assert.equal((createdTask as FakeTask).started, true);
+
+  // Simulate background progress and completion on a valid file
+  (createdTask as FakeTask).progressCb?.({
+    bytesDownloaded: Math.floor(spec.expectedSizeBytes / 2),
+    bytesTotal: spec.expectedSizeBytes,
+  });
+  files.set(downloader.getPartUri(spec), spec.expectedSizeBytes);
+  (createdTask as FakeTask).doneCb?.({
+    location: downloader.getPartUri(spec),
+    bytesDownloaded: spec.expectedSizeBytes,
+    bytesTotal: spec.expectedSizeBytes,
+  });
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.ok(progressEvents.some((p) => p > 0.45 && p < 0.55));
+  assert.equal(completedUris.length, 1);
+  assert.equal(completedUris[0], downloader.getDestUri(spec));
+  assert.equal(files.get(downloader.getDestUri(spec)), spec.expectedSizeBytes);
+  assert.equal(files.has(downloader.getPartUri(spec)), false);
+  assert.deepEqual(completedJobIds, [makeModelDownloadTaskId(spec.id)]);
+  assert.equal(errors.length, 0);
+
+  // Simulate app restart when a 4B background download finished while terminated
+  const spec4b = ModelCatalog.OFFLINE_FIRST_QWEN3_4B_Q4KM;
+  files.set(downloader.getPartUri(spec4b), spec4b.expectedSizeBytes);
+  existingTasks = [
+    new FakeTask(
+      makeModelDownloadTaskId(spec4b.id),
+      "DONE",
+      spec4b.expectedSizeBytes,
+      spec4b.expectedSizeBytes,
+    ),
+  ];
+  const reattached = await downloader.reattachExistingDownloads(callbacks);
+  assert.equal(reattached, 1);
+  assert.equal(files.get(downloader.getDestUri(spec4b)), spec4b.expectedSizeBytes);
+  assert.equal(completedUris.length, 2);
 });

@@ -8,8 +8,10 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AppState,
   FlatList,
   KeyboardAvoidingView,
+  PermissionsAndroid,
   Platform,
   ScrollView,
   StyleSheet,
@@ -26,6 +28,10 @@ import {
 } from "@hybrid-edge-ai/offline-first-core";
 import calibratorWeightsJson from "../../../shared/offline_first/v14_1_7b_grpo_q4km_calibrator.json";
 import { OfflineFirstCoordinator } from "../coordinator/OfflineFirstCoordinator";
+import {
+  BackgroundModelDownloader,
+  type BackgroundDownloadCallbacks,
+} from "../engine/BackgroundModelDownloader";
 import {
   LlamaRnLocalLlmEngine,
   ModelCatalog,
@@ -130,6 +136,31 @@ export function ChatScreen(): React.JSX.Element {
       queueRepository: queueStoreRef.current,
       searchClient: new LiveOfflineCheckSearchGateway(),
       calibratorProvider: () => calibratorRef.current,
+    });
+  }
+
+  const backgroundDownloaderRef = useRef<BackgroundModelDownloader | null>(null);
+  if (backgroundDownloaderRef.current === null) {
+    const modelsDirUri = `${FileSystem.documentDirectory ?? ""}models/`;
+    backgroundDownloaderRef.current = new BackgroundModelDownloader({
+      modelsDirUri,
+      fileOps: {
+        ensureDir: async (dirUri) => {
+          await FileSystem.makeDirectoryAsync(dirUri, { intermediates: true });
+        },
+        getFileSize: async (fileUri) => {
+          const info = await FileSystem.getInfoAsync(fileUri);
+          return info.exists && !info.isDirectory && typeof info.size === "number"
+            ? info.size
+            : null;
+        },
+        deleteIfExists: async (fileUri) => {
+          await FileSystem.deleteAsync(fileUri, { idempotent: true });
+        },
+        moveFile: async (fromUri, toUri) => {
+          await FileSystem.moveAsync({ from: fromUri, to: toUri });
+        },
+      },
     });
   }
 
@@ -247,11 +278,64 @@ export function ChatScreen(): React.JSX.Element {
     setInstalledModels(next);
   }, [modelPaths]);
 
-  // Initial saved-draft count & installed GGUF check
+  const bgDownloadCallbacks = useMemo<BackgroundDownloadCallbacks>(
+    () => ({
+      onProgress: (modelId, fraction) => {
+        setDownloadProgressMap((prev) => ({ ...prev, [modelId]: fraction }));
+      },
+      onComplete: (modelId, finalUri) => {
+        const spec = ModelCatalog.findById(modelId);
+        setModelPaths((prev) => ({ ...prev, [modelId]: finalUri }));
+        setInstalledModels((prev) => ({ ...prev, [modelId]: true }));
+        setDownloadProgressMap((prev) => {
+          const copy = { ...prev };
+          delete copy[modelId];
+          return copy;
+        });
+        setModelActionError(null);
+        setModelActionNotice(
+          `Downloaded ${spec?.displayName ?? modelId}. Tap Load to start.`,
+        );
+      },
+      onError: (modelId, message) => {
+        setDownloadProgressMap((prev) => {
+          const copy = { ...prev };
+          delete copy[modelId];
+          return copy;
+        });
+        setModelActionError(message);
+        setModelActionNotice(null);
+      },
+      onCancelled: (modelId) => {
+        setDownloadProgressMap((prev) => {
+          const copy = { ...prev };
+          delete copy[modelId];
+          return copy;
+        });
+        setModelActionNotice("Download cancelled.");
+      },
+    }),
+    [],
+  );
+
+  // Initial saved-draft count, installed GGUF check, and OS background download re-attachment
   useEffect(() => {
     void refreshQueuedDraftCount();
     void refreshInstalledModels();
-  }, [refreshQueuedDraftCount, refreshInstalledModels]);
+    void backgroundDownloaderRef.current?.reattachExistingDownloads(
+      bgDownloadCallbacks,
+    );
+
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void backgroundDownloaderRef.current?.reattachExistingDownloads(
+          bgDownloadCallbacks,
+        );
+        void refreshInstalledModels();
+      }
+    });
+    return () => sub.remove();
+  }, [bgDownloadCallbacks, refreshQueuedDraftCount, refreshInstalledModels]);
 
   // Core sync/reconcile runner for a single turn
   const syncTurn = useCallback(
@@ -625,14 +709,52 @@ export function ChatScreen(): React.JSX.Element {
     async (modelId: string): Promise<void> => {
       const spec = ModelCatalog.findById(modelId);
       if (!spec) return;
-      if (activeDownloadsRef.current[modelId]) return;
+      if (
+        activeDownloadsRef.current[modelId] ||
+        backgroundDownloaderRef.current?.isDownloading(modelId)
+      ) {
+        return;
+      }
+
+      setModelActionError(null);
+      setDownloadProgressMap((prev) => ({ ...prev, [modelId]: 0 }));
+
+      // Prefer OS-managed background download (Android UIDT / foreground service, iOS NSURLSession)
+      // so large GGUF transfers continue while the app is backgrounded or the phone is locked.
+      if (backgroundDownloaderRef.current) {
+        if (
+          Platform.OS === "android" &&
+          typeof Platform.Version === "number" &&
+          Platform.Version >= 33
+        ) {
+          try {
+            await PermissionsAndroid.request(
+              PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+            );
+          } catch {
+            // Notification permission is optional; download still runs in background.
+          }
+        }
+        try {
+          const startedNative = await backgroundDownloaderRef.current.startDownload(
+            spec,
+            bgDownloadCallbacks,
+          );
+          if (startedNative) {
+            setModelActionNotice(
+              `Downloading ${spec.displayName} in the background. You can switch apps or lock your phone.`,
+            );
+            return;
+          }
+        } catch {
+          // Fall through cleanly to expo-file-system if the native module is unlinked.
+        }
+      }
 
       const modelsDir = `${FileSystem.documentDirectory ?? ""}models/`;
       const destUri = `${modelsDir}${spec.fileName}`;
       const partUri = `${destUri}.part`;
-      setModelActionError(null);
       setModelActionNotice(`Downloading ${spec.displayName}...`);
-      setDownloadProgressMap((prev) => ({ ...prev, [modelId]: 0 }));
 
       try {
         await FileSystem.makeDirectoryAsync(modelsDir, { intermediates: true });
@@ -683,10 +805,12 @@ export function ChatScreen(): React.JSX.Element {
         });
       }
     },
-    [],
+    [bgDownloadCallbacks],
   );
 
   const handleCancelDownload = useCallback(async (modelId: string): Promise<void> => {
+    const stoppedNative =
+      (await backgroundDownloaderRef.current?.cancelDownload(modelId)) ?? false;
     const resumable = activeDownloadsRef.current[modelId];
     if (resumable) {
       await resumable.pauseAsync().catch(() => {});
@@ -697,7 +821,7 @@ export function ChatScreen(): React.JSX.Element {
       delete copy[modelId];
       return copy;
     });
-    setModelActionNotice("Download paused.");
+    setModelActionNotice(stoppedNative ? "Download cancelled." : "Download paused.");
   }, []);
 
   const handleDeleteModel = useCallback(
