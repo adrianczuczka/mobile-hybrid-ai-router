@@ -34,7 +34,7 @@ Because Android APKs cannot bundle `2.4 GB` model files inside the `.apk`, load 
 
 1. **One-tap In-App Download (recommended – zero USB, zero tokens):**
    - Open **Settings** (gear icon) -> tap **Download** on **Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)** -> tap **Load**.
-   - Downloads directly from `https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf` with pause/resume and verifies the exact SHA-256 (`8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc`).
+   - Downloads directly from `https://huggingface.co/adriczuczka/offline-first-qwen3-gguf` (tagged `1.7b-v1.4` and `4b-v1.2`) with pause/resume and verifies the exact SHA-256.
    - Tapping **Load** automatically switches the engine to `llama.cpp JNI (.gguf)` for `.gguf` files (and back to `LiteRT-LM` if you load a `.litertlm` file).
 2. **Or local USB copy (no hosting required):**
    ```bash

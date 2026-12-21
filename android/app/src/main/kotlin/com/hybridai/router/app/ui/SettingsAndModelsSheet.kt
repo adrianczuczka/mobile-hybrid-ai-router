@@ -303,7 +303,7 @@ fun SettingsAndModelsSheet(
                         value = settings.ggufDownloadUrl,
                         onValueChange = onGgufDownloadUrlChanged,
                         label = { Text("Custom GGUF URL override (optional)") },
-                        placeholder = { Text("Defaults to adriczuczka/offline-first-qwen3-4b-v1.2-gguf") },
+                        placeholder = { Text("Defaults to adriczuczka/offline-first-qwen3-gguf") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )

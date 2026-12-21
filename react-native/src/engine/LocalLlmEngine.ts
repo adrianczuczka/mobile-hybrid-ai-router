@@ -35,7 +35,7 @@ export const ModelCatalog = {
     subtitle: "Recommended for iOS Metal and fast Android (1.03 GB)",
     fileName: "qwen3_1_7b_offline_first_v14_grpo-imatrix-Q4_K_M.gguf",
     downloadUrl:
-      "https://huggingface.co/adriczuczka/offline-first-qwen3-1.7b-v1.4-gguf/resolve/main/qwen3_1_7b_offline_first_v14_grpo-imatrix-Q4_K_M.gguf",
+      "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/1.7b-v1.4/qwen3-1.7b-offline-first-imatrix-Q4_K_M.gguf",
     expectedSizeBytes: 1_107_414_848,
     sha256: "2379212682d436c498c3c1b5fb2729ccb9c3c6d6a9287499128dda9163827d70",
     minFreeRamMb: 1536,
@@ -43,7 +43,7 @@ export const ModelCatalog = {
     recommendedGpuLayers: 99,
     recommendedForIos: true,
     requiresAuth: false,
-    huggingFaceRepo: "adriczuczka/offline-first-qwen3-1.7b-v1.4-gguf",
+    huggingFaceRepo: "adriczuczka/offline-first-qwen3-gguf",
     quantization: "imatrix-Q4_K_M",
   } satisfies LocalModelSpec,
 
@@ -53,7 +53,7 @@ export const ModelCatalog = {
     subtitle: "Higher recall for 8 GB+ devices and llama-server (~2.4 GB)",
     fileName: "qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
     downloadUrl:
-      "https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf/resolve/main/qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+      "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/4b-v1.2/qwen3-4b-offline-first-imatrix-Q4_K_M.gguf",
     expectedSizeBytes: 2_497_288_224,
     sha256: "8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc",
     minFreeRamMb: 1792,
@@ -61,7 +61,7 @@ export const ModelCatalog = {
     recommendedGpuLayers: 99,
     recommendedForIos: false,
     requiresAuth: false,
-    huggingFaceRepo: "adriczuczka/offline-first-qwen3-4b-v1.2-gguf",
+    huggingFaceRepo: "adriczuczka/offline-first-qwen3-gguf",
     quantization: "imatrix-Q4_K_M",
   } satisfies LocalModelSpec,
 

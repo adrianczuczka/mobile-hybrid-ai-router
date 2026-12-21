@@ -71,13 +71,13 @@ object ModelCatalog {
         id = "offline-first-qwen3-1.7b-v14-q4km",
         displayName = "Offline-First Qwen3 1.7B v1.4 (GGUF Q4_K_M)",
         fileName = "qwen3_1_7b_offline_first_v14_grpo-imatrix-Q4_K_M.gguf",
-        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-1.7b-v1.4-gguf/resolve/main/qwen3_1_7b_offline_first_v14_grpo-imatrix-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/1.7b-v1.4/qwen3-1.7b-offline-first-imatrix-Q4_K_M.gguf",
         expectedSizeBytes = 1_107_414_848L,
         sha256 = "2379212682d436c498c3c1b5fb2729ccb9c3c6d6a9287499128dda9163827d70",
         minFreeRamMb = 1536,
         recommendedMaxTokens = 2048,
         requiresAuth = false,
-        huggingFaceRepo = "adriczuczka/offline-first-qwen3-1.7b-v1.4-gguf",
+        huggingFaceRepo = "adriczuczka/offline-first-qwen3-gguf",
         quantization = "imatrix-Q4_K_M",
     )
 
@@ -85,7 +85,7 @@ object ModelCatalog {
         id = "offline-first-qwen3-4b-v12-q4km",
         displayName = "Offline-First Qwen3 4B v1.2 (GGUF Q4_K_M)",
         fileName = "qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
-        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-4b-v1.2-gguf/resolve/main/qwen3_4b_offline_first_v12_grpo-imatrix-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/4b-v1.2/qwen3-4b-offline-first-imatrix-Q4_K_M.gguf",
         expectedSizeBytes = 2_497_288_224L,
         sha256 = "8f98a43ad21a1c1c7823a50c376288d8edcc7ee5bf0e0c232cd46645272825cc",
         // llama.cpp memory-maps GGUF weights from flash (LLAMA_LOAD_MODE_MMAP), so only KV cache +
@@ -93,7 +93,7 @@ object ModelCatalog {
         minFreeRamMb = 1792,
         recommendedMaxTokens = 2048,
         requiresAuth = false,
-        huggingFaceRepo = "adriczuczka/offline-first-qwen3-4b-v1.2-gguf",
+        huggingFaceRepo = "adriczuczka/offline-first-qwen3-gguf",
         quantization = "imatrix-Q4_K_M",
     )
 
