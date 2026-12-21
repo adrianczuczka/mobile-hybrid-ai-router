@@ -1,0 +1,28 @@
+# Render Blueprint for the stateless $0-cloud-LLM POST /v1/search/extract service.
+# Connect this repo on https://dashboard.render.com -> New -> Blueprint, then
+# provide at least one search key (SERPER_API_KEY for Google Search + Answer Box,
+# BRAVE_API_KEY, or TAVILY_API_KEY). No LLM_API_KEY is needed.
+services:
+  - type: web
+    name: hybrid-edge-search
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /v1/health
+    autoDeploy: true
+    envVars:
+      - key: SEARCH_PROVIDERS
+        value: auto
+      - key: SEARCH_EXTRACT_RATE_LIMIT_PER_IP_PER_MINUTE
+        value: "20"
+      - key: SEARCH_EXTRACT_DAILY_GLOBAL_CAP
+        value: "500"
+      - key: FETCH_MAX_PAGES
+        value: "3"
+      - key: SERPER_API_KEY
+        sync: false
+      - key: BRAVE_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false

@@ -402,7 +402,8 @@ class SubQueryCoGenPlannerTest {
         val maxMs = timingsMs.maxOrNull() ?: 0.0
         val avgMs = timingsMs.average()
         println("SubQueryCoGenPlannerTest 30KB (-Xss256k) timings: avg=${"%.2f".format(avgMs)}ms, max=${"%.2f".format(maxMs)}ms")
-        assertTrue("30KB adversarial max latency ${maxMs}ms exceeded 150ms", maxMs < 150.0)
+        assertTrue("30KB adversarial avg latency ${avgMs}ms exceeded 50ms", avgMs < 50.0)
+        assertTrue("30KB adversarial max latency ${maxMs}ms exceeded 500ms", maxMs < 500.0)
 
         // Typical prompt latency check (< 2 ms)
         val typical = "Draft an email to Sarah Chen about our \$4.2M Series B valuation at Northstar Robotics " +

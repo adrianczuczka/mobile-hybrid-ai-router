@@ -24,6 +24,7 @@ from research_backend.search.base import (
 from research_backend.search.brave import BraveSearchProvider
 from research_backend.search.duckduckgo import DuckDuckGoLiteSearchProvider
 from research_backend.search.hn_algolia import HnAlgoliaSearchProvider
+from research_backend.search.serper import SerperSearchProvider
 from research_backend.search.tavily import TavilySearchProvider
 from research_backend.search.wikipedia import WikipediaSearchProvider
 
@@ -32,6 +33,7 @@ logger = logging.getLogger("research_backend.search")
 _WORD_TOKEN_RE = re.compile(r"[a-z0-9]{2,}", re.ASCII)
 
 _PROVIDER_WEIGHTS: dict[str, float] = {
+    "serper": 1.30,
     "tavily": 1.25,
     "brave": 1.15,
     "wikipedia": 1.0,
@@ -417,7 +419,16 @@ def build_search_provider(
     requested = settings.requested_search_providers
     providers: list[SearchProvider] = []
     for name in requested:
-        if name == "tavily":
+        if name == "serper":
+            providers.append(
+                SerperSearchProvider(
+                    api_key=settings.resolved_serper_api_key,
+                    base_url=settings.serper_base_url,
+                    timeout_seconds=settings.search_timeout_seconds,
+                    http_client=http_client,
+                )
+            )
+        elif name == "tavily":
             providers.append(
                 TavilySearchProvider(
                     api_key=settings.resolved_tavily_api_key,

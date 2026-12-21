@@ -50,6 +50,7 @@
       ]
     ],
     "extra": {
+      "defaultSearchBackendUrl": "",
       "eas": {
         "projectId": "1e4193e8-0768-4e6b-9d3b-fb5750628ec4"
       }

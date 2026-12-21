@@ -27,6 +27,7 @@ import {
   type CalibratorWeightsConfig,
 } from "@hybrid-edge-ai/offline-first-core";
 import calibratorWeightsJson from "../../../shared/offline_first/v14_1_7b_grpo_q4km_calibrator.json";
+import appConfigJson from "../../app.json";
 import { OfflineFirstCoordinator } from "../coordinator/OfflineFirstCoordinator";
 import {
   BackgroundModelDownloader,
@@ -39,7 +40,10 @@ import {
   validateDownloadedModelFile,
   type EngineState,
 } from "../engine/LocalLlmEngine";
-import { LiveOfflineCheckSearchGateway } from "../search/OfflineCheckSearchGateway";
+import {
+  LiveOfflineCheckSearchGateway,
+  resolveSearchBackendUrl,
+} from "../search/OfflineCheckSearchGateway";
 import {
   ExpoSqliteOfflineDraftStore,
   type ExpoSqliteDatabaseLike,
@@ -160,6 +164,12 @@ export function ChatScreen(): React.JSX.Element {
     httpEngineRef.current = new OpenAiCompatLocalLlmEngine();
   }
 
+  const defaultSearchBackendUrl =
+    resolveSearchBackendUrl(
+      process.env.EXPO_PUBLIC_SEARCH_BACKEND_URL,
+      appConfigJson?.expo?.extra?.defaultSearchBackendUrl,
+    ) ?? "";
+
   const searchBackendUrlRef = useRef<string>("");
 
   const coordinatorRef = useRef<OfflineFirstCoordinator | null>(null);
@@ -168,7 +178,11 @@ export function ChatScreen(): React.JSX.Element {
       localLlmEngine: llamaRnEngineRef.current,
       queueRepository: queueStoreRef.current,
       searchClient: new LiveOfflineCheckSearchGateway({
-        backendSearchUrlProvider: () => searchBackendUrlRef.current.trim() || null,
+        backendSearchUrlProvider: () =>
+          resolveSearchBackendUrl(
+            searchBackendUrlRef.current,
+            defaultSearchBackendUrl,
+          ),
       }),
       calibratorProvider: () => calibratorRef.current,
     });
@@ -1220,6 +1234,7 @@ export function ChatScreen(): React.JSX.Element {
         llamaServerUrl={llamaServerUrl}
         llamaServerModelId={llamaServerModelId}
         searchBackendUrl={searchBackendUrl}
+        defaultSearchBackendUrl={defaultSearchBackendUrl}
         reviewChecksBeforeSend={reviewChecksBeforeSend}
         calibratorLoaded={calibratorRef.current !== null}
         actionError={modelActionError}

@@ -26,6 +26,7 @@ CLOUD_KEY_REQUIRED_PROVIDERS: frozenset[str] = frozenset(
 )
 
 KNOWN_SEARCH_PROVIDERS: tuple[str, ...] = (
+    "serper",
     "tavily",
     "brave",
     "wikipedia",
@@ -110,6 +111,8 @@ class Settings(BaseSettings):
     # --- Web Search Providers ---
     search_providers: str = Field(default="auto")
     search_enable_duckduckgo: bool = Field(default=False)
+    serper_api_key: SecretStr | None = Field(default=None)
+    serper_base_url: str = Field(default="https://google.serper.dev")
     tavily_api_key: SecretStr | None = Field(default=None)
     tavily_base_url: str = Field(default="https://api.tavily.com")
     brave_api_key: SecretStr | None = Field(default=None)
@@ -123,6 +126,11 @@ class Settings(BaseSettings):
     search_max_subqueries: int = Field(default=3, ge=1, le=5)
     search_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
     search_circuit_cooldown_seconds: float = Field(default=60.0, gt=0.0, le=3600.0)
+
+    # --- Public /v1/search/extract Rate Limits & Bill Protection ---
+    # Setting either limit to 0 disables that quota check.
+    search_extract_rate_limit_per_ip_per_minute: int = Field(default=20, ge=0, le=1000)
+    search_extract_daily_global_cap: int = Field(default=500, ge=0, le=100_000)
 
     # --- SSRF-Hardened Page Fetcher ---
     fetch_timeout_seconds: float = Field(default=6.0, gt=0.0, le=30.0)
@@ -190,6 +198,10 @@ class Settings(BaseSettings):
         )
 
     @property
+    def resolved_serper_api_key(self) -> str:
+        return _secret_str(self.serper_api_key)
+
+    @property
     def resolved_tavily_api_key(self) -> str:
         return _secret_str(self.tavily_api_key)
 
@@ -211,6 +223,8 @@ class Settings(BaseSettings):
         raw = self.search_providers.strip().lower()
         if not raw or raw == "auto":
             selected: list[str] = []
+            if self.resolved_serper_api_key:
+                selected.append("serper")
             if self.resolved_tavily_api_key:
                 selected.append("tavily")
             if self.resolved_brave_api_key:

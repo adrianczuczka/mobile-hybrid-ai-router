@@ -113,6 +113,27 @@ export function parseDuckDuckGoHtmlResults(
 }
 
 /**
+ * Resolves the active `$0`-LLM `/v1/search/extract` backend URL.
+ *
+ * Priority: explicit user override in Settings -> baked-in app default (set via
+ * `EXPO_PUBLIC_SEARCH_BACKEND_URL` or `app.json` `extra.defaultSearchBackendUrl`)
+ * -> `null` (silent keyless DuckDuckGo HTML / Wikipedia fallback).
+ */
+export function resolveSearchBackendUrl(
+  userOverride: string | null | undefined,
+  defaultUrl: string | null | undefined = null,
+): string | null {
+  const candidates = [userOverride, defaultUrl];
+  for (const raw of candidates) {
+    const trimmed = (raw ?? "").trim();
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+      return trimmed.replace(/\/+$/, "");
+    }
+  }
+  return null;
+}
+
+/**
  * Hybrid search gateway for Offline-First reconciliation.
  *
  * Primary path: stateless `$0`-LLM `POST /v1/search/extract` backend when configured.

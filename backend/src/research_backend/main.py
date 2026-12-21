@@ -47,6 +47,7 @@ from research_backend.fetcher import (
 from research_backend.llm.base import LlmClient, LlmError, LlmNotConfiguredError
 from research_backend.llm.openai_compat import OpenAICompatLlmClient
 from research_backend.planner import strip_redacted_placeholders
+from research_backend.rate_limit import SearchExtractRateLimiter
 from research_backend.schemas import (
     ErrorCode,
     ErrorDetail,
@@ -83,12 +84,14 @@ class ApiError(Exception):
         message: str,
         *,
         retryable: bool = False,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = int(status_code)
         self.code = code
         self.message = message
         self.retryable = bool(retryable)
+        self.headers = dict(headers) if headers else {}
 
 
 def _generate_request_id() -> str:
@@ -128,6 +131,7 @@ def _error_response(
     message: str,
     retryable: bool,
     request_id: str,
+    extra_headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     envelope = ErrorEnvelope(
         error=ErrorDetail(
@@ -137,11 +141,25 @@ def _error_response(
             request_id=request_id or _generate_request_id(),
         )
     )
+    response_headers = {"X-Request-ID": envelope.error.request_id}
+    if extra_headers:
+        response_headers.update(extra_headers)
     return JSONResponse(
         status_code=status_code,
         content=envelope.model_dump(mode="json"),
-        headers={"X-Request-ID": envelope.error.request_id},
+        headers=response_headers,
     )
+
+
+def _extract_client_ip(request: Request) -> str:
+    forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded_for:
+        first_hop = forwarded_for.split(",", 1)[0].strip()
+        if first_hop:
+            return first_hop
+    if request.client is not None and request.client.host:
+        return request.client.host
+    return "unknown"
 
 
 def _map_http_status_to_error_code(status_code: int) -> tuple[ErrorCode, bool]:
@@ -218,6 +236,7 @@ class AppContainer:
     page_fetcher: SafePageFetcher
     accountant: UsageAccountant
     agent: ResearchAgent
+    search_extract_rate_limiter: SearchExtractRateLimiter
     owned_resources: list[Any] = field(default_factory=list)
 
     async def aclose(self) -> None:
@@ -268,6 +287,7 @@ def create_app(
     llm_client: LlmClient | None = None,
     search_provider: CompositeSearchProvider | None = None,
     page_fetcher: SafePageFetcher | None = None,
+    search_extract_rate_limiter: SearchExtractRateLimiter | None = None,
 ) -> FastAPI:
     """Build and eagerly wire the platform-agnostic FastAPI ``/v1`` application."""
     resolved_settings = settings or get_settings()
@@ -310,6 +330,10 @@ def create_app(
         settings=resolved_settings,
         router_engine=resolved_engine,
     )
+    resolved_rate_limiter = search_extract_rate_limiter or SearchExtractRateLimiter(
+        per_ip_per_minute=resolved_settings.search_extract_rate_limit_per_ip_per_minute,
+        daily_global_cap=resolved_settings.search_extract_daily_global_cap,
+    )
     container = AppContainer(
         settings=resolved_settings,
         router_engine=resolved_engine,
@@ -318,6 +342,7 @@ def create_app(
         page_fetcher=resolved_fetcher,
         accountant=accountant,
         agent=agent,
+        search_extract_rate_limiter=resolved_rate_limiter,
         owned_resources=owned,
     )
 
@@ -356,6 +381,7 @@ def create_app(
             message=exc.message,
             retryable=exc.retryable,
             request_id=_get_request_id(request),
+            extra_headers=exc.headers,
         )
 
     @fastapi_app.exception_handler(LlmError)
@@ -473,6 +499,16 @@ def create_app(
         req_id = _resolve_research_request_id(request, payload.request_id)
         request.state.request_id = req_id
         response.headers["X-Request-ID"] = req_id
+
+        rate_limit = c.search_extract_rate_limiter.check_and_record(_extract_client_ip(request))
+        if not rate_limit.allowed:
+            raise ApiError(
+                429,
+                ErrorCode.RATE_LIMITED,
+                rate_limit.reason,
+                retryable=True,
+                headers={"Retry-After": str(rate_limit.retry_after_seconds)},
+            )
 
         t0 = time.perf_counter()
 

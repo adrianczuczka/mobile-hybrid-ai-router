@@ -36,6 +36,7 @@ export interface ModelsSettingsModalProps {
   llamaServerUrl: string;
   llamaServerModelId: string;
   searchBackendUrl: string;
+  defaultSearchBackendUrl: string;
   reviewChecksBeforeSend: boolean;
   calibratorLoaded: boolean;
   actionError: string | null;
@@ -84,6 +85,7 @@ export function ModelsSettingsModal({
   llamaServerUrl,
   llamaServerModelId,
   searchBackendUrl,
+  defaultSearchBackendUrl,
   reviewChecksBeforeSend,
   calibratorLoaded,
   actionError,
@@ -595,18 +597,21 @@ export function ModelsSettingsModal({
               ]}
             >
               <AppText variant="titleSmall">
-                Live Search Backend (Optional)
+                Live Search Backend (Optional override)
               </AppText>
               <AppText variant="bodySmall" color={theme.colors.textSecondary}>
-                Optional $0-LLM /v1/search/extract server URL for clean page
-                extraction via Brave or Tavily. Leave blank to use keyless
-                public search fallback.
+                {defaultSearchBackendUrl
+                  ? `Built-in $0-LLM search backend is active automatically (${defaultSearchBackendUrl}). Leave blank to keep the default, or enter a custom /v1/search/extract server URL.`
+                  : "Optional $0-LLM /v1/search/extract server URL for Google (Serper), Brave, or Tavily page extraction. Leave blank to use keyless public search fallback."}
               </AppText>
               <AppInput
                 value={searchBackendUrl}
                 onChangeText={onSearchBackendUrlChange}
-                placeholder="https://your-search-backend.example.com"
-                accessibilityLabel="Optional search extraction backend URL"
+                placeholder={
+                  defaultSearchBackendUrl ||
+                  "https://your-search-backend.example.com"
+                }
+                accessibilityLabel="Optional search extraction backend URL override"
                 variant="monoSmall"
                 autoCapitalize="none"
                 autoCorrect={false}

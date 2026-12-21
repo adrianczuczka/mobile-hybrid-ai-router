@@ -20,6 +20,7 @@ from research_backend.search.composite import (
 )
 from research_backend.search.duckduckgo import DuckDuckGoLiteSearchProvider
 from research_backend.search.hn_algolia import HnAlgoliaSearchProvider
+from research_backend.search.serper import SerperSearchProvider
 from research_backend.search.tavily import TavilySearchProvider
 from research_backend.search.wikipedia import WikipediaSearchProvider
 
@@ -35,6 +36,7 @@ __all__ = [
     "SearchHit",
     "SearchProvider",
     "SearchProviderError",
+    "SerperSearchProvider",
     "TavilySearchProvider",
     "WikipediaSearchProvider",
     "build_search_provider",

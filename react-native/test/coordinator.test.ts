@@ -36,6 +36,7 @@ import { resolveStatusPill } from "../src/ui/types.ts";
 import {
   LiveOfflineCheckSearchGateway,
   parseDuckDuckGoHtmlResults,
+  resolveSearchBackendUrl,
   type OfflineCheckSearchClient,
   type PublicSearchSnippet,
 } from "../src/search/OfflineCheckSearchGateway.ts";
@@ -1124,4 +1125,16 @@ test("LiveOfflineCheckSearchGateway prioritizes configured /v1/search/extract ba
   assert.equal(results.length, 1);
   assert.equal(results[0].snippet, "Latest stable Kotlin version is 2.5.0.");
   assert.deepEqual(calledUrls, ["https://search.example.com/v1/search/extract"]);
+});
+
+test("resolveSearchBackendUrl falls back to built-in default and trims trailing slashes", () => {
+  assert.equal(
+    resolveSearchBackendUrl("", "https://hybrid-edge-search.onrender.com/"),
+    "https://hybrid-edge-search.onrender.com",
+  );
+  assert.equal(
+    resolveSearchBackendUrl("https://custom.example.com///", "https://hybrid-edge-search.onrender.com"),
+    "https://custom.example.com",
+  );
+  assert.equal(resolveSearchBackendUrl("not-a-url", "also-invalid"), null);
 });
