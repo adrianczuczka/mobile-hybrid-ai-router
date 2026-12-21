@@ -214,6 +214,7 @@ class OfflineFirstCoordinatorTest {
             .readTimeout(5, TimeUnit.SECONDS)
             .build()
         try {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("<html><body></body></html>"))
             server.enqueue(MockResponse().setResponseCode(200).setBody("""{"Heading":"","AbstractText":"","RelatedTopics":[]}"""))
             server.enqueue(
                 MockResponse().setResponseCode(200).setBody(
@@ -233,12 +234,78 @@ class OfflineFirstCoordinatorTest {
                 okHttpClient = client,
                 duckDuckGoBaseUrl = server.url("/ddg").toString(),
                 wikipediaApiBaseUrl = server.url("/wiki").toString(),
+                duckDuckGoHtmlBaseUrl = server.url("/ddg-html").toString(),
             )
             val snippets = gateway.searchPublicFact("ECB deposit facility rate", maxResults = 2)
             assertEquals(1, snippets.size)
             assertEquals("European Central Bank", snippets[0].title)
             assertEquals("The ECB sets the deposit facility rate.", snippets[0].snippet)
             assertTrue(snippets[0].sourceUrl.contains("wikipedia.org"))
+        } finally {
+            server.shutdown()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun liveSearchGatewayPrioritizesBackendExtractAndParsesDuckDuckGoHtml() = runTest {
+        val server = MockWebServer()
+        server.start()
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        try {
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """
+                    {
+                      "query": "React Native latest stable release",
+                      "results": [
+                        {
+                          "title": "React Native 0.88 released",
+                          "url": "https://reactnative.dev/blog/2026/08/react-native-0-88",
+                          "snippet": "React Native 0.88 is now the latest stable release."
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+            )
+            val backendGateway = LiveOfflineCheckSearchGateway(
+                okHttpClient = client,
+                duckDuckGoBaseUrl = server.url("/ddg").toString(),
+                wikipediaApiBaseUrl = server.url("/wiki").toString(),
+                backendBaseUrlProvider = { server.url("/").toString().trimEnd('/') },
+                duckDuckGoHtmlBaseUrl = server.url("/ddg-html").toString(),
+            )
+            val backendSnippets = backendGateway.searchPublicFact("React Native latest stable release", maxResults = 2)
+            assertEquals(1, backendSnippets.size)
+            assertEquals("React Native 0.88 released", backendSnippets[0].title)
+            assertEquals("https://reactnative.dev/blog/2026/08/react-native-0-88", backendSnippets[0].sourceUrl)
+
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """
+                    <html><body>
+                      <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Freactnative.dev%2Fversions">React Native Versions</a>
+                      <a class="result__snippet">Latest <b>stable</b> release is 0.88.2 &amp; supported.</a>
+                    </body></html>
+                    """.trimIndent(),
+                ),
+            )
+            val htmlGateway = LiveOfflineCheckSearchGateway(
+                okHttpClient = client,
+                duckDuckGoBaseUrl = server.url("/ddg").toString(),
+                wikipediaApiBaseUrl = server.url("/wiki").toString(),
+                duckDuckGoHtmlBaseUrl = server.url("/ddg-html").toString(),
+            )
+            val htmlSnippets = htmlGateway.searchPublicFact("React Native versions", maxResults = 1)
+            assertEquals(1, htmlSnippets.size)
+            assertEquals("React Native Versions", htmlSnippets[0].title)
+            assertEquals("https://reactnative.dev/versions", htmlSnippets[0].sourceUrl)
+            assertEquals("Latest stable release is 0.88.2 & supported.", htmlSnippets[0].snippet)
         } finally {
             server.shutdown()
             client.dispatcher.executorService.shutdown()
