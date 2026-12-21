@@ -1,0 +1,112 @@
+name: EAS Mobile Build (React Native)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target mobile platform
+        type: choice
+        default: android
+        options:
+          - android
+          - ios
+          - all
+      profile:
+        description: EAS build profile (preview = sideloadable APK)
+        type: choice
+        default: preview
+        options:
+          - preview
+          - development
+          - production
+      wait:
+        description: Wait for EAS build to finish and print direct artifact URL
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "mobile-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eas-build-${{ github.ref }}-${{ inputs.platform || 'android' }}-${{ inputs.profile || 'preview' }}
+  cancel-in-progress: false
+
+jobs:
+  eas-build:
+    name: EAS Build (${{ inputs.platform || 'android' }} · ${{ inputs.profile || 'preview' }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify EXPO_TOKEN secret is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN secret. Add an Expo access token in Settings -> Secrets and variables -> Actions -> EXPO_TOKEN."
+            exit 1
+          fi
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Pre-flight TS core golden parity tests
+        working-directory: packages/offline-first-core-ts
+        run: node --test test/*.test.ts
+
+      - name: Pre-flight React Native coordinator & design-system tests
+        working-directory: react-native
+        run: node --test test/*.test.ts
+
+      - name: Install React Native dependencies & typecheck
+        working-directory: react-native
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+
+      - name: Set up EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Trigger EAS build
+        working-directory: react-native
+        env:
+          BUILD_PLATFORM: ${{ inputs.platform || 'android' }}
+          BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
+          WAIT_FOR_BUILD: ${{ inputs.wait && 'true' || 'false' }}
+        run: |
+          WAIT_FLAG="--no-wait"
+          if [ "$WAIT_FOR_BUILD" = "true" ]; then
+            WAIT_FLAG="--wait"
+          fi
+          eas build \
+            --platform "$BUILD_PLATFORM" \
+            --profile "$BUILD_PROFILE" \
+            --non-interactive \
+            "$WAIT_FLAG" \
+            --json > /tmp/eas_build.json
+          cat /tmp/eas_build.json
+          python3 - << 'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          data = json.load(open("/tmp/eas_build.json"))
+          builds = data if isinstance(data, list) else [data]
+          print("### EAS Build Summary\n")
+          for b in builds:
+              bid = b.get("id", "unknown")
+              plat = b.get("platform", "")
+              prof = b.get("buildProfile", "")
+              status = b.get("status", "")
+              artifact = (b.get("artifacts") or {}).get("buildUrl")
+              print(f"- **{plat} ({prof})** – status: `{status}` – build ID: `{bid}`")
+              print(f"  - Dashboard: https://expo.dev/accounts/adrian-czuczka/projects/hybrid-ai/builds/{bid}")
+              if artifact:
+                  print(f"  - Download artifact: {artifact}")
+          PY
