@@ -30,20 +30,20 @@ export interface LocalModelSpec {
  */
 export const ModelCatalog = {
   OFFLINE_FIRST_QWEN3_1_7B_Q4KM: {
-    id: "offline-first-qwen3-1.7b-v13-q4km",
-    displayName: "Offline-First Qwen3 1.7B v1.3 (GGUF Q4_K_M)",
-    subtitle: "Recommended for iOS Metal and fast Android (1.05 GB)",
-    fileName: "qwen3_1_7b_offline_first_v13_grpo-imatrix-Q4_K_M.gguf",
+    id: "offline-first-qwen3-1.7b-v14-q4km",
+    displayName: "Offline-First Qwen3 1.7B v1.4 (GGUF Q4_K_M)",
+    subtitle: "Recommended for iOS Metal and fast Android (1.03 GB)",
+    fileName: "qwen3_1_7b_offline_first_v14_grpo-imatrix-Q4_K_M.gguf",
     downloadUrl:
-      "https://huggingface.co/adriczuczka/offline-first-qwen3-1.7b-v1.3-gguf/resolve/main/qwen3_1_7b_offline_first_v13_grpo-imatrix-Q4_K_M.gguf",
+      "https://huggingface.co/adriczuczka/offline-first-qwen3-1.7b-v1.4-gguf/resolve/main/qwen3_1_7b_offline_first_v14_grpo-imatrix-Q4_K_M.gguf",
     expectedSizeBytes: 1_107_414_848,
-    sha256: "f6ef0d8f06514928c2396b231cabd72d988b18ae402c18f3c0ab7b44d0cf1fed",
+    sha256: "2379212682d436c498c3c1b5fb2729ccb9c3c6d6a9287499128dda9163827d70",
     minFreeRamMb: 1536,
     recommendedMaxTokens: 2048,
     recommendedGpuLayers: 99,
     recommendedForIos: true,
     requiresAuth: false,
-    huggingFaceRepo: "adriczuczka/offline-first-qwen3-1.7b-v1.3-gguf",
+    huggingFaceRepo: "adriczuczka/offline-first-qwen3-1.7b-v1.4-gguf",
     quantization: "imatrix-Q4_K_M",
   } satisfies LocalModelSpec,
 

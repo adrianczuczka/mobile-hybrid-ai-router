@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0",
+  "feature_names": [
+    "offline_uncertainty_logit",
+    "has_pending_checks",
+    "max_token_entropy",
+    "prompt_freshness_cue"
+  ],
+  "means": [
+    2.29295764,
+    0.76744186,
+    1.07028094,
+    0.51679587
+  ],
+  "stds": [
+    3.17987338,
+    0.42246284,
+    0.43122306,
+    0.49971782
+  ],
+  "weights": [
+    3.17377014,
+    0.44778617,
+    -2.72151203,
+    -0.14232098
+  ],
+  "bias": 5.05090446,
+  "l2_reg": 0.001,
+  "background_verify_threshold": 0.25,
+  "defer_threshold": 0.65,
+  "metadata": {
+    "examples": 387,
+    "k_folds": 5,
+    "feature_set": "compact_4f",
+    "raw_metrics": {
+      "adaptive_ece": 0.023075,
+      "uniform_ece": 0.02814,
+      "brier_score": 0.01412,
+      "log_loss": 0.064242,
+      "auroc": 0.99626
+    },
+    "oof_calibrated_metrics": {
+      "adaptive_ece": 0.012262,
+      "uniform_ece": 0.012926,
+      "brier_score": 0.014219,
+      "log_loss": 0.051861,
+      "auroc": 0.997531
+    },
+    "no_entropy_oof_calibrated_metrics": {
+      "adaptive_ece": 0.008487,
+      "uniform_ece": 0.01101,
+      "brier_score": 0.0146,
+      "log_loss": 0.052178,
+      "auroc": 0.993664
+    }
+  },
+  "fallback_no_entropy": {
+    "schema_version": "1.0",
+    "feature_names": [
+      "offline_uncertainty",
+      "offline_uncertainty_logit",
+      "has_pending_checks",
+      "num_pending_checks_norm",
+      "max_check_uncertainty",
+      "has_premise_critical",
+      "grounding_deferred",
+      "grounding_mixed",
+      "grounding_memory",
+      "prompt_freshness_cue"
+    ],
+    "means": [
+      0.74865633,
+      2.29295764,
+      0.76744186,
+      0.28423773,
+      0.7398708,
+      0.14728682,
+      0.73643411,
+      0.03100775,
+      0.00258398,
+      0.51679587
+    ],
+    "stds": [
+      0.3966797,
+      3.17987338,
+      0.42246284,
+      0.18139461,
+      0.41241801,
+      0.35439161,
+      0.44056658,
+      0.1733386,
+      0.05076714,
+      0.49971782
+    ],
+    "weights": [
+      0.62854157,
+      0.90261919,
+      0.94166778,
+      0.75503078,
+      0.60793845,
+      0.15683551,
+      1.09506431,
+      -0.48822993,
+      -0.13353929,
+      -0.20939092
+    ],
+    "bias": 4.61042756,
+    "l2_reg": 0.001,
+    "background_verify_threshold": 0.25,
+    "defer_threshold": 0.65,
+    "metadata": {
+      "examples": 387,
+      "k_folds": 5,
+      "feature_set": "no_entropy_10f",
+      "oof_calibrated_metrics": {
+        "adaptive_ece": 0.008487,
+        "uniform_ece": 0.01101,
+        "brier_score": 0.0146,
+        "log_loss": 0.052178,
+        "auroc": 0.993664
+      }
+    }
+  }
+}

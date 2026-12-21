@@ -97,7 +97,7 @@ npx eas-cli build --platform ios --profile preview
 npx eas-cli build --platform ios --profile ios-simulator
 ```
 
-Once installed on your phone, open **Settings** and tap **Download (1.0 GB)** on **Offline-First Qwen3 1.7B v1.3** to fetch the GGUF directly into app storage, then tap **Load**.
+Once installed on your phone, open **Settings** and tap **Download (1.0 GB)** on **Offline-First Qwen3 1.7B v1.4** to fetch the GGUF directly into app storage, then tap **Load**.
 
 ## Model RAM footprint (`1.7B` vs `4B`)
 
@@ -105,7 +105,7 @@ Choose the model that fits your target device's available memory:
 
 | Model | Quantization | File size | Minimum free RAM | Recommended target |
 | --- | --- | --- | --- | --- |
-| `Qwen3-1.7B` (`offline-first-qwen3-1.7b-v13-q4km`) | `imatrix-Q4_K_M` | 1.05 GB | 1536 MB | Default for iOS Metal (6 GB iPhones) and fast Android devices |
+| `Qwen3-1.7B` (`offline-first-qwen3-1.7b-v14-q4km`) | `imatrix-Q4_K_M` | 1.03 GB | 1536 MB | Default for iOS Metal (6 GB iPhones) and fast Android devices |
 | `Qwen3-4B` (`offline-first-qwen3-4b-v12-q4km`) | `imatrix-Q4_K_M` | 2.38 GB | 1792 MB | Higher recall on 8 GB+ devices and host `llama-server` |
 
 On iOS, Jetsam terminates apps that exceed per-process memory limits (typically ~2.5–3.5 GB on 6 GB iPhones, even with `use_mlock: false`). Keep `Qwen3-1.7B` as the default for physical iPhones with 6 GB total RAM, and reserve `Qwen3-4B` for 8 GB+ iPhones (iPhone 15 Pro / 16 series), iPads, 8 GB+ Android phones, or `llama-server`.
