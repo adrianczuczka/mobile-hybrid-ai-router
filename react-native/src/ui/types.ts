@@ -6,13 +6,13 @@ import {
   type AnswerGrounding,
   type CalibrationAction,
   type DiffLine,
-} from "@hybrid-edge-ai/offline-first-core";
-import type { OfflineFirstTurnResult } from "../coordinator/OfflineFirstCoordinator";
-import type { LocalModelSpec } from "../engine/LocalLlmEngine";
+} from "../../../packages/offline-first-core-ts/src/index.ts";
+import type { OfflineFirstTurnResult } from "../coordinator/OfflineFirstCoordinator.ts";
+import type { LocalModelSpec } from "../engine/LocalLlmEngine.ts";
 import type {
   OfflineDraftStatus,
   StoredCheckState,
-} from "../storage/OfflineDraftStore";
+} from "../storage/OfflineDraftStore.ts";
 
 export type RuntimeMode = "llama_rn" | "llama_server_http";
 
