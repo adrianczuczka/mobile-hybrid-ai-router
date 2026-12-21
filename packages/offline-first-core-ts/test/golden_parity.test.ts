@@ -96,7 +96,11 @@ test("draft_vectors match Python and Kotlin golden parity within 1e-12 and < 1.0
     );
 
     if (vec.expected_valid && vec.expected_calibrated_prob != null) {
-      assert.ok(res.parsed, `expected parsed draft on ${vec.name}`);
+      const parsed = res.parsed;
+      assert.ok(parsed, `expected parsed draft on ${vec.name}`);
+      if (!parsed) {
+        throw new Error(`expected parsed draft on ${vec.name}`);
+      }
       const maxEnt = vec.max_entropy ?? null;
       const prefixEnt = vec.prefix8_entropy ?? null;
       if (maxEnt !== null || prefixEnt !== null) {
@@ -107,13 +111,13 @@ test("draft_vectors match Python and Kotlin golden parity within 1e-12 and < 1.0
 
       // Warm up V8 JIT and regex caches before measuring steady-state latency.
       for (let i = 0; i < 50; i += 1) {
-        calibrator.scoreDraft(res.parsed, vec.user_prompt, maxEnt, prefixEnt);
+        calibrator.scoreDraft(parsed, vec.user_prompt, maxEnt, prefixEnt);
       }
 
       let totalMs = 0;
-      let decision = calibrator.scoreDraft(res.parsed, vec.user_prompt, maxEnt, prefixEnt);
+      let decision = calibrator.scoreDraft(parsed, vec.user_prompt, maxEnt, prefixEnt);
       for (let i = 0; i < 100; i += 1) {
-        decision = calibrator.scoreDraft(res.parsed, vec.user_prompt, maxEnt, prefixEnt);
+        decision = calibrator.scoreDraft(parsed, vec.user_prompt, maxEnt, prefixEnt);
         totalMs += decision.latencyMs;
       }
 

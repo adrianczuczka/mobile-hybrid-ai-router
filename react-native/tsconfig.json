@@ -11,7 +11,7 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "baseUrl": ".",
+    "types": ["node"],
     "paths": {
       "@hybrid-edge-ai/offline-first-core": [
         "../packages/offline-first-core-ts/src/index.ts"

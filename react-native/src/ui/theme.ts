@@ -59,7 +59,7 @@ export interface AppTheme {
   typography: AppTypography;
 }
 
-export function getTheme(scheme: ColorSchemeName): AppTheme {
+export function getTheme(scheme: ColorSchemeName | null | undefined): AppTheme {
   const isDark = scheme === "dark";
   return {
     isDark,
