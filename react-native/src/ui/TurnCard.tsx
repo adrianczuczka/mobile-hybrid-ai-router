@@ -17,10 +17,10 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
+  extractPlaceholderIds,
   isStaleTtl24h,
   parseClaimSegments,
   renderPlainTextWithClaimChips,
-  resolveCheckChipState,
   type ClaimChipState,
 } from "@hybrid-edge-ai/offline-first-core";
 import type { StoredCheckState } from "../storage/OfflineDraftStore";
@@ -28,6 +28,8 @@ import { MessageDetailsModal } from "./MessageDetailsModal";
 import { AppButton, AppChip, AppText, type AppChipTone } from "./primitives";
 import { TOUCH_TARGETS, useAppTheme, type AppTheme } from "./theme";
 import {
+  formatHumanClaimBadge,
+  isLongOfflineDraft,
   resolveStatusPill,
   type ChatTurnView,
   type StatusPillTone,
@@ -264,14 +266,15 @@ function InlineClaimText({
     <Text selectable style={baseStyle}>
       {segments.map((seg, idx) => {
         if (seg.type === "claim") {
-          const colors = resolveClaimColors(seg.state, theme);
+          const badge = formatHumanClaimBadge(seg.checkId, checks);
+          const colors = resolveClaimColors(badge.state, theme);
           return (
             <Text
               key={`claim-${seg.checkId}-${idx}`}
               onPress={onPressClaim}
               accessibilityRole="button"
               style={[
-                theme.typography.monoSmall,
+                theme.typography.labelSmall,
                 {
                   backgroundColor: colors.bg,
                   color: colors.fg,
@@ -279,7 +282,7 @@ function InlineClaimText({
                 },
               ]}
             >
-              {` [${seg.label}] `}
+              {` ${badge.label} `}
             </Text>
           );
         }
@@ -297,6 +300,7 @@ interface AssistantProseProps {
   markdown: string;
   checks: readonly StoredCheckState[];
   theme: AppTheme;
+  muted?: boolean;
   onPressClaim: () => void;
   onCopyCode: (code: string) => void;
 }
@@ -305,10 +309,17 @@ function AssistantProse({
   markdown,
   checks,
   theme,
+  muted = false,
   onPressClaim,
   onCopyCode,
 }: AssistantProseProps): React.JSX.Element {
   const blocks = useMemo(() => parseMarkdownBlocks(markdown), [markdown]);
+  const primaryTextColor = muted
+    ? theme.colors.textSecondary
+    : theme.colors.textPrimary;
+  const bodyVariant = muted
+    ? theme.typography.bodyMedium
+    : theme.typography.bodyLarge;
 
   return (
     <View style={styles.proseColumn}>
@@ -380,7 +391,7 @@ function AssistantProse({
               baseStyle={[
                 headingStyle,
                 styles.headingText,
-                { color: theme.colors.textPrimary },
+                { color: primaryTextColor },
               ]}
             />
           );
@@ -404,8 +415,8 @@ function AssistantProse({
                   theme={theme}
                   onPressClaim={onPressClaim}
                   baseStyle={[
-                    theme.typography.bodyLarge,
-                    { color: theme.colors.textPrimary },
+                    bodyVariant,
+                    { color: primaryTextColor },
                   ]}
                 />
               </View>
@@ -449,8 +460,8 @@ function AssistantProse({
             theme={theme}
             onPressClaim={onPressClaim}
             baseStyle={[
-              theme.typography.bodyLarge,
-              { color: theme.colors.textPrimary },
+              bodyVariant,
+              { color: primaryTextColor },
             ]}
           />
         );
@@ -474,6 +485,7 @@ export function TurnCard({
   const theme = useAppTheme();
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [copiedFeedback, setCopiedFeedback] = useState(false);
+  const [showFullOfflineDraft, setShowFullOfflineDraft] = useState(false);
 
   useEffect(() => {
     if (!copiedFeedback) return;
@@ -484,6 +496,52 @@ export function TurnCard({
   const offlineMeta = turn.offlineFirst;
   const checks = offlineMeta?.checks ?? [];
   const isActiveWork = turn.isStreaming || Boolean(offlineMeta?.isSyncing);
+
+  // Append-only timeline: preserve the original offline draft verbatim once live
+  // reconciliation starts or completes, and render the live result below it.
+  const reconciledMarkdown = offlineMeta?.reconciledMarkdown?.trim()
+    ? offlineMeta.reconciledMarkdown
+    : offlineMeta?.isReconciled
+      ? turn.answer
+      : null;
+  const hasAppendedLiveUpdate = Boolean(
+    offlineMeta &&
+      reconciledMarkdown !== null &&
+      offlineMeta.originalDraftMarkdown.trim().length > 0 &&
+      reconciledMarkdown.trim() !== offlineMeta.originalDraftMarkdown.trim(),
+  );
+  const draftMarkdownForTop = offlineMeta
+    ? offlineMeta.originalDraftMarkdown
+    : turn.answer;
+  const collapseLongOriginal = Boolean(
+    hasAppendedLiveUpdate &&
+      isLongOfflineDraft(draftMarkdownForTop) &&
+      !showFullOfflineDraft,
+  );
+  const latestAnswerForCopy = reconciledMarkdown ?? turn.answer;
+
+  // Avoid duplicating chips already rendered inline inside the visible markdown.
+  const extraNonInlineChecks = useMemo(() => {
+    if (!offlineMeta || turn.isStreaming || checks.length === 0) return [];
+    const visibleMarkdown = hasAppendedLiveUpdate
+      ? `${draftMarkdownForTop}\n${reconciledMarkdown ?? ""}`
+      : draftMarkdownForTop;
+    const inlineIds = new Set(extractPlaceholderIds(visibleMarkdown));
+    return checks.filter((c) => {
+      if (hasAppendedLiveUpdate && c.status !== "blocked_privacy") {
+        // Reconciled update card header already displays Verified + source count
+        return false;
+      }
+      return !inlineIds.has(c.id);
+    });
+  }, [
+    offlineMeta,
+    turn.isStreaming,
+    checks,
+    hasAppendedLiveUpdate,
+    draftMarkdownForTop,
+    reconciledMarkdown,
+  ]);
 
   const isUnverifiedMemory = Boolean(
     offlineMeta &&
@@ -580,61 +638,6 @@ export function TurnCard({
           </View>
         )}
 
-        {/* Prominent warning banner when reconciled live fact invalidated the draft's core premise */}
-        {offlineMeta &&
-          offlineMeta.premiseInvalidated &&
-          offlineMeta.isReconciled && (
-            <View
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.bannerCard,
-                {
-                  backgroundColor: theme.colors.dangerBg,
-                  borderColor: theme.colors.dangerBorder,
-                  borderRadius: theme.radii.md,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  theme.typography.labelLarge,
-                  { color: theme.colors.dangerFg },
-                ]}
-              >
-                Premise changed – draft rewritten
-              </Text>
-              {offlineMeta.changeSummary &&
-                offlineMeta.changeSummary.trim().length > 0 && (
-                  <Text
-                    style={[
-                      theme.typography.bodySmall,
-                      { color: theme.colors.dangerFg },
-                    ]}
-                  >
-                    {offlineMeta.changeSummary}
-                  </Text>
-                )}
-              <View style={styles.bannerActions}>
-                <AppButton
-                  label="View diff"
-                  onPress={() => setInspectorOpen(true)}
-                  variant="dangerOutline"
-                />
-                {turn.answer.trim().length > 0 && (
-                  <AppButton
-                    label="Copy updated"
-                    onPress={() =>
-                      void handleCopyText(turn.answer, "Copied updated answer")
-                    }
-                    variant="dangerSolid"
-                    accessibilityLabel="Copy updated answer"
-                  />
-                )}
-              </View>
-            </View>
-          )}
-
         {/* Distinct grounding eyebrow and 24-hour TTL staleness badge */}
         {(isUnverifiedMemory || isStale) && (
           <View style={styles.chipWrap}>
@@ -660,9 +663,40 @@ export function TurnCard({
           </View>
         )}
 
-        {/* Assistant prose with optional amber left accent bar for unverified memory */}
-        {turn.answer.trim().length > 0 &&
-          (isUnverifiedMemory ? (
+        {/* Original offline draft (preserved verbatim – never silently overwritten) */}
+        {draftMarkdownForTop.trim().length > 0 &&
+          (hasAppendedLiveUpdate ? (
+            <View style={styles.supersededDraftBox}>
+              <View style={styles.supersededHeaderRow}>
+                <AppText variant="labelSmall" color={theme.colors.textTertiary}>
+                  Offline draft
+                </AppText>
+                {isLongOfflineDraft(draftMarkdownForTop) && (
+                  <AppButton
+                    label={showFullOfflineDraft ? "Hide original" : "Show original"}
+                    onPress={() => setShowFullOfflineDraft((v) => !v)}
+                    variant="ghost"
+                    accessibilityLabel={
+                      showFullOfflineDraft
+                        ? "Hide original offline draft"
+                        : "Show original offline draft"
+                    }
+                    textColor={theme.colors.textSecondary}
+                  />
+                )}
+              </View>
+              {!collapseLongOriginal && (
+                <AssistantProse
+                  markdown={draftMarkdownForTop}
+                  checks={checks}
+                  theme={theme}
+                  muted
+                  onPressClaim={() => setInspectorOpen(true)}
+                  onCopyCode={(code) => void handleCopyCode(code)}
+                />
+              )}
+            </View>
+          ) : isUnverifiedMemory ? (
             <View style={styles.unverifiedProseRow}>
               <View
                 style={[
@@ -672,7 +706,7 @@ export function TurnCard({
               />
               <View style={styles.flexOne}>
                 <AssistantProse
-                  markdown={turn.answer}
+                  markdown={draftMarkdownForTop}
                   checks={checks}
                   theme={theme}
                   onPressClaim={() => setInspectorOpen(true)}
@@ -682,7 +716,7 @@ export function TurnCard({
             </View>
           ) : (
             <AssistantProse
-              markdown={turn.answer}
+              markdown={draftMarkdownForTop}
               checks={checks}
               theme={theme}
               onPressClaim={() => setInspectorOpen(true)}
@@ -690,19 +724,103 @@ export function TurnCard({
             />
           ))}
 
-        {/* Interactive 3-state inline claim chips tapping into Message Details */}
-        {offlineMeta && !turn.isStreaming && checks.length > 0 && (
+        {/* Appended live-verified update block (appears below the immutable offline draft) */}
+        {hasAppendedLiveUpdate && reconciledMarkdown && offlineMeta && (
+          <View
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.liveUpdateCard,
+              {
+                backgroundColor: offlineMeta.premiseInvalidated
+                  ? theme.colors.dangerBg
+                  : theme.colors.surfaceLow,
+                borderColor: offlineMeta.premiseInvalidated
+                  ? theme.colors.dangerBorder
+                  : theme.colors.borderSubtle,
+                borderLeftColor: offlineMeta.premiseInvalidated
+                  ? theme.colors.dangerDot
+                  : theme.colors.verifiedDot,
+                borderRadius: theme.radii.md,
+              },
+            ]}
+          >
+            <View style={styles.liveUpdateHeaderRow}>
+              <View
+                style={[
+                  styles.liveUpdateDot,
+                  {
+                    backgroundColor: offlineMeta.premiseInvalidated
+                      ? theme.colors.dangerDot
+                      : offlineMeta.isSyncing
+                        ? theme.colors.primary
+                        : theme.colors.verifiedDot,
+                  },
+                ]}
+              />
+              <AppText
+                variant="labelLarge"
+                color={
+                  offlineMeta.premiseInvalidated
+                    ? theme.colors.dangerFg
+                    : theme.colors.verifiedFg
+                }
+              >
+                {offlineMeta.isSyncing
+                  ? "Checking online..."
+                  : offlineMeta.premiseInvalidated
+                    ? "Premise changed – updated"
+                    : turn.citations.length > 0
+                      ? `Checked online · ${turn.citations.length} ${
+                          turn.citations.length === 1 ? "source" : "sources"
+                        }`
+                      : "Checked online"}
+              </AppText>
+            </View>
+
+            <AssistantProse
+              markdown={reconciledMarkdown}
+              checks={checks}
+              theme={theme}
+              onPressClaim={() => setInspectorOpen(true)}
+              onCopyCode={(code) => void handleCopyCode(code)}
+            />
+
+            {offlineMeta.premiseInvalidated && offlineMeta.isReconciled && (
+              <View style={styles.bannerActions}>
+                <AppButton
+                  label="View changes"
+                  onPress={() => setInspectorOpen(true)}
+                  variant="dangerOutline"
+                />
+                <AppButton
+                  label="Copy updated"
+                  onPress={() =>
+                    void handleCopyText(
+                      reconciledMarkdown,
+                      "Copied updated answer",
+                    )
+                  }
+                  variant="dangerSolid"
+                  accessibilityLabel="Copy updated answer"
+                />
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Show chips ONLY for checks not already rendered inline (no duplicate chips) */}
+        {extraNonInlineChecks.length > 0 && (
           <View style={styles.chipWrap}>
-            {checks.map((check) => {
-              const resolved = resolveCheckChipState(check.id, checks);
+            {extraNonInlineChecks.map((check) => {
+              const badge = formatHumanClaimBadge(check.id, checks);
               return (
                 <AppChip
                   key={check.id}
-                  label={resolved.label}
+                  label={badge.label}
                   onPress={() => setInspectorOpen(true)}
-                  tone={resolveClaimChipTone(resolved.state)}
+                  tone={resolveClaimChipTone(badge.state)}
                   size="compact"
-                  accessibilityLabel={`Inspect ${resolved.label}`}
+                  accessibilityLabel={`Inspect ${badge.label}`}
                 />
               );
             })}
@@ -821,10 +939,12 @@ export function TurnCard({
               style={styles.statusPillFlex}
             />
 
-            {turn.answer.trim().length > 0 && (
+            {latestAnswerForCopy.trim().length > 0 && (
               <AppButton
                 label={copiedFeedback ? "Copied ✓" : "Copy"}
-                onPress={() => void handleCopyText(turn.answer, "Copied")}
+                onPress={() =>
+                  void handleCopyText(latestAnswerForCopy, "Copied")
+                }
                 variant="ghost"
                 accessibilityLabel="Copy answer"
                 textColor={
@@ -904,6 +1024,32 @@ const styles = StyleSheet.create({
   },
   unverifiedAccentBar: {
     width: 3,
+    borderRadius: 999,
+  },
+  supersededDraftBox: {
+    gap: 6,
+  },
+  supersededHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  liveUpdateCard: {
+    width: "100%",
+    padding: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderLeftWidth: 3,
+    gap: 8,
+  },
+  liveUpdateHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  liveUpdateDot: {
+    width: 8,
+    height: 8,
     borderRadius: 999,
   },
   flexOne: {

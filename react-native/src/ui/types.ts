@@ -3,8 +3,10 @@
  */
 import {
   isStaleTtl24h,
+  resolveCheckChipState,
   type AnswerGrounding,
   type CalibrationAction,
+  type ClaimChipState,
   type DiffLine,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type { OfflineFirstTurnResult } from "../coordinator/OfflineFirstCoordinator.ts";
@@ -36,6 +38,7 @@ export interface OfflineTurnView {
   premiseInvalidated: boolean;
   changeSummary: string | null;
   originalDraftMarkdown: string;
+  reconciledMarkdown: string | null;
   diffLines: DiffLine[];
   isSyncing: boolean;
   createdAtMs: number;
@@ -206,6 +209,7 @@ export function toChatTurnView(
       premiseInvalidated,
       changeSummary,
       originalDraftMarkdown: record.draft.draft_markdown,
+      reconciledMarkdown: rec ? rec.updated_markdown : null,
       diffLines,
       isSyncing: false,
       createdAtMs: record.createdAtMs,
@@ -318,4 +322,36 @@ export function resolveDetailsBadge(
     return { label: "Privacy · Local", tone: "danger" };
   }
   return { label: "Offline Draft · Needs Sync", tone: "pending" };
+}
+
+/**
+ * Formats a human-readable inline claim badge label for main chat prose
+ * without exposing internal check IDs like `c1` (IDs remain in the Inspector).
+ */
+export function formatHumanClaimBadge(
+  checkId: string,
+  checks: readonly StoredCheckState[],
+): { label: string; state: ClaimChipState } {
+  const resolved = resolveCheckChipState(checkId, checks);
+  if (resolved.state === "blocked_privacy") {
+    return { label: "Held privately", state: "blocked_privacy" };
+  }
+  if (resolved.state === "verified") {
+    return { label: "Verified", state: "verified" };
+  }
+  const match = checks.find((c) => c.id === checkId);
+  if (match?.status === "no_results") {
+    return { label: "No live results", state: "pending" };
+  }
+  return { label: "Checking online", state: "pending" };
+}
+
+/**
+ * Determines whether a superseded offline draft should auto-collapse behind
+ * an expandable header once the live update card is appended underneath.
+ */
+export function isLongOfflineDraft(markdown: string): boolean {
+  const trimmed = markdown.trim();
+  if (trimmed.length > 260) return true;
+  return trimmed.split("\n").length > 3;
 }

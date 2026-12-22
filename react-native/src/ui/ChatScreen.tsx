@@ -429,7 +429,14 @@ export function ChatScreen(): React.JSX.Element {
           onPartialReconciled: (partial) => {
             setTurns((prev) =>
               prev.map((t) =>
-                t.id === turnId ? { ...t, answer: partial } : t,
+                t.id === turnId
+                  ? {
+                      ...t,
+                      offlineFirst: t.offlineFirst
+                        ? { ...t.offlineFirst, reconciledMarkdown: partial }
+                        : t.offlineFirst,
+                    }
+                  : t,
               ),
             );
           },

@@ -32,7 +32,11 @@ import {
   type LocalModelConfig,
   type LocalStreamEvent,
 } from "../src/engine/LocalLlmEngine.ts";
-import { resolveStatusPill } from "../src/ui/types.ts";
+import {
+  formatHumanClaimBadge,
+  isLongOfflineDraft,
+  resolveStatusPill,
+} from "../src/ui/types.ts";
 import {
   LiveOfflineCheckSearchGateway,
   parseDuckDuckGoHtmlResults,
@@ -1277,4 +1281,56 @@ test("OfflineFirstCoordinator repairs partially_resolved reconciliation with emp
   assert.deepEqual(synced.record.reconciliation?.unresolved_check_ids, ["c1"]);
   assert.deepEqual(synced.record.reconciliation?.changes, []);
   assert.ok(synced.warnings.some((w) => w.includes("Normalized reconciliation metadata")));
+});
+
+test("formatHumanClaimBadge hides internal check IDs and isLongOfflineDraft flags multi-paragraph drafts", () => {
+  const checks = [
+    {
+      id: "c1",
+      query: "latest Kotlin version",
+      checkType: "version_or_api" as const,
+      invalidationScope: "slot_fill" as const,
+      modelUncertainty: 0.9,
+      allowedByPrivacyGate: true,
+      blockReasons: [],
+      status: "pending" as const,
+      evidence: [],
+    },
+    {
+      id: "c2",
+      query: "ECB rate",
+      checkType: "live_fact" as const,
+      invalidationScope: "slot_fill" as const,
+      modelUncertainty: 0.9,
+      allowedByPrivacyGate: true,
+      blockReasons: [],
+      status: "synced" as const,
+      evidence: [],
+    },
+    {
+      id: "c3",
+      query: "private",
+      checkType: "live_fact" as const,
+      invalidationScope: "slot_fill" as const,
+      modelUncertainty: 0.9,
+      allowedByPrivacyGate: false,
+      blockReasons: ["pii_regex"],
+      status: "blocked_privacy" as const,
+      evidence: [],
+    },
+  ];
+  assert.deepEqual(formatHumanClaimBadge("c1", checks), {
+    label: "Checking online",
+    state: "pending",
+  });
+  assert.deepEqual(formatHumanClaimBadge("c2", checks), {
+    label: "Verified",
+    state: "verified",
+  });
+  assert.deepEqual(formatHumanClaimBadge("c3", checks), {
+    label: "Held privately",
+    state: "blocked_privacy",
+  });
+  assert.equal(isLongOfflineDraft("As of my offline knowledge, Kotlin 1.9 is recent."), false);
+  assert.equal(isLongOfflineDraft("Line 1\nLine 2\nLine 3\nLine 4"), true);
 });
