@@ -26,7 +26,7 @@ import {
   OfflineUncertaintyCalibrator,
   type CalibratorWeightsConfig,
 } from "@hybrid-edge-ai/offline-first-core";
-import calibratorWeightsJson from "../../../shared/offline_first/v14_1_7b_grpo_q4km_calibrator.json";
+import calibratorWeightsJson from "../../../shared/offline_first/v15_1_7b_grpo_q4km_calibrator.json";
 import appConfigJson from "../../app.json";
 import { OfflineFirstCoordinator } from "../coordinator/OfflineFirstCoordinator";
 import {

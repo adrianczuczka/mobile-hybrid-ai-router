@@ -629,7 +629,7 @@ export function ModelsSettingsModal({
             <AppText variant="labelSmall" color={theme.colors.textTertiary}>
               Calibrator:{" "}
               {calibratorLoaded
-                ? "v14_1_7b_grpo_q4km active (< 1 ms on-device)"
+                ? "v15_1_7b_grpo_q4km active (< 1 ms on-device)"
                 : "fallback heuristic"}
               {" · "}Privacy Firewall: fail-closed on-device
             </AppText>
