@@ -1,6 +1,8 @@
 import {
+  DRAFT_PLAN_FIRST_SYSTEM_PROMPT,
   DRAFT_SYSTEM_PROMPT,
   OFFLINE_DRAFT_JSON_SCHEMA,
+  OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA,
   PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
   PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
   RECONCILIATION_JSON_SCHEMA,
@@ -8,11 +10,12 @@ import {
   buildLineDiff,
   buildPrivacyQueryRewriteUserPayload,
   buildReconciliationUserPayload,
+  extractCompletedPlanPrefix,
   extractPartialJsonStringField,
   gatePendingChecks,
   parsePrivacyQueryRewriteResponse,
+  repairOfflineDraftOutput,
   repairReconciliationOutput,
-  validateOfflineDraft,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type {
   CalibrationAction,
@@ -20,6 +23,7 @@ import type {
   DiffLine,
   OfflineDraftResponse,
   OfflineUncertaintyCalibrator,
+  ParsedPlanPrefix,
   PendingCheck,
   PrivacyGateOutcome,
   RetrievedCheckFact,
@@ -42,13 +46,31 @@ export interface OfflineFirstTurnResult {
   ttftMs: number | null;
   tokenCount: number | null;
   decodeTokensPerSec: number | null;
+  draftRepaired?: boolean;
   reconcileRepaired?: boolean;
+  earlyExitedForOnlineSync?: boolean;
   rewrittenPrivacyCheckIds?: string[];
 }
 
 export interface DraftOfflineOptions {
   turnId: string;
   userPrompt: string;
+  /**
+   * When true, uses Plan-First JSON Schema key order (`pending_checks` before
+   * `draft_markdown`). Only enable for models trained on Plan-First order (v2.0+).
+   */
+  planFirst?: boolean;
+  /**
+   * When true (online with automatic verification enabled):
+   * - On Plan-First models, aborts draft generation immediately once non-empty
+   *   `pending_checks` finish streaming (~15-30 tokens) to skip generating a
+   *   throwaway offline draft before live search.
+   * - On legacy Draft-First models, suppresses flashing partial offline-draft
+   *   prose while online verification is about to run.
+   */
+  earlyExitIfChecksNeeded?: boolean;
+  /** Whether the user drafted this turn while offline (or awaiting manual approval). */
+  draftedOffline?: boolean;
   onStage?: (stage: string) => void;
   onPartialDraft?: (partialMarkdown: string) => void;
 }
@@ -126,7 +148,15 @@ export class OfflineFirstCoordinator {
   }
 
   async draftOffline(options: DraftOfflineOptions): Promise<OfflineFirstTurnResult> {
-    const { turnId, userPrompt, onStage, onPartialDraft } = options;
+    const {
+      turnId,
+      userPrompt,
+      planFirst = false,
+      earlyExitIfChecksNeeded = false,
+      draftedOffline = true,
+      onStage,
+      onPartialDraft,
+    } = options;
     const engine = this.localLlmEngine;
     const engineState = engine.getState();
 
@@ -138,7 +168,7 @@ export class OfflineFirstCoordinator {
     }
     const modelId = engineState.modelId;
 
-    onStage?.("Reading prompt on-device...");
+    onStage?.(earlyExitIfChecksNeeded ? "Planning on-device..." : "Reading prompt on-device...");
     const startMs = this.nowMs();
     const stream: {
       completedText: string | null;
@@ -151,6 +181,8 @@ export class OfflineFirstCoordinator {
       streamedTokens: number;
       rawBuffer: string;
       lastEmittedPartial: string;
+      planPrefixChecked: boolean;
+      earlyExitPlan: ParsedPlanPrefix | null;
     } = {
       completedText: null,
       errorMessage: null,
@@ -162,27 +194,51 @@ export class OfflineFirstCoordinator {
       streamedTokens: 0,
       rawBuffer: "",
       lastEmittedPartial: "",
+      planPrefixChecked: false,
+      earlyExitPlan: null,
     };
+
+    const suppressDraftStreamOnLegacyOnline = !planFirst && earlyExitIfChecksNeeded;
 
     await engine.generateConstrainedStream(
       {
         prompt: userPrompt,
-        systemPrompt: DRAFT_SYSTEM_PROMPT,
+        systemPrompt: planFirst ? DRAFT_PLAN_FIRST_SYSTEM_PROMPT : DRAFT_SYSTEM_PROMPT,
         maxTokens: 640,
-        jsonSchema: OFFLINE_DRAFT_JSON_SCHEMA,
+        jsonSchema: planFirst ? OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA : OFFLINE_DRAFT_JSON_SCHEMA,
         disableThinking: true,
       },
       (event: LocalStreamEvent) => {
         if (event.type === "token") {
           stream.streamedTokens += 1;
           stream.rawBuffer += event.text;
-          const partial = extractPartialJsonStringField(stream.rawBuffer, "draft_markdown");
-          if (partial && partial !== stream.lastEmittedPartial) {
-            stream.lastEmittedPartial = partial;
-            onPartialDraft?.(partial);
+
+          if (planFirst && earlyExitIfChecksNeeded && !stream.planPrefixChecked) {
+            const prefix = extractCompletedPlanPrefix(stream.rawBuffer);
+            if (prefix !== null) {
+              stream.planPrefixChecked = true;
+              if (prefix.pending_checks.length > 0) {
+                stream.earlyExitPlan = prefix;
+                onStage?.("Checks planned – fetching live sources...");
+                void engine.cancelActiveGeneration();
+                return;
+              }
+            }
           }
-          if (stream.streamedTokens === 1 || stream.streamedTokens % 8 === 0) {
-            onStage?.(`Drafting on-device (${stream.streamedTokens} tokens)...`);
+
+          if (stream.earlyExitPlan === null && !suppressDraftStreamOnLegacyOnline) {
+            const partial = extractPartialJsonStringField(stream.rawBuffer, "draft_markdown");
+            if (partial && partial !== stream.lastEmittedPartial) {
+              stream.lastEmittedPartial = partial;
+              onPartialDraft?.(partial);
+            }
+          }
+          if (stream.earlyExitPlan === null && (stream.streamedTokens === 1 || stream.streamedTokens % 8 === 0)) {
+            onStage?.(
+              earlyExitIfChecksNeeded && !stream.planPrefixChecked
+                ? `Planning on-device (${stream.streamedTokens} tokens)...`
+                : `Drafting on-device (${stream.streamedTokens} tokens)...`,
+            );
           }
         } else if (event.type === "completed") {
           stream.completedText = event.fullText;
@@ -194,7 +250,9 @@ export class OfflineFirstCoordinator {
           stream.completedTokens = event.tokenCount;
           stream.completedTokPerSec = event.decodeTokensPerSec;
         } else if (event.type === "error") {
-          stream.errorMessage = event.message;
+          if (stream.earlyExitPlan === null) {
+            stream.errorMessage = event.message;
+          }
         }
       },
     );
@@ -202,18 +260,38 @@ export class OfflineFirstCoordinator {
     if (stream.errorMessage !== null) {
       throw new Error(stream.errorMessage);
     }
-    const rawOutput = stream.completedText?.trim();
-    if (!rawOutput) {
-      throw new Error("Local model returned an empty response.");
-    }
 
     const draftLatencyMs = Math.max(0.1, this.nowMs() - startMs);
-    const validation = validateOfflineDraft(rawOutput);
-    if (!validation.parsed) {
-      const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
-      throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
+    let draft: OfflineDraftResponse;
+    let draftRepaired = false;
+    let earlyExitedForOnlineSync = false;
+
+    if (stream.earlyExitPlan !== null) {
+      earlyExitedForOnlineSync = true;
+      const stubMarkdown = stream.earlyExitPlan.pending_checks
+        .map((c) => `{{check:${c.id}}}`)
+        .join(" ");
+      draft = {
+        schema_version: "1.0",
+        answer_grounding: stream.earlyExitPlan.answer_grounding,
+        offline_uncertainty: stream.earlyExitPlan.offline_uncertainty,
+        pending_checks: stream.earlyExitPlan.pending_checks,
+        draft_markdown: stubMarkdown,
+      };
+    } else {
+      const rawOutput = stream.completedText?.trim();
+      if (!rawOutput) {
+        throw new Error("Local model returned an empty response.");
+      }
+      const repairedDraft = repairOfflineDraftOutput(rawOutput);
+      const validation = repairedDraft.validation;
+      if (!validation.parsed) {
+        const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
+        throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
+      }
+      draft = validation.parsed;
+      draftRepaired = repairedDraft.repaired;
     }
-    let draft = validation.parsed;
 
     onStage?.("Scoring calibrated uncertainty & privacy firewall...");
     const calDecision = this.scoreWithCalibrator(
@@ -241,6 +319,23 @@ export class OfflineFirstCoordinator {
         gateOutcome = recovery.finalGateOutcome;
         rewrittenPrivacyCheckIds.push(...recovery.rewrittenIds);
       }
+    }
+
+    // If we early-exited for online search but the Privacy Firewall blocked EVERY check
+    // (nothing can safely leave the phone), generate a full local draft as a private fallback.
+    if (
+      earlyExitedForOnlineSync &&
+      gateOutcome.allowedChecks.length === 0
+    ) {
+      return this.draftOffline({
+        turnId,
+        userPrompt,
+        planFirst,
+        earlyExitIfChecksNeeded: false,
+        draftedOffline: true,
+        onStage,
+        onPartialDraft,
+      });
     }
 
     const storedChecks = buildStoredChecks(draft.pending_checks, gateOutcome);
@@ -289,6 +384,7 @@ export class OfflineFirstCoordinator {
       runtimeId: engine.runtimeId,
       draftLatencyMs,
       reconcileLatencyMs: null,
+      draftedOffline,
     };
 
     await this.queueRepository.saveDraft(record);
@@ -299,6 +395,8 @@ export class OfflineFirstCoordinator {
       ttftMs: stream.completedTtftMs,
       tokenCount: stream.completedTokens ?? stream.streamedTokens,
       decodeTokensPerSec: stream.completedTokPerSec,
+      draftRepaired,
+      earlyExitedForOnlineSync,
       rewrittenPrivacyCheckIds,
     };
   }
@@ -464,10 +562,22 @@ export class OfflineFirstCoordinator {
         ? "All pending checks were blocked by the Privacy Firewall; draft kept locally without network calls."
         : "No live public evidence was returned for the allowed checks; draft kept locally.";
       const finalWarnings = [...new Set([...warnings, fallbackWarning])];
+      const isPlaceholderStub =
+        existing.draft.draft_markdown.replace(/\{\{check:c[0-9]+\}\}/g, "").trim().length === 0;
+      const fallbackDraft = isPlaceholderStub
+        ? {
+            ...existing.draft,
+            draft_markdown: `Live search did not return matching results yet: ${existing.draft.draft_markdown}. Tap the status pill below to retry or edit the search query.`,
+          }
+        : existing.draft;
       const updatedRecord: OfflineDraftRecord = {
         ...existing,
+        draft: fallbackDraft,
         checks: updatedChecks,
       };
+      if (isPlaceholderStub) {
+        await this.queueRepository.saveDraft(updatedRecord);
+      }
       return {
         record: updatedRecord,
         diffLines: [],

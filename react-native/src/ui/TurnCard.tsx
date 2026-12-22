@@ -497,22 +497,34 @@ export function TurnCard({
   const checks = offlineMeta?.checks ?? [];
   const isActiveWork = turn.isStreaming || Boolean(offlineMeta?.isSyncing);
 
-  // Append-only timeline: preserve the original offline draft verbatim once live
-  // reconciliation starts or completes, and render the live result below it.
+  // Append-only timeline for offline-drafted turns: preserve the original offline
+  // draft verbatim once live reconciliation starts or completes, and render the live
+  // result below it. For online-direct turns (`draftedOffline === false`), stream and
+  // display only the live verified answer without flashing a stale offline draft.
+  const isOnlineDirectTurn = Boolean(offlineMeta && !offlineMeta.draftedOffline);
   const reconciledMarkdown = offlineMeta?.reconciledMarkdown?.trim()
     ? offlineMeta.reconciledMarkdown
     : offlineMeta?.isReconciled
       ? turn.answer
       : null;
+  const hideSupersededDraftForOnlineDirect = Boolean(
+    isOnlineDirectTurn &&
+      (offlineMeta?.isSyncing ||
+        offlineMeta?.isReconciled ||
+        reconciledMarkdown !== null),
+  );
   const hasAppendedLiveUpdate = Boolean(
     offlineMeta &&
+      !isOnlineDirectTurn &&
       reconciledMarkdown !== null &&
       offlineMeta.originalDraftMarkdown.trim().length > 0 &&
       reconciledMarkdown.trim() !== offlineMeta.originalDraftMarkdown.trim(),
   );
-  const draftMarkdownForTop = offlineMeta
-    ? offlineMeta.originalDraftMarkdown
-    : turn.answer;
+  const draftMarkdownForTop = hideSupersededDraftForOnlineDirect
+    ? (reconciledMarkdown ?? "")
+    : offlineMeta
+      ? offlineMeta.originalDraftMarkdown
+      : turn.answer;
   const collapseLongOriginal = Boolean(
     hasAppendedLiveUpdate &&
       isLongOfflineDraft(draftMarkdownForTop) &&
@@ -528,8 +540,11 @@ export function TurnCard({
       : draftMarkdownForTop;
     const inlineIds = new Set(extractPlaceholderIds(visibleMarkdown));
     return checks.filter((c) => {
-      if (hasAppendedLiveUpdate && c.status !== "blocked_privacy") {
-        // Reconciled update card header already displays Verified + source count
+      if (
+        (hasAppendedLiveUpdate || hideSupersededDraftForOnlineDirect) &&
+        c.status !== "blocked_privacy"
+      ) {
+        // Reconciled status pill or update card header already displays Verified + source count
         return false;
       }
       return !inlineIds.has(c.id);
@@ -539,6 +554,7 @@ export function TurnCard({
     turn.isStreaming,
     checks,
     hasAppendedLiveUpdate,
+    hideSupersededDraftForOnlineDirect,
     draftMarkdownForTop,
     reconciledMarkdown,
   ]);

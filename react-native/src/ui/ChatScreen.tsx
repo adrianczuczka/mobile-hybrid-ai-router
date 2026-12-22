@@ -608,9 +608,20 @@ export function ChatScreen(): React.JSX.Element {
       setIsQueryRunning(true);
 
       try {
+        const onlineDirect = isOnlineRef.current && !reviewBeforeSendRef.current;
+        const currentEngineState = engineStateRef.current;
+        const activeModelSpec =
+          currentEngineState.kind === "ready" || currentEngineState.kind === "generating"
+            ? ModelCatalog.findById(currentEngineState.modelId)
+            : undefined;
+        const planFirst = activeModelSpec?.draftSchemaOrder === "plan_first";
+
         const result = await coordinator.draftOffline({
           turnId,
           userPrompt: text,
+          planFirst,
+          earlyExitIfChecksNeeded: onlineDirect,
+          draftedOffline: !onlineDirect,
           onStage: (stage) => {
             setTurns((prev) =>
               prev.map((t) =>
@@ -627,18 +638,27 @@ export function ChatScreen(): React.JSX.Element {
           },
         });
 
-        const view = toChatTurnView(result, {
+        const willAutoSync =
+          onlineDirect && isRecordPendingSync(result.record);
+        const rawView = toChatTurnView(result, {
           isAwaitingApproval: reviewBeforeSendRef.current,
         });
+        const view: ChatTurnView =
+          willAutoSync && rawView.offlineFirst
+            ? {
+                ...rawView,
+                streamingStage: "Searching online...",
+                offlineFirst: {
+                  ...rawView.offlineFirst,
+                  isSyncing: true,
+                },
+              }
+            : rawView;
         setTurns((prev) => prev.map((t) => (t.id === turnId ? view : t)));
         await refreshQueuedDraftCount();
 
         // If online and auto-sync is permitted, kick off async verification immediately.
-        if (
-          isOnlineRef.current &&
-          !reviewBeforeSendRef.current &&
-          isRecordPendingSync(result.record)
-        ) {
+        if (willAutoSync) {
           autoSyncAttemptedRef.current.add(turnId);
           void syncTurn(turnId, {}, { background: true });
         }

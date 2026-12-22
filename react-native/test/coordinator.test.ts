@@ -1334,3 +1334,111 @@ test("formatHumanClaimBadge hides internal check IDs and isLongOfflineDraft flag
   assert.equal(isLongOfflineDraft("As of my offline knowledge, Kotlin 1.9 is recent."), false);
   assert.equal(isLongOfflineDraft("Line 1\nLine 2\nLine 3\nLine 4"), true);
 });
+
+test("OfflineFirstCoordinator Plan-First online early-exit cancels draft generation and skips offline prose", async () => {
+  let cancelCalls = 0;
+  let draftTokensStreamed = 0;
+  const fakeEngine: LocalLlmEngine = {
+    runtimeId: "llama_rn",
+    getState: () => ({
+      kind: "ready",
+      runtime: "llama_rn",
+      modelId: "offline-first-qwen3-1.7b-v20-q4km",
+      activeBackend: "vulkan",
+      fellBackFromGpu: false,
+    }),
+    subscribe: () => () => {},
+    async loadModel() {},
+    async unload() {},
+    async close() {},
+    async cancelActiveGeneration() {
+      cancelCalls += 1;
+    },
+    async generateConstrainedStream(req, onEvent) {
+      const tokens = [
+        '{"schema_version":"1.0","answer_grounding":"deferred_to_checks","offline_uncertainty":0.92,',
+        '"pending_checks":[{"id":"c1","query":"latest stable Kotlin version","check_type":"version_or_api","invalidation_scope":"slot_fill","model_uncertainty":0.92}]',
+        ',"draft_markdown":"As of my offline knowledge, Kotlin 1.9; verifying online: {{check:c1}}."}',
+      ];
+      let buf = "";
+      for (const tok of tokens) {
+        if (cancelCalls > 0) break;
+        draftTokensStreamed += 1;
+        buf += tok;
+        onEvent({ type: "token", text: tok, tokenIndex: draftTokensStreamed - 1 });
+      }
+      onEvent({
+        type: "completed",
+        fullText: buf,
+        tokenCount: draftTokensStreamed,
+        ttftMs: 12,
+        totalLatencyMs: 35,
+        decodeTokensPerSec: 60,
+        meanTokenLogprob: null,
+        maxTokenEntropy: 0.4,
+        prefix8TokenEntropy: 0.2,
+        cancelled: cancelCalls > 0,
+      });
+    },
+  };
+
+  const store = new InMemoryOfflineDraftStore();
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: fakeEngine,
+    queueRepository: store,
+    searchClient: { async searchPublicFact() { return []; } },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  const partialDrafts: string[] = [];
+  const res = await coordinator.draftOffline({
+    turnId: "plan-first-online-1",
+    userPrompt: "What's the latest version of Kotlin?",
+    planFirst: true,
+    earlyExitIfChecksNeeded: true,
+    draftedOffline: false,
+    onPartialDraft: (p) => partialDrafts.push(p),
+  });
+
+  assert.equal(cancelCalls, 1, "Should cancel generation immediately after pending_checks closes");
+  assert.equal(draftTokensStreamed, 2, "Should never generate the draft_markdown chunk");
+  assert.equal(partialDrafts.length, 0, "Should never flash offline draft prose while online");
+  assert.equal(res.earlyExitedForOnlineSync, true);
+  assert.equal(res.record.draftedOffline, false);
+  assert.equal(res.record.draft.draft_markdown, "{{check:c1}}");
+  assert.equal(res.record.checks.length, 1);
+});
+
+test("OfflineFirstCoordinator repairs omitted draft placeholder without failing the turn", async () => {
+  const brokenDraftJson = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "As of my offline knowledge, a recent stable release is Kotlin 1.9. I cannot verify online.",
+    answer_grounding: "mixed_memory_and_checks",
+    offline_uncertainty: 0.91,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "latest stable Kotlin version",
+        check_type: "version_or_api",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.91,
+      },
+    ],
+  });
+  const fakeEngine = new ScriptedLocalLlmEngine([{ chunks: [brokenDraftJson] }]);
+  const store = new InMemoryOfflineDraftStore();
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: fakeEngine,
+    queueRepository: store,
+    searchClient: { async searchPublicFact() { return []; } },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  const res = await coordinator.draftOffline({
+    turnId: "draft-repair-1",
+    userPrompt: "What's the latest version of Kotlin?",
+  });
+  assert.equal(res.draftRepaired, true);
+  assert.ok(res.record.draft.draft_markdown.includes("{{check:c1}}"));
+  assert.equal(res.record.checks.length, 1);
+});

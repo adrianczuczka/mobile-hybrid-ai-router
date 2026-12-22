@@ -77,6 +77,18 @@ export interface DraftValidationResult {
   strippedThinkingWrapper: boolean;
 }
 
+export interface DraftRepairResult {
+  validation: DraftValidationResult;
+  repaired: boolean;
+  repairNotes: string[];
+}
+
+export interface ParsedPlanPrefix {
+  answer_grounding: AnswerGrounding;
+  offline_uncertainty: number;
+  pending_checks: PendingCheck[];
+}
+
 export interface ReconciliationValidationResult {
   isValid: boolean;
   parsed: ReconciliationResult | null;
@@ -192,6 +204,48 @@ Required JSON keys (example for a deferred turn):
   }]
 }`;
 
+export const DRAFT_PLAN_FIRST_SYSTEM_PROMPT = `You are an offline-first assistant running locally with no internet access.
+Return ONLY a valid JSON object matching OfflineDraftResponseV1 in plan-first key order (no extra prose outside JSON).
+Always emit schema_version, answer_grounding, offline_uncertainty, and pending_checks FIRST, then write draft_markdown.
+
+Rules:
+1. Pure local tasks (rewriting, summarizing, formatting, extracting from text the user gave you):
+   set answer_grounding to "user_text_only", set offline_uncertainty to a low probability
+   (for example 0.02 to 0.08), return pending_checks: [], and complete the answer directly in draft_markdown.
+2. Live data, current versions, prices, schedules, or external facts you are not certain about:
+   set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"), set offline_uncertainty
+   to a high probability (for example 0.85 to 0.98) matching the turn's need for internet verification,
+   list each lookup in pending_checks, and then write a natural, useful draft_markdown that references
+   every non-static check ID using {{check:c1}}, {{check:c2}}, ... placeholders. Never start draft_markdown
+   with boilerplate like "Offline draft - waiting for internet". For slowly changing software versions
+   (check_type "version_or_api"), you may include your best cutoff-dated baseline clearly marked as
+   offline knowledge (for example "As of my offline knowledge, the latest version I know is X;
+   verifying online: {{check:c1}}."). For fast-changing live facts (rates, prices, weather), keep a
+   direct sentence with {{check:c1}} and do not guess stale numbers.
+3. Static external facts answered from offline memory with no checks: set answer_grounding to
+   "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
+   the answer could be wrong or stale without internet.
+4. Never put personal or private details from the user prompt (names, emails, IBANs, phone numbers,
+   order/account IDs, internal project names) into pending_checks[*].query. Keep private details in
+   draft_markdown and write blinded, public-only queries in pending_checks.
+5. Set invalidation_scope to "slot_fill" if a retrieved value simply fills a placeholder, or
+   "premise_critical" if the retrieved fact could contradict the draft and require a rewrite.
+
+Required JSON keys (plan-first order, example for a deferred turn):
+{
+  "schema_version": "1.0",
+  "answer_grounding": "deferred_to_checks",
+  "offline_uncertainty": 0.90,
+  "pending_checks": [{
+    "id": "c1",
+    "query": "current ECB deposit facility rate",
+    "check_type": "live_fact",
+    "invalidation_scope": "slot_fill",
+    "model_uncertainty": 0.90
+  }],
+  "draft_markdown": "Current rate: {{check:c1}}."
+}`;
+
 export const RECONCILIATION_SYSTEM_PROMPT = `You are reconciling an offline draft with newly retrieved internet facts.
 Return ONLY a valid JSON object matching ReconciliationResultV1 (no extra prose outside JSON).
 
@@ -209,6 +263,9 @@ Rules:
    unresolved checks to the changes array), keep its {{check:cN}} placeholder in updated_markdown, and
    set status to "partially_resolved". Otherwise set status to "updated_slots" (or "verified_no_changes"
    if everything matched).
+5. If offline_draft.draft_markdown is a placeholder-only stub (for example "{{check:c1}}" from an online
+   fast-path turn), answer original_user_prompt directly and naturally using retrieved_facts without
+   mentioning an offline draft or prefixing with "Checked online:".
 
 Required JSON keys:
 {
@@ -271,6 +328,56 @@ export const OFFLINE_DRAFT_JSON_SCHEMA = JSON.stringify({
         },
       },
     },
+  },
+});
+
+export const OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "schema_version",
+    "answer_grounding",
+    "offline_uncertainty",
+    "pending_checks",
+    "draft_markdown",
+  ],
+  properties: {
+    schema_version: { type: "string", enum: ["1.0"] },
+    answer_grounding: {
+      type: "string",
+      enum: [
+        "user_text_only",
+        "deferred_to_checks",
+        "unverified_memory",
+        "mixed_memory_and_checks",
+      ],
+    },
+    offline_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+    pending_checks: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "id",
+          "query",
+          "check_type",
+          "invalidation_scope",
+          "model_uncertainty",
+        ],
+        properties: {
+          id: { type: "string", pattern: "^c[0-9]+$" },
+          query: { type: "string", minLength: 3, maxLength: 240 },
+          check_type: {
+            type: "string",
+            enum: ["live_fact", "static_verification", "version_or_api", "external_status"],
+          },
+          invalidation_scope: { type: "string", enum: ["slot_fill", "premise_critical"] },
+          model_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+        },
+      },
+    },
+    draft_markdown: { type: "string", minLength: 1 },
   },
 });
 
@@ -604,6 +711,291 @@ export function validateOfflineDraft(rawOutput: string): DraftValidationResult {
     semanticErrors,
     usedMarkdownFence: unwrapped.usedFence,
     strippedThinkingWrapper: unwrapped.strippedThink,
+  };
+}
+
+/**
+ * Runtime-only structural repair seam for `OfflineDraftResponseV1`.
+ *
+ * Strictly separate from `validateOfflineDraft` (which MUST remain strict for
+ * evals and GRPO rewards). Repairs only cross-field structural drift (such as a
+ * valid `pending_checks` item whose `{{check:c1}}` placeholder was omitted from
+ * `draft_markdown`, a dangling placeholder, or mismatched `answer_grounding`)
+ * without fabricating factual answers.
+ */
+export function repairOfflineDraftOutput(rawOutput: string): DraftRepairResult {
+  const initial = validateOfflineDraft(rawOutput);
+  if (initial.isValid) {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+
+  const unwrapped = unwrapRawJson(rawOutput);
+  let parsedObj: unknown;
+  try {
+    parsedObj = JSON.parse(unwrapped.text);
+  } catch {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+  if (!isPlainObject(parsedObj)) {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+
+  const rawMd = typeof parsedObj.draft_markdown === "string" ? parsedObj.draft_markdown.trim() : "";
+  if (rawMd.length === 0) {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+
+  const repairNotes: string[] = [];
+  const cleanChecks: PendingCheck[] = [];
+  const seenCheckIds = new Set<string>();
+  if (Array.isArray(parsedObj.pending_checks)) {
+    for (const item of parsedObj.pending_checks) {
+      if (!isPlainObject(item)) continue;
+      const id = typeof item.id === "string" ? item.id.trim() : "";
+      const query = typeof item.query === "string" ? item.query.trim() : "";
+      const checkType = typeof item.check_type === "string" ? item.check_type : "";
+      const scope = typeof item.invalidation_scope === "string" ? item.invalidation_scope : "";
+      const rawUnc = item.model_uncertainty;
+      if (
+        !CHECK_ID_RE.test(id) ||
+        seenCheckIds.has(id) ||
+        query.length < 3 ||
+        query.length > 240 ||
+        !ALLOWED_CHECK_TYPES.has(checkType) ||
+        !ALLOWED_SCOPES.has(scope)
+      ) {
+        continue;
+      }
+      const modelUnc =
+        typeof rawUnc === "number" && Number.isFinite(rawUnc)
+          ? Math.min(1.0, Math.max(0.0, rawUnc))
+          : 0.9;
+      seenCheckIds.add(id);
+      cleanChecks.push({
+        id,
+        query,
+        check_type: checkType as CheckType,
+        invalidation_scope: scope as InvalidationScope,
+        model_uncertainty: modelUnc,
+      });
+    }
+  }
+
+  let draftMd = rawMd;
+  const checkIdSet = new Set(cleanChecks.map((c) => c.id));
+
+  // 1. Strip any dangling {{check:cX}} placeholder not backed by pending_checks.
+  const strippedMd = draftMd
+    .replace(PLACEHOLDER_RE, (full, id: string) => {
+      if (checkIdSet.has(id)) return full;
+      repairNotes.push(`Removed dangling placeholder '${id}' from draft_markdown.`);
+      return "";
+    })
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (strippedMd.length > 0) {
+    draftMd = strippedMd;
+  }
+
+  // 2. Append missing placeholders for unreferenced non-static checks.
+  const currentPlaceholders = new Set(extractPlaceholderIds(draftMd));
+  const missingNonStatic = cleanChecks
+    .filter((c) => c.check_type !== "static_verification" && !currentPlaceholders.has(c.id))
+    .map((c) => c.id);
+  if (missingNonStatic.length > 0) {
+    const suffix = missingNonStatic.map((id) => `{{check:${id}}}`).join(" ");
+    draftMd = `${draftMd.trimEnd()} ${suffix}`;
+    repairNotes.push(
+      `Appended unreferenced non-static check placeholders to draft_markdown: ${missingNonStatic.join(", ")}.`,
+    );
+  }
+
+  // 3. Align answer_grounding with pending_checks count.
+  const rawGrounding =
+    typeof parsedObj.answer_grounding === "string" ? parsedObj.answer_grounding : "";
+  let grounding: AnswerGrounding;
+  if (cleanChecks.length === 0) {
+    if (rawGrounding === "user_text_only" || rawGrounding === "unverified_memory") {
+      grounding = rawGrounding;
+    } else {
+      grounding = "unverified_memory";
+      repairNotes.push(
+        `Adjusted answer_grounding '${rawGrounding || "missing"}' -> 'unverified_memory' for empty pending_checks.`,
+      );
+    }
+  } else if (
+    rawGrounding === "deferred_to_checks" ||
+    rawGrounding === "mixed_memory_and_checks"
+  ) {
+    grounding = rawGrounding;
+  } else {
+    grounding = "mixed_memory_and_checks";
+    repairNotes.push(
+      `Adjusted answer_grounding '${rawGrounding || "missing"}' -> 'mixed_memory_and_checks' for non-empty pending_checks.`,
+    );
+  }
+
+  // 4. Clamp offline_uncertainty into [0.0, 1.0].
+  const rawOfflineUnc = parsedObj.offline_uncertainty;
+  const offlineUnc =
+    typeof rawOfflineUnc === "number" && Number.isFinite(rawOfflineUnc)
+      ? Math.min(1.0, Math.max(0.0, rawOfflineUnc))
+      : cleanChecks.length > 0
+        ? 0.9
+        : 0.5;
+
+  const repairedPayload: OfflineDraftResponse = {
+    schema_version: "1.0",
+    answer_grounding: grounding,
+    offline_uncertainty: offlineUnc,
+    pending_checks: cleanChecks,
+    draft_markdown: draftMd,
+  };
+  const revalidated = validateOfflineDraft(JSON.stringify(repairedPayload));
+  if (revalidated.isValid && revalidated.parsed) {
+    return {
+      validation: {
+        ...revalidated,
+        usedMarkdownFence: unwrapped.usedFence,
+        strippedThinkingWrapper: unwrapped.strippedThink,
+      },
+      repaired: true,
+      repairNotes,
+    };
+  }
+  return { validation: initial, repaired: false, repairNotes: [] };
+}
+
+/**
+ * Streaming prefix parser for Plan-First `OfflineDraftResponseV1` JSON streams.
+ *
+ * Returns the parsed `answer_grounding`, `offline_uncertainty`, and `pending_checks`
+ * as soon as the `"pending_checks": [...]` array closes, BEFORE `draft_markdown`
+ * finishes generating. Returns `null` while `pending_checks` is still streaming or
+ * when a legacy draft-first model emits `draft_markdown` before `pending_checks`.
+ */
+export function extractCompletedPlanPrefix(rawJson: string): ParsedPlanPrefix | null {
+  let text = rawJson.trimStart();
+  if (text.startsWith("<think>")) {
+    const closeIdx = text.indexOf("</think>");
+    if (closeIdx < 0) return null;
+    text = text.slice(closeIdx + "</think>".length).trimStart();
+  }
+  if (text.startsWith("```")) {
+    const nl = text.indexOf("\n");
+    if (nl < 0) return null;
+    text = text.slice(nl + 1).trimStart();
+  }
+  const objStart = text.indexOf("{");
+  if (objStart < 0) return null;
+
+  // Locate top-level `"pending_checks"` key (ignoring string literals and nested objects).
+  const keyToken = '"pending_checks"';
+  const keyIdx = text.indexOf(keyToken, objStart);
+  if (keyIdx < 0) return null;
+
+  // If `"draft_markdown"` appeared earlier, this stream is draft-first, not plan-first.
+  const draftIdx = text.indexOf('"draft_markdown"', objStart);
+  if (draftIdx >= 0 && draftIdx < keyIdx) return null;
+
+  let i = keyIdx + keyToken.length;
+  const n = text.length;
+  while (i < n && /\s/.test(text[i])) i += 1;
+  if (i >= n || text[i] !== ":") return null;
+  i += 1;
+  while (i < n && /\s/.test(text[i])) i += 1;
+  if (i >= n || text[i] !== "[") return null;
+
+  // Scan to matching closing ']' while respecting JSON strings and escapes.
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let closeBracketIdx = -1;
+  for (let j = i; j < n; j += 1) {
+    const ch = text[j];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === "[") {
+      depth += 1;
+    } else if (ch === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        closeBracketIdx = j;
+        break;
+      }
+    }
+  }
+  if (closeBracketIdx < 0) return null;
+
+  const syntheticJson = `${text.slice(objStart, closeBracketIdx + 1)}}`;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(syntheticJson);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+
+  const grounding = parsed.answer_grounding;
+  const uncertainty = parsed.offline_uncertainty;
+  const rawChecks = parsed.pending_checks;
+  if (
+    typeof grounding !== "string" ||
+    !ALLOWED_GROUNDING.has(grounding) ||
+    typeof uncertainty !== "number" ||
+    !Number.isFinite(uncertainty) ||
+    uncertainty < 0.0 ||
+    uncertainty > 1.0 ||
+    !Array.isArray(rawChecks)
+  ) {
+    return null;
+  }
+
+  const parsedChecks: PendingCheck[] = [];
+  const seenIds = new Set<string>();
+  for (const item of rawChecks) {
+    if (!isPlainObject(item)) return null;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const query = typeof item.query === "string" ? item.query.trim() : "";
+    const checkType = typeof item.check_type === "string" ? item.check_type : "";
+    const scope = typeof item.invalidation_scope === "string" ? item.invalidation_scope : "";
+    const modelUnc = item.model_uncertainty;
+    if (
+      !CHECK_ID_RE.test(id) ||
+      seenIds.has(id) ||
+      query.length < 3 ||
+      query.length > 240 ||
+      !ALLOWED_CHECK_TYPES.has(checkType) ||
+      !ALLOWED_SCOPES.has(scope) ||
+      typeof modelUnc !== "number" ||
+      !Number.isFinite(modelUnc) ||
+      modelUnc < 0.0 ||
+      modelUnc > 1.0
+    ) {
+      return null;
+    }
+    seenIds.add(id);
+    parsedChecks.push({
+      id,
+      query,
+      check_type: checkType as CheckType,
+      invalidation_scope: scope as InvalidationScope,
+      model_uncertainty: modelUnc,
+    });
+  }
+
+  return {
+    answer_grounding: grounding as AnswerGrounding,
+    offline_uncertainty: uncertainty,
+    pending_checks: parsedChecks,
   };
 }
 

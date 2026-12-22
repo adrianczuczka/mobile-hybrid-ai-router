@@ -73,6 +73,7 @@ export interface OfflineDraftRecord {
   runtimeId: string | null;
   draftLatencyMs: number | null;
   reconcileLatencyMs: number | null;
+  draftedOffline?: boolean;
 }
 
 export interface OfflineQueueRepository {
@@ -151,6 +152,7 @@ interface DraftRow {
   runtime_id: string | null;
   draft_latency_ms: number | null;
   reconcile_latency_ms: number | null;
+  drafted_offline?: number | null;
 }
 
 const CREATE_TABLE_SQL = `
@@ -168,7 +170,8 @@ CREATE TABLE IF NOT EXISTS offline_drafts (
   model_id TEXT,
   runtime_id TEXT,
   draft_latency_ms REAL,
-  reconcile_latency_ms REAL
+  reconcile_latency_ms REAL,
+  drafted_offline INTEGER NOT NULL DEFAULT 1
 );
 `;
 
@@ -201,6 +204,13 @@ export class ExpoSqliteOfflineDraftStore implements OfflineQueueRepository {
     const db = await this.dbPromise;
     if (!this.initialized) {
       await db.execAsync(CREATE_TABLE_SQL);
+      try {
+        await db.execAsync(
+          "ALTER TABLE offline_drafts ADD COLUMN drafted_offline INTEGER NOT NULL DEFAULT 1;",
+        );
+      } catch {
+        // Column already exists on newer databases.
+      }
       this.initialized = true;
     }
     return db;
@@ -223,8 +233,9 @@ export class ExpoSqliteOfflineDraftStore implements OfflineQueueRepository {
         model_id,
         runtime_id,
         draft_latency_ms,
-        reconcile_latency_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        reconcile_latency_ms,
+        drafted_offline
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       record.turnId,
       record.userPrompt,
       record.createdAtMs,
@@ -239,6 +250,7 @@ export class ExpoSqliteOfflineDraftStore implements OfflineQueueRepository {
       record.runtimeId,
       record.draftLatencyMs,
       record.reconcileLatencyMs,
+      record.draftedOffline === false ? 0 : 1,
     );
   }
 
@@ -320,6 +332,10 @@ export class ExpoSqliteOfflineDraftStore implements OfflineQueueRepository {
       draftLatencyMs: row.draft_latency_ms !== null ? Number(row.draft_latency_ms) : null,
       reconcileLatencyMs:
         row.reconcile_latency_ms !== null ? Number(row.reconcile_latency_ms) : null,
+      draftedOffline:
+        row.drafted_offline === undefined || row.drafted_offline === null
+          ? true
+          : Number(row.drafted_offline) !== 0,
     };
   }
 }

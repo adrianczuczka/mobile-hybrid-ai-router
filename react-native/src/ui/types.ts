@@ -43,6 +43,7 @@ export interface OfflineTurnView {
   isSyncing: boolean;
   createdAtMs: number;
   isAwaitingApproval: boolean;
+  draftedOffline: boolean;
 }
 
 export interface ChatTurnView {
@@ -216,6 +217,7 @@ export function toChatTurnView(
       isAwaitingApproval: Boolean(
         options.isAwaitingApproval && !isReconciled && hasAllowedPending,
       ),
+      draftedOffline: record.draftedOffline ?? true,
     },
   };
 }
@@ -253,20 +255,26 @@ export function resolveStatusPill(
   );
 
   if (offline.isSyncing) {
-    return { label: "Updating with live facts", tone: "primary" };
+    return {
+      label: offline.draftedOffline
+        ? "Updating with live facts"
+        : "Searching online",
+      tone: "primary",
+    };
   }
   if (offline.premiseInvalidated && offline.isReconciled) {
     return { label: "Rewritten · premise changed", tone: "danger" };
   }
   if (offline.isReconciled) {
     const src = turn.citations.length;
+    const verb = offline.draftedOffline ? "Updated" : "Verified";
     if (src > 0) {
       return {
-        label: `Updated · ${src} ${src === 1 ? "source" : "sources"}`,
+        label: `${verb} · ${src} ${src === 1 ? "source" : "sources"}`,
         tone: "verified",
       };
     }
-    return { label: "Updated", tone: "verified" };
+    return { label: verb, tone: "verified" };
   }
   if (offline.isLocalUnverified) {
     const pct = Math.trunc(offline.calibratedProbability * 100.0);

@@ -8,6 +8,7 @@ import {
   OfflineUncertaintyCalibrator,
   TTL_24H_MS,
   buildLineDiff,
+  extractCompletedPlanPrefix,
   extractPartialJsonStringField,
   extractPromptPrivateCandidates,
   gatePendingChecks,
@@ -15,6 +16,7 @@ import {
   parseClaimSegments,
   parsePrivacyQueryRewriteResponse,
   renderPlainTextWithClaimChips,
+  repairOfflineDraftOutput,
   repairReconciliationOutput,
   resolveCheckChipState,
   validateOfflineDraft,
@@ -440,4 +442,51 @@ test("repairReconciliationOutput repairs leftover placeholders while keeping val
     }),
   );
   assert.deepEqual(parsedRewrites, { c1: "current ECB deposit facility rate" });
+});
+
+test("repairOfflineDraftOutput repairs omitted check placeholder while keeping validateOfflineDraft strict", () => {
+  const missingPlaceholder = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "As of my offline knowledge, a recent stable release is Kotlin 1.9. I cannot verify online.",
+    answer_grounding: "mixed_memory_and_checks",
+    offline_uncertainty: 0.92,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "latest stable Kotlin version",
+        check_type: "version_or_api",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.92,
+      },
+    ],
+  });
+
+  // Strict validator MUST reject unreferenced non-static check IDs
+  assert.equal(validateOfflineDraft(missingPlaceholder).isValid, false);
+
+  // Runtime repair appends {{check:c1}} cleanly so the turn can verify online
+  const repaired = repairOfflineDraftOutput(missingPlaceholder);
+  assert.equal(repaired.repaired, true);
+  assert.equal(repaired.validation.isValid, true);
+  assert.ok(repaired.validation.parsed?.draft_markdown.includes("{{check:c1}}"));
+  assert.equal(repaired.validation.parsed?.pending_checks.length, 1);
+});
+
+test("extractCompletedPlanPrefix detects completed pending_checks mid-stream and ignores draft-first", () => {
+  const incomplete =
+    '{"schema_version":"1.0","answer_grounding":"deferred_to_checks","offline_uncertainty":0.92,"pending_checks":[{"id":"c1","query":"latest [stable] Kotlin';
+  assert.equal(extractCompletedPlanPrefix(incomplete), null);
+
+  const planCompleteBeforeDraft =
+    '{"schema_version":"1.0","answer_grounding":"deferred_to_checks","offline_uncertainty":0.92,"pending_checks":[{"id":"c1","query":"latest [stable] Kotlin version","check_type":"version_or_api","invalidation_scope":"slot_fill","model_uncertainty":0.92}],"draft_markdown":"As of';
+  const parsed = extractCompletedPlanPrefix(planCompleteBeforeDraft);
+  assert.ok(parsed);
+  assert.equal(parsed?.answer_grounding, "deferred_to_checks");
+  assert.equal(parsed?.pending_checks.length, 1);
+  assert.equal(parsed?.pending_checks[0]?.query, "latest [stable] Kotlin version");
+
+  // Draft-first streams must return null
+  const draftFirst =
+    '{"schema_version":"1.0","draft_markdown":"Hi","answer_grounding":"user_text_only","offline_uncertainty":0.05,"pending_checks":[]}';
+  assert.equal(extractCompletedPlanPrefix(draftFirst), null);
 });

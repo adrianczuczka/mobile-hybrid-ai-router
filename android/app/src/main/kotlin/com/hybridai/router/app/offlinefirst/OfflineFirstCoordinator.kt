@@ -119,7 +119,8 @@ class OfflineFirstCoordinator(
             ?: throw IOException("Local model returned an empty response.")
 
         val draftLatencyMs = ((clock.elapsedRealtimeNanos() - startNanos).coerceAtLeast(1L)) / 1_000_000.0
-        val validation = OfflineFirstContracts.validateOfflineDraft(rawOutput)
+        val draftRepair = OfflineFirstContracts.repairOfflineDraftOutput(rawOutput)
+        val validation = draftRepair.validation
         var draft = validation.parsed ?: throw IllegalStateException(
             "Model output did not match OfflineDraftV1 contract: " +
                 (validation.schemaErrors + validation.semanticErrors).joinToString("; "),

@@ -231,4 +231,31 @@ class OfflineFirstGoldenParityTest {
         )
         assertEquals(mapOf("c1" to "current ECB deposit facility rate"), rewrites)
     }
+
+    @Test
+    fun `repairOfflineDraftOutput appends unreferenced non-static check while keeping validateOfflineDraft strict`() {
+        val raw = """
+            {
+              "schema_version": "1.0",
+              "draft_markdown": "As of my offline knowledge, Kotlin 1.9 is recent. I cannot verify online.",
+              "answer_grounding": "mixed_memory_and_checks",
+              "offline_uncertainty": 0.92,
+              "pending_checks": [
+                {
+                  "id": "c1",
+                  "query": "latest stable Kotlin version",
+                  "check_type": "version_or_api",
+                  "invalidation_scope": "slot_fill",
+                  "model_uncertainty": 0.92
+                }
+              ]
+            }
+        """.trimIndent()
+        assertTrue(!OfflineFirstContracts.validateOfflineDraft(raw).isValid)
+
+        val repaired = OfflineFirstContracts.repairOfflineDraftOutput(raw)
+        assertTrue(repaired.repaired)
+        assertTrue(repaired.validation.isValid)
+        assertTrue(repaired.validation.parsed?.draftMarkdown?.contains("{{check:c1}}") == true)
+    }
 }

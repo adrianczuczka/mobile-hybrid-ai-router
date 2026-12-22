@@ -7,6 +7,8 @@
 
 export type LlmBackend = "metal" | "vulkan" | "gpu" | "cpu" | "http";
 
+export type DraftSchemaOrder = "plan_first" | "draft_first";
+
 export interface LocalModelSpec {
   id: string;
   displayName: string;
@@ -22,6 +24,7 @@ export interface LocalModelSpec {
   requiresAuth: boolean;
   huggingFaceRepo: string;
   quantization: string;
+  draftSchemaOrder?: DraftSchemaOrder;
 }
 
 /**
@@ -45,6 +48,7 @@ export const ModelCatalog = {
     requiresAuth: false,
     huggingFaceRepo: "adriczuczka/offline-first-qwen3-gguf",
     quantization: "imatrix-Q4_K_M",
+    draftSchemaOrder: "draft_first",
   } satisfies LocalModelSpec,
 
   OFFLINE_FIRST_QWEN3_4B_Q4KM: {
@@ -63,6 +67,7 @@ export const ModelCatalog = {
     requiresAuth: false,
     huggingFaceRepo: "adriczuczka/offline-first-qwen3-gguf",
     quantization: "imatrix-Q4_K_M",
+    draftSchemaOrder: "draft_first",
   } satisfies LocalModelSpec,
 
   get ALL(): readonly LocalModelSpec[] {

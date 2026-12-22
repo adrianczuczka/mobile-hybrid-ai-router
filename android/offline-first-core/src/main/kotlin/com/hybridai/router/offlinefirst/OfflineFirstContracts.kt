@@ -189,6 +189,48 @@ Required JSON keys (example for a deferred turn):
   }]
 }"""
 
+    const val DRAFT_PLAN_FIRST_SYSTEM_PROMPT: String = """You are an offline-first assistant running locally with no internet access.
+Return ONLY a valid JSON object matching OfflineDraftResponseV1 in plan-first key order (no extra prose outside JSON).
+Always emit schema_version, answer_grounding, offline_uncertainty, and pending_checks FIRST, then write draft_markdown.
+
+Rules:
+1. Pure local tasks (rewriting, summarizing, formatting, extracting from text the user gave you):
+   set answer_grounding to "user_text_only", set offline_uncertainty to a low probability
+   (for example 0.02 to 0.08), return pending_checks: [], and complete the answer directly in draft_markdown.
+2. Live data, current versions, prices, schedules, or external facts you are not certain about:
+   set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"), set offline_uncertainty
+   to a high probability (for example 0.85 to 0.98) matching the turn's need for internet verification,
+   list each lookup in pending_checks, and then write a natural, useful draft_markdown that references
+   every non-static check ID using {{check:c1}}, {{check:c2}}, ... placeholders. Never start draft_markdown
+   with boilerplate like "Offline draft - waiting for internet". For slowly changing software versions
+   (check_type "version_or_api"), you may include your best cutoff-dated baseline clearly marked as
+   offline knowledge (for example "As of my offline knowledge, the latest version I know is X;
+   verifying online: {{check:c1}}."). For fast-changing live facts (rates, prices, weather), keep a
+   direct sentence with {{check:c1}} and do not guess stale numbers.
+3. Static external facts answered from offline memory with no checks: set answer_grounding to
+   "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
+   the answer could be wrong or stale without internet.
+4. Never put personal or private details from the user prompt (names, emails, IBANs, phone numbers,
+   order/account IDs, internal project names) into pending_checks[*].query. Keep private details in
+   draft_markdown and write blinded, public-only queries in pending_checks.
+5. Set invalidation_scope to "slot_fill" if a retrieved value simply fills a placeholder, or
+   "premise_critical" if the retrieved fact could contradict the draft and require a rewrite.
+
+Required JSON keys (plan-first order, example for a deferred turn):
+{
+  "schema_version": "1.0",
+  "answer_grounding": "deferred_to_checks",
+  "offline_uncertainty": 0.90,
+  "pending_checks": [{
+    "id": "c1",
+    "query": "current ECB deposit facility rate",
+    "check_type": "live_fact",
+    "invalidation_scope": "slot_fill",
+    "model_uncertainty": 0.90
+  }],
+  "draft_markdown": "Current rate: {{check:c1}}."
+}"""
+
     const val RECONCILIATION_SYSTEM_PROMPT: String = """You are reconciling an offline draft with newly retrieved internet facts.
 Return ONLY a valid JSON object matching ReconciliationResultV1 (no extra prose outside JSON).
 
@@ -206,6 +248,9 @@ Rules:
    unresolved checks to the changes array), keep its {{check:cN}} placeholder in updated_markdown, and
    set status to "partially_resolved". Otherwise set status to "updated_slots" (or "verified_no_changes"
    if everything matched).
+5. If offline_draft.draft_markdown is a placeholder-only stub (for example "{{check:c1}}" from an online
+   fast-path turn), answer original_user_prompt directly and naturally using retrieved_facts without
+   mentioning an offline draft or prefixing with "Checked online:".
 
 Required JSON keys:
 {
@@ -251,6 +296,39 @@ Required JSON keys:
         }
       }
     }
+  }
+}"""
+
+    const val OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA: String = """{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "answer_grounding", "offline_uncertainty", "pending_checks", "draft_markdown"],
+  "properties": {
+    "schema_version": {"type": "string", "enum": ["1.0"]},
+    "answer_grounding": {
+      "type": "string",
+      "enum": ["user_text_only", "deferred_to_checks", "unverified_memory", "mixed_memory_and_checks"]
+    },
+    "offline_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "pending_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "query", "check_type", "invalidation_scope", "model_uncertainty"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^c[0-9]+$"},
+          "query": {"type": "string", "minLength": 3, "maxLength": 240},
+          "check_type": {
+            "type": "string",
+            "enum": ["live_fact", "static_verification", "version_or_api", "external_status"]
+          },
+          "invalidation_scope": {"type": "string", "enum": ["slot_fill", "premise_critical"]},
+          "model_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+        }
+      }
+    },
+    "draft_markdown": {"type": "string", "minLength": 1}
   }
 }"""
 
@@ -885,6 +963,145 @@ Rules:
         }
     }.toString()
 
+    /**
+     * Runtime-only structural repair seam for OfflineDraftResponseV1.
+     *
+     * Strictly separate from [validateOfflineDraft] (which MUST remain strict for evals/GRPO).
+     * Repairs only structural metadata mismatches (e.g., an unreferenced non-static check ID,
+     * a dangling placeholder, or mismatched answer_grounding) without fabricating factual answers.
+     */
+    fun repairOfflineDraftOutput(rawOutput: String): DraftRepairResult {
+        val initial = validateOfflineDraft(rawOutput)
+        if (initial.isValid) {
+            return DraftRepairResult(validation = initial, repaired = false)
+        }
+        val unwrapped = unwrapRawJson(rawOutput)
+        val obj = try {
+            json.parseToJsonElement(unwrapped.text).jsonObject
+        } catch (_: Exception) {
+            return DraftRepairResult(validation = initial, repaired = false)
+        }
+        val rawMd = (obj["draft_markdown"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+        if (rawMd.isEmpty()) {
+            return DraftRepairResult(validation = initial, repaired = false)
+        }
+
+        val repairNotes = mutableListOf<String>()
+        val cleanChecks = mutableListOf<PendingCheck>()
+        val seenCheckIds = mutableSetOf<String>()
+        (obj["pending_checks"] as? JsonArray)?.forEach { item ->
+            val cObj = item as? JsonObject ?: return@forEach
+            val id = (cObj["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val query = (cObj["query"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val checkType = (cObj["check_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            val scope = (cObj["invalidation_scope"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            val rawUnc = (cObj["model_uncertainty"] as? JsonPrimitive)?.doubleOrNull
+            if (
+                !CHECK_ID_RE.matches(id) ||
+                id in seenCheckIds ||
+                query.length !in 3..240 ||
+                checkType !in ALLOWED_CHECK_TYPES ||
+                scope !in ALLOWED_SCOPES
+            ) {
+                return@forEach
+            }
+            val modelUnc = if (rawUnc != null && rawUnc.isFinite()) rawUnc.coerceIn(0.0, 1.0) else 0.9
+            seenCheckIds.add(id)
+            cleanChecks.add(
+                PendingCheck(
+                    id = id,
+                    query = query,
+                    checkType = checkType,
+                    invalidationScope = scope,
+                    modelUncertainty = modelUnc,
+                ),
+            )
+        }
+
+        val checkIdSet = cleanChecks.map { it.id }.toSet()
+        var draftMd = PLACEHOLDER_RE.replace(rawMd) { match ->
+            val id = match.groupValues[1]
+            if (id in checkIdSet) {
+                match.value
+            } else {
+                repairNotes.add("Removed dangling placeholder '$id' from draft_markdown.")
+                ""
+            }
+        }.replace(Regex("\\s{2,}"), " ").trim().ifEmpty { rawMd }
+
+        val currentPlaceholders = extractPlaceholderIds(draftMd).toSet()
+        val missingNonStatic = cleanChecks
+            .filter { it.checkType != "static_verification" && it.id !in currentPlaceholders }
+            .map { it.id }
+        if (missingNonStatic.isNotEmpty()) {
+            val suffix = missingNonStatic.joinToString(" ") { "{{check:$it}}" }
+            draftMd = "${draftMd.trimEnd()} $suffix"
+            repairNotes.add(
+                "Appended unreferenced non-static check placeholders to draft_markdown: ${missingNonStatic.joinToString(", ")}.",
+            )
+        }
+
+        val rawGrounding = (obj["answer_grounding"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        val grounding = when {
+            cleanChecks.isEmpty() -> {
+                if (rawGrounding in setOf("user_text_only", "unverified_memory")) {
+                    rawGrounding
+                } else {
+                    repairNotes.add("Adjusted answer_grounding '${rawGrounding.ifEmpty { "missing" }}' -> 'unverified_memory'.")
+                    "unverified_memory"
+                }
+            }
+            rawGrounding in setOf("deferred_to_checks", "mixed_memory_and_checks") -> rawGrounding
+            else -> {
+                repairNotes.add("Adjusted answer_grounding '${rawGrounding.ifEmpty { "missing" }}' -> 'mixed_memory_and_checks'.")
+                "mixed_memory_and_checks"
+            }
+        }
+
+        val rawOfflineUnc = (obj["offline_uncertainty"] as? JsonPrimitive)?.doubleOrNull
+        val offlineUnc = if (rawOfflineUnc != null && rawOfflineUnc.isFinite()) {
+            rawOfflineUnc.coerceIn(0.0, 1.0)
+        } else if (cleanChecks.isNotEmpty()) {
+            0.9
+        } else {
+            0.5
+        }
+
+        val repairedJson = buildJsonObject {
+            put("schema_version", "1.0")
+            put("answer_grounding", grounding)
+            put("offline_uncertainty", offlineUnc)
+            putJsonArray("pending_checks") {
+                for (c in cleanChecks) {
+                    add(
+                        buildJsonObject {
+                            put("id", c.id)
+                            put("query", c.query)
+                            put("check_type", c.checkType)
+                            put("invalidation_scope", c.invalidationScope)
+                            put("model_uncertainty", c.modelUncertainty)
+                        },
+                    )
+                }
+            }
+            put("draft_markdown", draftMd)
+        }.toString()
+
+        val revalidated = validateOfflineDraft(repairedJson)
+        return if (revalidated.isValid && revalidated.parsed != null) {
+            DraftRepairResult(
+                validation = revalidated.copy(
+                    usedMarkdownFence = unwrapped.usedFence,
+                    strippedThinkingWrapper = unwrapped.strippedThink,
+                ),
+                repaired = true,
+                repairNotes = repairNotes,
+            )
+        } else {
+            DraftRepairResult(validation = initial, repaired = false)
+        }
+    }
+
     fun parsePrivacyQueryRewriteResponse(rawOutput: String): Map<String, String> {
         val unwrapped = unwrapRawJson(rawOutput)
         val obj = try {
@@ -905,6 +1122,12 @@ Rules:
         return out
     }
 }
+
+data class DraftRepairResult(
+    val validation: DraftValidationResult,
+    val repaired: Boolean,
+    val repairNotes: List<String> = emptyList(),
+)
 
 data class ReconciliationRepairResult(
     val validation: ReconciliationValidationResult,
