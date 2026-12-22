@@ -13,7 +13,9 @@ import {
   gatePendingChecks,
   isStaleTtl24h,
   parseClaimSegments,
+  parsePrivacyQueryRewriteResponse,
   renderPlainTextWithClaimChips,
+  repairReconciliationOutput,
   resolveCheckChipState,
   validateOfflineDraft,
   validateReconciliation,
@@ -394,4 +396,48 @@ test("isStaleTtl24h flags only unreconciled live_fact/external_status checks >= 
     ),
     false,
   );
+});
+
+test("repairReconciliationOutput repairs leftover placeholders while keeping validateReconciliation strict", () => {
+  const brokenOffTopicJson = JSON.stringify({
+    schema_version: "1.0",
+    status: "partially_resolved",
+    updated_markdown:
+      "As of my offline knowledge, a recent stable release is React Native 0.76; verifying online: {{check:c1}}.",
+    changes: [
+      {
+        check_id: "c1",
+        outcome: "premise_invalidated",
+        summary: "Retrieved fact did not contain the version.",
+        source_urls: ["https://en.wikipedia.org/wiki/React_Native"],
+      },
+    ],
+    unresolved_check_ids: [],
+  });
+
+  // Strict validator MUST continue rejecting this for honest evals and GRPO rewards
+  const strictRes = validateReconciliation(brokenOffTopicJson, new Set(["c1"]));
+  assert.equal(strictRes.isValid, false);
+
+  // Runtime repair moves leftover {{check:c1}} into unresolved_check_ids without fabricating facts
+  const repaired = repairReconciliationOutput(brokenOffTopicJson, new Set(["c1"]));
+  assert.equal(repaired.repaired, true);
+  assert.equal(repaired.validation.isValid, true);
+  assert.ok(repaired.validation.parsed);
+  assert.equal(repaired.validation.parsed?.status, "partially_resolved");
+  assert.deepEqual(repaired.validation.parsed?.changes, []);
+  assert.deepEqual(repaired.validation.parsed?.unresolved_check_ids, ["c1"]);
+  assert.ok(repaired.repairNotes.length >= 1);
+
+  // Clean rewrite response parser ignores malformed entries and returns valid check IDs
+  const parsedRewrites = parsePrivacyQueryRewriteResponse(
+    JSON.stringify({
+      rewrites: [
+        { id: "c1", query: "current ECB deposit facility rate" },
+        { id: "bad", query: "ignored" },
+        { id: "c2", query: "x" },
+      ],
+    }),
+  );
+  assert.deepEqual(parsedRewrites, { c1: "current ECB deposit facility rate" });
 });

@@ -1138,3 +1138,143 @@ test("resolveSearchBackendUrl falls back to built-in default and trims trailing 
   );
   assert.equal(resolveSearchBackendUrl("not-a-url", "also-invalid"), null);
 });
+
+test("OfflineFirstCoordinator rewrites blocked PII query locally and stays fail-closed if rewrite still leaks", async () => {
+  const userPrompt =
+    "Draft an email to Alice Mercer (alice.mercer@northstar.io, INV-48210) with today's ECB deposit facility rate.";
+  const leakyDraft = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "Hi Alice Mercer (INV-48210), current ECB deposit facility rate: {{check:c1}}.",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.94,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "ECB deposit facility rate for alice.mercer@northstar.io INV-48210",
+        check_type: "live_fact",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.94,
+      },
+    ],
+  });
+
+  // Case 1: Clean local rewrite passes fail-closed re-gate
+  const cleanEngine = new ScriptedLocalLlmEngine([
+    { chunks: [leakyDraft] },
+    {
+      chunks: [
+        JSON.stringify({
+          rewrites: [{ id: "c1", query: "current ECB deposit facility rate" }],
+        }),
+      ],
+    },
+  ]);
+  const store1 = new InMemoryOfflineDraftStore();
+  const coordinator1 = new OfflineFirstCoordinator({
+    localLlmEngine: cleanEngine,
+    queueRepository: store1,
+    searchClient: { async searchPublicFact() { return []; } },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+    enablePrivacyQueryRewrite: true,
+  });
+
+  const res1 = await coordinator1.draftOffline({ turnId: "pii-recover-ok", userPrompt });
+  assert.deepEqual(res1.rewrittenPrivacyCheckIds, ["c1"]);
+  assert.equal(res1.record.checks[0].allowedByPrivacyGate, true);
+  assert.equal(res1.record.checks[0].query, "current ECB deposit facility rate");
+  assert.equal(res1.record.checks[0].status, "pending");
+
+  // Case 2: Rewrite still leaks PII -> MUST stay blocked_privacy fail-closed
+  const stillLeakyEngine = new ScriptedLocalLlmEngine([
+    { chunks: [leakyDraft] },
+    {
+      chunks: [
+        JSON.stringify({
+          rewrites: [{ id: "c1", query: "ECB rate for Alice Mercer" }],
+        }),
+      ],
+    },
+  ]);
+  const store2 = new InMemoryOfflineDraftStore();
+  const coordinator2 = new OfflineFirstCoordinator({
+    localLlmEngine: stillLeakyEngine,
+    queueRepository: store2,
+    searchClient: { async searchPublicFact() { return []; } },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+    enablePrivacyQueryRewrite: true,
+  });
+
+  const res2 = await coordinator2.draftOffline({ turnId: "pii-recover-fail", userPrompt });
+  assert.deepEqual(res2.rewrittenPrivacyCheckIds, []);
+  assert.equal(res2.record.checks[0].allowedByPrivacyGate, false);
+  assert.equal(res2.record.checks[0].status, "blocked_privacy");
+});
+
+test("OfflineFirstCoordinator repairs partially_resolved reconciliation with empty unresolved_check_ids at runtime", async () => {
+  const draftJson = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "As of my offline knowledge, React Native 0.76 is recent; verifying online: {{check:c1}}.",
+    answer_grounding: "mixed_memory_and_checks",
+    offline_uncertainty: 0.94,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "latest stable React Native release version",
+        check_type: "version_or_api",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.94,
+      },
+    ],
+  });
+  const mismatchedRecJson = JSON.stringify({
+    schema_version: "1.0",
+    status: "partially_resolved",
+    updated_markdown:
+      "As of my offline knowledge, React Native 0.76 is recent; verifying online: {{check:c1}}.",
+    changes: [
+      {
+        check_id: "c1",
+        outcome: "premise_invalidated",
+        summary: "Off-topic encyclopedia blurb lacked version number.",
+        source_urls: ["https://en.wikipedia.org/wiki/React_Native"],
+      },
+    ],
+    unresolved_check_ids: [],
+  });
+
+  const engine = new ScriptedLocalLlmEngine([
+    { chunks: [draftJson] },
+    { chunks: [mismatchedRecJson] },
+  ]);
+  const store = new InMemoryOfflineDraftStore();
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: {
+      async searchPublicFact() {
+        return [
+          {
+            title: "React Native",
+            snippet: "React Native is an open-source UI framework by Meta.",
+            sourceUrl: "https://en.wikipedia.org/wiki/React_Native",
+          },
+        ];
+      },
+    },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  await coordinator.draftOffline({
+    turnId: "rec-repair-1",
+    userPrompt: "What's the latest version of React Native?",
+  });
+  const synced = await coordinator.syncAndReconcile({
+    turnId: "rec-repair-1",
+    isOnline: true,
+  });
+  assert.equal(synced.reconcileRepaired, true);
+  assert.equal(synced.record.reconciliation?.status, "partially_resolved");
+  assert.deepEqual(synced.record.reconciliation?.unresolved_check_ids, ["c1"]);
+  assert.deepEqual(synced.record.reconciliation?.changes, []);
+  assert.ok(synced.warnings.some((w) => w.includes("Normalized reconciliation metadata")));
+});

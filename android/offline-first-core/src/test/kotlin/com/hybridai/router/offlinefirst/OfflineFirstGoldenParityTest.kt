@@ -198,4 +198,37 @@ class OfflineFirstGoldenParityTest {
         assertTrue(diff.any { it.kind == DiffLineKind.REMOVED && "Bistro Lumiere tonight" in it.text })
         assertTrue(diff.any { it.kind == DiffLineKind.ADDED && "permanently closed" in it.text })
     }
+
+    @Test
+    fun `repairReconciliationOutput fixes leftover placeholders while keeping validateReconciliation strict`() {
+        val broken = """
+            {
+              "schema_version": "1.0",
+              "status": "partially_resolved",
+              "updated_markdown": "As of my offline knowledge, React Native 0.76 is recent; verifying online: {{check:c1}}.",
+              "changes": [{
+                "check_id": "c1",
+                "outcome": "premise_invalidated",
+                "summary": "Retrieved snippet did not contain the version.",
+                "source_urls": ["https://en.wikipedia.org/wiki/React_Native"]
+              }],
+              "unresolved_check_ids": []
+            }
+        """.trimIndent()
+
+        val strictRes = OfflineFirstContracts.validateReconciliation(broken, setOf("c1"))
+        assertTrue(!strictRes.isValid)
+
+        val repaired = OfflineFirstContracts.repairReconciliationOutput(broken, setOf("c1"))
+        assertTrue(repaired.repaired)
+        assertTrue(repaired.validation.isValid)
+        assertEquals("partially_resolved", repaired.validation.parsed?.status)
+        assertEquals(emptyList<ReconciliationChange>(), repaired.validation.parsed?.changes)
+        assertEquals(listOf("c1"), repaired.validation.parsed?.unresolvedCheckIds)
+
+        val rewrites = OfflineFirstContracts.parsePrivacyQueryRewriteResponse(
+            """{"rewrites":[{"id":"c1","query":"current ECB deposit facility rate"},{"id":"bad","query":"ignored"}]}""",
+        )
+        assertEquals(mapOf("c1" to "current ECB deposit facility rate"), rewrites)
+    }
 }

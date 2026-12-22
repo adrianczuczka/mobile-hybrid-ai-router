@@ -185,6 +185,7 @@ export function ChatScreen(): React.JSX.Element {
           ),
       }),
       calibratorProvider: () => calibratorRef.current,
+      enablePrivacyQueryRewrite: true,
     });
   }
 

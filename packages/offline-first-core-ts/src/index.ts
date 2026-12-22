@@ -11,6 +11,7 @@ export type {
   RetrievedCheckFact,
   DraftValidationResult,
   ReconciliationValidationResult,
+  ReconciliationRepairResult,
 } from "./contracts.ts";
 
 export {
@@ -23,10 +24,15 @@ export {
   RECONCILIATION_SYSTEM_PROMPT,
   OFFLINE_DRAFT_JSON_SCHEMA,
   RECONCILIATION_JSON_SCHEMA,
+  PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
+  PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
   extractPlaceholderIds,
   buildReconciliationUserPayload,
+  buildPrivacyQueryRewriteUserPayload,
+  parsePrivacyQueryRewriteResponse,
   validateOfflineDraft,
   validateReconciliation,
+  repairReconciliationOutput,
   extractPartialJsonStringField,
 } from "./contracts.ts";
 

@@ -138,6 +138,7 @@ class AppContainer internal constructor(
                     )
                 }
             },
+            enablePrivacyQueryRewrite = true,
         )
     }
 

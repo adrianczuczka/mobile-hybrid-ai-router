@@ -9,8 +9,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Pure-Kotlin contracts, validators, prompts, and JSON schemas mirroring
@@ -683,4 +686,228 @@ Required JSON keys:
             strippedThinkingWrapper = unwrapped.strippedThink,
         )
     }
+
+    /**
+     * Runtime-only cross-field repair seam for `ReconciliationResultV1`.
+     *
+     * Strictly separate from [validateReconciliation] (which remains strict for
+     * evals and GRPO rewards). Moves any `{{check:cN}}` placeholders still present
+     * in `updated_markdown` into `unresolved_check_ids` and aligns `status` without
+     * fabricating missing facts.
+     */
+    fun repairReconciliationOutput(
+        rawOutput: String,
+        expectedCheckIds: Set<String>? = null,
+    ): ReconciliationRepairResult {
+        val initial = validateReconciliation(rawOutput, expectedCheckIds)
+        if (initial.isValid) {
+            return ReconciliationRepairResult(validation = initial, repaired = false)
+        }
+
+        val unwrapped = unwrapRawJson(rawOutput)
+        val obj = try {
+            json.parseToJsonElement(unwrapped.text).jsonObject
+        } catch (_: Exception) {
+            return ReconciliationRepairResult(validation = initial, repaired = false)
+        }
+
+        val updatedMd = (obj["updated_markdown"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        if (updatedMd.isBlank()) {
+            return ReconciliationRepairResult(validation = initial, repaired = false)
+        }
+
+        val repairNotes = mutableListOf<String>()
+        val unresolvedSet = linkedSetOf<String>()
+
+        (obj["unresolved_check_ids"] as? JsonArray)?.forEach { elem ->
+            val id = (elem as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (id != null && CHECK_ID_RE.matches(id)) {
+                unresolvedSet.add(id)
+            }
+        }
+
+        for (placeholderId in extractPlaceholderIds(updatedMd)) {
+            if (CHECK_ID_RE.matches(placeholderId) && unresolvedSet.add(placeholderId)) {
+                repairNotes.add("Moved leftover placeholder '$placeholderId' into unresolved_check_ids.")
+            }
+        }
+
+        val cleanChanges = mutableListOf<ReconciliationChange>()
+        val seenChangeIds = mutableSetOf<String>()
+        (obj["changes"] as? JsonArray)?.forEach { item ->
+            val cObj = item as? JsonObject ?: return@forEach
+            val checkId = (cObj["check_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            val outcome = (cObj["outcome"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            val summary = (cObj["summary"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            if (!CHECK_ID_RE.matches(checkId) || outcome !in ALLOWED_CHANGE_OUTCOMES) return@forEach
+            if (summary.isEmpty() || summary.length > 300) return@forEach
+            if (checkId in unresolvedSet) {
+                repairNotes.add("Removed unresolved check '$checkId' from changes array.")
+                return@forEach
+            }
+            if (!seenChangeIds.add(checkId)) return@forEach
+            val urls = mutableListOf<String>()
+            (cObj["source_urls"] as? JsonArray)?.forEach { uElem ->
+                val u = (uElem as? JsonPrimitive)?.takeIf { it.isString }?.content
+                if (u != null && isValidHttpUri(u)) {
+                    urls.add(u)
+                }
+            }
+            cleanChanges.add(
+                ReconciliationChange(
+                    checkId = checkId,
+                    outcome = outcome,
+                    summary = summary,
+                    sourceUrls = urls,
+                ),
+            )
+        }
+
+        if (expectedCheckIds != null) {
+            for (expectedId in expectedCheckIds.sorted()) {
+                if (expectedId !in seenChangeIds && expectedId !in unresolvedSet) {
+                    unresolvedSet.add(expectedId)
+                    repairNotes.add("Marked unaccounted check '$expectedId' as unresolved.")
+                }
+            }
+        }
+
+        val rawStatus = (obj["status"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+        val hasPremiseInvalidated = cleanChanges.any { it.outcome == "premise_invalidated" }
+        val status = when {
+            unresolvedSet.isNotEmpty() -> {
+                if (rawStatus != "partially_resolved") {
+                    repairNotes.add("Adjusted status '${rawStatus.ifEmpty { "missing" }}' -> 'partially_resolved'.")
+                }
+                "partially_resolved"
+            }
+            hasPremiseInvalidated -> {
+                if (rawStatus != "rewritten_premise_changed") {
+                    repairNotes.add("Adjusted status '${rawStatus.ifEmpty { "missing" }}' -> 'rewritten_premise_changed'.")
+                }
+                "rewritten_premise_changed"
+            }
+            rawStatus in setOf("verified_no_changes", "updated_slots", "rewritten_premise_changed") -> rawStatus
+            else -> {
+                repairNotes.add("Adjusted status '${rawStatus.ifEmpty { "missing" }}' -> 'updated_slots'.")
+                "updated_slots"
+            }
+        }
+
+        val repairedJson = buildJsonObject {
+            put("schema_version", "1.0")
+            put("status", status)
+            put("updated_markdown", updatedMd)
+            putJsonArray("changes") {
+                for (ch in cleanChanges) {
+                    add(
+                        buildJsonObject {
+                            put("check_id", ch.checkId)
+                            put("outcome", ch.outcome)
+                            put("summary", ch.summary)
+                            putJsonArray("source_urls") {
+                                for (u in ch.sourceUrls) add(JsonPrimitive(u))
+                            }
+                        },
+                    )
+                }
+            }
+            putJsonArray("unresolved_check_ids") {
+                for (id in unresolvedSet.sorted()) add(JsonPrimitive(id))
+            }
+        }.toString()
+
+        val revalidated = validateReconciliation(repairedJson, expectedCheckIds)
+        return if (revalidated.isValid && revalidated.parsed != null) {
+            ReconciliationRepairResult(
+                validation = revalidated.copy(
+                    usedMarkdownFence = unwrapped.usedFence,
+                    strippedThinkingWrapper = unwrapped.strippedThink,
+                ),
+                repaired = true,
+                repairNotes = repairNotes,
+            )
+        } else {
+            ReconciliationRepairResult(validation = initial, repaired = false)
+        }
+    }
+
+    const val PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT: String = """You are blinding web search queries on-device so zero personal or private details leave the phone.
+Return ONLY a valid JSON object matching {"rewrites": [{"id": "c1", "query": "..."}]}.
+
+Rules:
+1. Rewrite ONLY the blocked check IDs listed in blocked_checks.
+2. Remove ALL personal or private details (people's names, emails, phone numbers, addresses, IBANs, order/invoice/account IDs, internal project or company names).
+3. Keep the public factual lookup concise and specific (3 to 120 characters) so a public web search can still answer the underlying fact.
+4. Never include any private entity from the original prompt in the rewritten query."""
+
+    const val PRIVACY_QUERY_REWRITE_JSON_SCHEMA: String = """{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rewrites"],
+  "properties": {
+    "rewrites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "query"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^c[0-9]+$"},
+          "query": {"type": "string", "minLength": 3, "maxLength": 240}
+        }
+      }
+    }
+  }
+}"""
+
+    fun buildPrivacyQueryRewriteUserPayload(
+        originalUserPrompt: String,
+        blockedChecks: List<PendingCheck>,
+        blockReasonsById: Map<String, List<String>>,
+    ): String = buildJsonObject {
+        put("original_user_prompt", originalUserPrompt)
+        putJsonArray("blocked_checks") {
+            for (c in blockedChecks) {
+                add(
+                    buildJsonObject {
+                        put("id", c.id)
+                        put("original_query", c.query)
+                        put("check_type", c.checkType)
+                        putJsonArray("block_reasons") {
+                            for (reason in blockReasonsById[c.id].orEmpty()) {
+                                add(JsonPrimitive(reason))
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }.toString()
+
+    fun parsePrivacyQueryRewriteResponse(rawOutput: String): Map<String, String> {
+        val unwrapped = unwrapRawJson(rawOutput)
+        val obj = try {
+            json.parseToJsonElement(unwrapped.text).jsonObject
+        } catch (_: Exception) {
+            return emptyMap()
+        }
+        val arr = obj["rewrites"] as? JsonArray ?: return emptyMap()
+        val out = linkedMapOf<String, String>()
+        for (elem in arr) {
+            val item = elem as? JsonObject ?: continue
+            val id = (item["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            val query = (item["query"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            if (CHECK_ID_RE.matches(id) && query.length in 3..240) {
+                out[id] = query
+            }
+        }
+        return out
+    }
 }
+
+data class ReconciliationRepairResult(
+    val validation: ReconciliationValidationResult,
+    val repaired: Boolean,
+    val repairNotes: List<String> = emptyList(),
+)

@@ -86,6 +86,12 @@ export interface ReconciliationValidationResult {
   strippedThinkingWrapper: boolean;
 }
 
+export interface ReconciliationRepairResult {
+  validation: ReconciliationValidationResult;
+  repaired: boolean;
+  repairNotes: string[];
+}
+
 export const ALLOWED_GROUNDING = new Set<string>([
   "user_text_only",
   "deferred_to_checks",
@@ -800,6 +806,225 @@ export function validateReconciliation(
     usedMarkdownFence: unwrapped.usedFence,
     strippedThinkingWrapper: unwrapped.strippedThink,
   };
+}
+
+/**
+ * Runtime-only cross-field repair seam for `ReconciliationResultV1`.
+ *
+ * Strictly separate from `validateReconciliation` (which MUST remain strict for
+ * evals and GRPO rewards). Repairs only cross-field metadata mismatches while
+ * staying 100% faithful to `updated_markdown` – any `{{check:cN}}` placeholder
+ * left in `updated_markdown` is moved into `unresolved_check_ids` and removed
+ * from `changes`, never fabricated.
+ */
+export function repairReconciliationOutput(
+  rawOutput: string,
+  expectedCheckIds?: Set<string> | null,
+): ReconciliationRepairResult {
+  const initial = validateReconciliation(rawOutput, expectedCheckIds);
+  if (initial.isValid) {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+
+  const unwrapped = unwrapRawJson(rawOutput);
+  let parsedObj: unknown;
+  try {
+    parsedObj = JSON.parse(unwrapped.text);
+  } catch {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+  if (typeof parsedObj !== "object" || parsedObj === null || Array.isArray(parsedObj)) {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+
+  const obj = parsedObj as Record<string, unknown>;
+  const updatedMd = typeof obj.updated_markdown === "string" ? obj.updated_markdown : "";
+  if (updatedMd.trim().length === 0) {
+    return { validation: initial, repaired: false, repairNotes: [] };
+  }
+
+  const repairNotes: string[] = [];
+  const unresolvedSet = new Set<string>();
+
+  if (Array.isArray(obj.unresolved_check_ids)) {
+    for (const item of obj.unresolved_check_ids) {
+      if (typeof item === "string" && CHECK_ID_RE.test(item)) {
+        unresolvedSet.add(item);
+      }
+    }
+  }
+
+  // Any {{check:cN}} still sitting in updated_markdown is provably unresolved.
+  for (const placeholderId of extractPlaceholderIds(updatedMd)) {
+    if (CHECK_ID_RE.test(placeholderId) && !unresolvedSet.has(placeholderId)) {
+      unresolvedSet.add(placeholderId);
+      repairNotes.push(`Moved leftover placeholder '${placeholderId}' into unresolved_check_ids.`);
+    }
+  }
+
+  const cleanChanges: ReconciliationChange[] = [];
+  const seenChangeIds = new Set<string>();
+  if (Array.isArray(obj.changes)) {
+    for (const item of obj.changes) {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+      const c = item as Record<string, unknown>;
+      const checkId = typeof c.check_id === "string" ? c.check_id : "";
+      const outcome = typeof c.outcome === "string" ? c.outcome : "";
+      const summary = typeof c.summary === "string" ? c.summary.trim() : "";
+      if (!CHECK_ID_RE.test(checkId) || !ALLOWED_CHANGE_OUTCOMES.has(outcome)) continue;
+      if (summary.length === 0 || summary.length > 300) continue;
+      if (unresolvedSet.has(checkId)) {
+        repairNotes.push(`Removed unresolved check '${checkId}' from changes array.`);
+        continue;
+      }
+      if (seenChangeIds.has(checkId)) continue;
+      seenChangeIds.add(checkId);
+      const urls: string[] = [];
+      if (Array.isArray(c.source_urls)) {
+        for (const u of c.source_urls) {
+          if (typeof u === "string" && isValidHttpUri(u)) {
+            urls.push(u);
+          }
+        }
+      }
+      cleanChanges.push({
+        check_id: checkId,
+        outcome: outcome as ChangeOutcome,
+        summary,
+        source_urls: urls,
+      });
+    }
+  }
+
+  if (expectedCheckIds) {
+    for (const expectedId of [...expectedCheckIds].sort()) {
+      if (!seenChangeIds.has(expectedId) && !unresolvedSet.has(expectedId)) {
+        unresolvedSet.add(expectedId);
+        repairNotes.push(`Marked unaccounted check '${expectedId}' as unresolved.`);
+      }
+    }
+  }
+
+  const rawStatus = typeof obj.status === "string" ? obj.status : "";
+  const hasPremiseInvalidated = cleanChanges.some((c) => c.outcome === "premise_invalidated");
+  let status: ReconciliationStatus;
+  if (unresolvedSet.size > 0) {
+    status = "partially_resolved";
+    if (rawStatus !== "partially_resolved") {
+      repairNotes.push(`Adjusted status '${rawStatus || "missing"}' -> 'partially_resolved'.`);
+    }
+  } else if (hasPremiseInvalidated) {
+    status = "rewritten_premise_changed";
+    if (rawStatus !== "rewritten_premise_changed") {
+      repairNotes.push(`Adjusted status '${rawStatus || "missing"}' -> 'rewritten_premise_changed'.`);
+    }
+  } else if (
+    rawStatus === "verified_no_changes" ||
+    rawStatus === "updated_slots" ||
+    rawStatus === "rewritten_premise_changed"
+  ) {
+    status = rawStatus;
+  } else {
+    status = "updated_slots";
+    repairNotes.push(`Adjusted status '${rawStatus || "missing"}' -> 'updated_slots'.`);
+  }
+
+  const repairedPayload: ReconciliationResult = {
+    schema_version: "1.0",
+    status,
+    updated_markdown: updatedMd,
+    changes: cleanChanges,
+    unresolved_check_ids: [...unresolvedSet].sort(),
+  };
+
+  const revalidated = validateReconciliation(JSON.stringify(repairedPayload), expectedCheckIds);
+  if (revalidated.isValid && revalidated.parsed) {
+    return {
+      validation: {
+        ...revalidated,
+        usedMarkdownFence: unwrapped.usedFence,
+        strippedThinkingWrapper: unwrapped.strippedThink,
+      },
+      repaired: true,
+      repairNotes,
+    };
+  }
+  return { validation: initial, repaired: false, repairNotes: [] };
+}
+
+export const PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT = `You are blinding web search queries on-device so zero personal or private details leave the phone.
+Return ONLY a valid JSON object matching {"rewrites": [{"id": "c1", "query": "..."}]}.
+
+Rules:
+1. Rewrite ONLY the blocked check IDs listed in blocked_checks.
+2. Remove ALL personal or private details (people's names, emails, phone numbers, addresses, IBANs, order/invoice/account IDs, internal project or company names).
+3. Keep the public factual lookup concise and specific (3 to 120 characters) so a public web search can still answer the underlying fact.
+4. Never include any private entity from the original prompt in the rewritten query.`;
+
+export const PRIVACY_QUERY_REWRITE_JSON_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: ["rewrites"],
+  properties: {
+    rewrites: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "query"],
+        properties: {
+          id: { type: "string", pattern: "^c[0-9]+$" },
+          query: { type: "string", minLength: 3, maxLength: 240 },
+        },
+      },
+    },
+  },
+});
+
+export function buildPrivacyQueryRewriteUserPayload(
+  originalUserPrompt: string,
+  blockedChecks: readonly PendingCheck[],
+  blockReasonsById: Readonly<Record<string, readonly string[]>>,
+): string {
+  return JSON.stringify({
+    original_user_prompt: originalUserPrompt,
+    blocked_checks: blockedChecks.map((c) => ({
+      id: c.id,
+      original_query: c.query,
+      check_type: c.check_type,
+      block_reasons: blockReasonsById[c.id] ?? [],
+    })),
+  });
+}
+
+export function parsePrivacyQueryRewriteResponse(
+  rawOutput: string,
+): Record<string, string> {
+  const unwrapped = unwrapRawJson(rawOutput);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(unwrapped.text);
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return {};
+  }
+  const rewrites = (parsed as Record<string, unknown>).rewrites;
+  if (!Array.isArray(rewrites)) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const item of rewrites) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === "string" ? obj.id.trim() : "";
+    const query = typeof obj.query === "string" ? obj.query.trim() : "";
+    if (CHECK_ID_RE.test(id) && query.length >= 3 && query.length <= 240) {
+      out[id] = query;
+    }
+  }
+  return out;
 }
 
 /**

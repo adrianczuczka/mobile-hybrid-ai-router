@@ -1,14 +1,18 @@
 import {
   DRAFT_SYSTEM_PROMPT,
   OFFLINE_DRAFT_JSON_SCHEMA,
+  PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
+  PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
   RECONCILIATION_JSON_SCHEMA,
   RECONCILIATION_SYSTEM_PROMPT,
   buildLineDiff,
+  buildPrivacyQueryRewriteUserPayload,
   buildReconciliationUserPayload,
   extractPartialJsonStringField,
   gatePendingChecks,
+  parsePrivacyQueryRewriteResponse,
+  repairReconciliationOutput,
   validateOfflineDraft,
-  validateReconciliation,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type {
   CalibrationAction,
@@ -16,6 +20,8 @@ import type {
   DiffLine,
   OfflineDraftResponse,
   OfflineUncertaintyCalibrator,
+  PendingCheck,
+  PrivacyGateOutcome,
   RetrievedCheckFact,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type { LocalLlmEngine, LocalStreamEvent } from "../engine/LocalLlmEngine.ts";
@@ -36,6 +42,8 @@ export interface OfflineFirstTurnResult {
   ttftMs: number | null;
   tokenCount: number | null;
   decodeTokensPerSec: number | null;
+  reconcileRepaired?: boolean;
+  rewrittenPrivacyCheckIds?: string[];
 }
 
 export interface DraftOfflineOptions {
@@ -61,6 +69,13 @@ export interface OfflineFirstCoordinatorOptions {
   calibratorProvider: () => OfflineUncertaintyCalibrator | null;
   nowMs?: () => number;
   wallClockMs?: () => number;
+  /**
+   * When enabled, performs at most ONE local on-device LLM rewrite for any
+   * pending check blocked by the Privacy Firewall, then re-runs the exact same
+   * fail-closed gate on the rewritten query. Off by default for deterministic
+   * single-turn unit tests; enabled in production mobile apps.
+   */
+  enablePrivacyQueryRewrite?: boolean;
 }
 
 function defaultNowMs(): number {
@@ -90,6 +105,7 @@ export class OfflineFirstCoordinator {
   private readonly calibratorProvider: () => OfflineUncertaintyCalibrator | null;
   private readonly nowMs: () => number;
   private readonly wallClockMs: () => number;
+  private readonly enablePrivacyQueryRewrite: boolean;
 
   constructor(options: OfflineFirstCoordinatorOptions) {
     this.localLlmEngine = options.localLlmEngine;
@@ -98,6 +114,7 @@ export class OfflineFirstCoordinator {
     this.calibratorProvider = options.calibratorProvider;
     this.nowMs = options.nowMs ?? defaultNowMs;
     this.wallClockMs = options.wallClockMs ?? Date.now;
+    this.enablePrivacyQueryRewrite = options.enablePrivacyQueryRewrite ?? false;
   }
 
   getLocalLlmEngine(): LocalLlmEngine {
@@ -196,7 +213,7 @@ export class OfflineFirstCoordinator {
       const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
       throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
     }
-    const draft = validation.parsed;
+    let draft = validation.parsed;
 
     onStage?.("Scoring calibrated uncertainty & privacy firewall...");
     const calDecision = this.scoreWithCalibrator(
@@ -205,7 +222,27 @@ export class OfflineFirstCoordinator {
       stream.maxEntropy,
       stream.prefix8Entropy,
     );
-    const gateOutcome = gatePendingChecks(draft.pending_checks, userPrompt);
+    let gateOutcome = gatePendingChecks(draft.pending_checks, userPrompt);
+    const rewrittenPrivacyCheckIds: string[] = [];
+
+    if (
+      this.enablePrivacyQueryRewrite &&
+      gateOutcome.report.blockedCheckIds.length > 0
+    ) {
+      onStage?.("Blinding private search query locally on-device...");
+      const recovery = await this.tryRewriteBlockedChecks(
+        engine,
+        userPrompt,
+        draft.pending_checks,
+        gateOutcome,
+      );
+      if (recovery.rewrittenIds.length > 0) {
+        draft = { ...draft, pending_checks: recovery.updatedChecks };
+        gateOutcome = recovery.finalGateOutcome;
+        rewrittenPrivacyCheckIds.push(...recovery.rewrittenIds);
+      }
+    }
+
     const storedChecks = buildStoredChecks(draft.pending_checks, gateOutcome);
 
     let status: OfflineDraftStatus;
@@ -223,6 +260,11 @@ export class OfflineFirstCoordinator {
       warnings.push(
         `Calibrated uncertainty is elevated (${pct}%, action=${calDecision.action}); ` +
           "treat this local answer as unverified until checked online.",
+      );
+    }
+    if (rewrittenPrivacyCheckIds.length > 0) {
+      warnings.push(
+        `Privacy Firewall safely blinded query locally for: ${rewrittenPrivacyCheckIds.join(", ")}.`,
       );
     }
     if (gateOutcome.report.blockedCheckIds.length > 0) {
@@ -257,6 +299,7 @@ export class OfflineFirstCoordinator {
       ttftMs: stream.completedTtftMs,
       tokenCount: stream.completedTokens ?? stream.streamedTokens,
       decodeTokensPerSec: stream.completedTokPerSec,
+      rewrittenPrivacyCheckIds,
     };
   }
 
@@ -515,11 +558,17 @@ export class OfflineFirstCoordinator {
 
     const reconcileLatencyMs = Math.max(0.1, this.nowMs() - startMs);
     const expectedIds = new Set(existing.draft.pending_checks.map((c) => c.id));
-    const recValidation = validateReconciliation(rawOutput, expectedIds);
+    const repairResult = repairReconciliationOutput(rawOutput, expectedIds);
+    const recValidation = repairResult.validation;
     if (!recValidation.parsed) {
       const reasons = [...recValidation.schemaErrors, ...recValidation.semanticErrors].join("; ");
       throw new Error(
         `Reconciliation output failed ReconciliationResultV1 validation: ${reasons}`,
+      );
+    }
+    if (repairResult.repaired && repairResult.repairNotes.length > 0) {
+      warnings.push(
+        `Normalized reconciliation metadata (${repairResult.repairNotes.join(" ")})`,
       );
     }
     const reconciliation = recValidation.parsed;
@@ -555,6 +604,7 @@ export class OfflineFirstCoordinator {
       ttftMs: recStream.ttftMs,
       tokenCount: recStream.tokens ?? recStream.streamedTokens,
       decodeTokensPerSec: recStream.tokPerSec,
+      reconcileRepaired: repairResult.repaired,
     };
   }
 
@@ -577,6 +627,102 @@ export class OfflineFirstCoordinator {
 
   async deleteDraft(turnId: string): Promise<void> {
     await this.queueRepository.deleteDraft(turnId);
+  }
+
+  private async tryRewriteBlockedChecks(
+    engine: LocalLlmEngine,
+    userPrompt: string,
+    originalChecks: readonly PendingCheck[],
+    initialGate: PrivacyGateOutcome,
+  ): Promise<{
+    updatedChecks: PendingCheck[];
+    finalGateOutcome: PrivacyGateOutcome;
+    rewrittenIds: string[];
+  }> {
+    const blockedIdSet = new Set(initialGate.report.blockedCheckIds);
+    const blockedChecks = originalChecks.filter((c) => blockedIdSet.has(c.id));
+    if (blockedChecks.length === 0) {
+      return {
+        updatedChecks: [...originalChecks],
+        finalGateOutcome: initialGate,
+        rewrittenIds: [],
+      };
+    }
+
+    const blockReasonsById: Record<string, string[]> = {};
+    for (const v of initialGate.report.violations) {
+      if (!blockedIdSet.has(v.checkId)) continue;
+      const list = blockReasonsById[v.checkId] ?? [];
+      const label = `${v.rule}: ${v.detail}`;
+      if (!list.includes(label)) list.push(label);
+      blockReasonsById[v.checkId] = list;
+    }
+
+    let rawRewrite: string | null = null;
+    try {
+      await engine.generateConstrainedStream(
+        {
+          prompt: buildPrivacyQueryRewriteUserPayload(
+            userPrompt,
+            blockedChecks,
+            blockReasonsById,
+          ),
+          systemPrompt: PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
+          maxTokens: 256,
+          jsonSchema: PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
+          disableThinking: true,
+        },
+        (event: LocalStreamEvent) => {
+          if (event.type === "completed") {
+            rawRewrite = event.fullText;
+          }
+        },
+      );
+    } catch {
+      return {
+        updatedChecks: [...originalChecks],
+        finalGateOutcome: initialGate,
+        rewrittenIds: [],
+      };
+    }
+
+    if (!rawRewrite) {
+      return {
+        updatedChecks: [...originalChecks],
+        finalGateOutcome: initialGate,
+        rewrittenIds: [],
+      };
+    }
+
+    const rewrites = parsePrivacyQueryRewriteResponse(rawRewrite);
+    const rewrittenIds: string[] = [];
+    const updatedChecks = originalChecks.map((check) => {
+      if (!blockedIdSet.has(check.id)) return check;
+      const candidateQuery = rewrites[check.id];
+      if (!candidateQuery || candidateQuery === check.query) return check;
+      const candidateCheck: PendingCheck = { ...check, query: candidateQuery };
+      // Fail-closed re-gate: accept ONLY if the exact same privacy gate passes.
+      const reGate = gatePendingChecks([candidateCheck], userPrompt);
+      if (reGate.allowedChecks.length === 1) {
+        rewrittenIds.push(check.id);
+        return candidateCheck;
+      }
+      return check;
+    });
+
+    if (rewrittenIds.length === 0) {
+      return {
+        updatedChecks: [...originalChecks],
+        finalGateOutcome: initialGate,
+        rewrittenIds: [],
+      };
+    }
+
+    return {
+      updatedChecks,
+      finalGateOutcome: gatePendingChecks(updatedChecks, userPrompt),
+      rewrittenIds,
+    };
   }
 
   private scoreWithCalibrator(

@@ -7,6 +7,8 @@ import com.hybridai.router.offlinefirst.OfflineDraftResponse
 import com.hybridai.router.offlinefirst.OfflineFirstContracts
 import com.hybridai.router.offlinefirst.OfflinePrivacyGate
 import com.hybridai.router.offlinefirst.OfflineUncertaintyCalibrator
+import com.hybridai.router.offlinefirst.PendingCheck
+import com.hybridai.router.offlinefirst.PrivacyGateOutcome
 import com.hybridai.router.offlinefirst.RetrievedCheckFact
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LocalLlmEngine
@@ -22,6 +24,8 @@ data class OfflineFirstTurnResult(
     val ttftMs: Double? = null,
     val tokenCount: Int? = null,
     val decodeTokensPerSec: Double? = null,
+    val reconcileRepaired: Boolean = false,
+    val rewrittenPrivacyCheckIds: List<String> = emptyList(),
 )
 
 /**
@@ -42,6 +46,7 @@ class OfflineFirstCoordinator(
     private val clock: MonotonicClock = SystemMonotonicClock,
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val onPendingChecksQueued: () -> Unit = {},
+    private val enablePrivacyQueryRewrite: Boolean = false,
 ) {
 
     suspend fun draftOffline(
@@ -115,7 +120,7 @@ class OfflineFirstCoordinator(
 
         val draftLatencyMs = ((clock.elapsedRealtimeNanos() - startNanos).coerceAtLeast(1L)) / 1_000_000.0
         val validation = OfflineFirstContracts.validateOfflineDraft(rawOutput)
-        val draft = validation.parsed ?: throw IllegalStateException(
+        var draft = validation.parsed ?: throw IllegalStateException(
             "Model output did not match OfflineDraftV1 contract: " +
                 (validation.schemaErrors + validation.semanticErrors).joinToString("; "),
         )
@@ -127,10 +132,24 @@ class OfflineFirstCoordinator(
             maxEntropy = maxEntropy,
             prefix8Entropy = prefix8Entropy,
         )
-        val gateOutcome = OfflinePrivacyGate.gatePendingChecks(
+        var gateOutcome = OfflinePrivacyGate.gatePendingChecks(
             pendingChecks = draft.pendingChecks,
             userPrompt = userPrompt,
         )
+        val rewrittenPrivacyCheckIds = mutableListOf<String>()
+        if (enablePrivacyQueryRewrite && gateOutcome.report.blockedCheckIds.isNotEmpty()) {
+            onStage("Blinding private search query locally on-device...")
+            val (updatedChecks, finalGate, rewrittenIds) = tryRewriteBlockedChecks(
+                userPrompt = userPrompt,
+                originalChecks = draft.pendingChecks,
+                initialGate = gateOutcome,
+            )
+            if (rewrittenIds.isNotEmpty()) {
+                draft = draft.copy(pendingChecks = updatedChecks)
+                gateOutcome = finalGate
+                rewrittenPrivacyCheckIds.addAll(rewrittenIds)
+            }
+        }
         val storedChecks = SqliteOfflineDraftQueueStore.buildStoredChecks(
             pendingChecks = draft.pendingChecks,
             gateOutcome = gateOutcome,
@@ -148,6 +167,12 @@ class OfflineFirstCoordinator(
                 add(
                     "Calibrated uncertainty is elevated ($pct%, action=${calDecision.action}); " +
                         "treat this local answer as unverified until checked online.",
+                )
+            }
+            if (rewrittenPrivacyCheckIds.isNotEmpty()) {
+                add(
+                    "Privacy Firewall safely blinded query locally for: " +
+                        rewrittenPrivacyCheckIds.joinToString(", ") + ".",
                 )
             }
             if (gateOutcome.report.blockedCheckIds.isNotEmpty()) {
@@ -183,6 +208,7 @@ class OfflineFirstCoordinator(
             ttftMs = completedTtftMs,
             tokenCount = completedTokens ?: streamedTokens,
             decodeTokensPerSec = completedTokPerSec,
+            rewrittenPrivacyCheckIds = rewrittenPrivacyCheckIds,
         )
     }
 
@@ -441,14 +467,20 @@ class OfflineFirstCoordinator(
             ?: throw IOException("Local model returned an empty reconciliation response.")
 
         val reconcileLatencyMs = ((clock.elapsedRealtimeNanos() - startNanos).coerceAtLeast(1L)) / 1_000_000.0
-        val recValidation = OfflineFirstContracts.validateReconciliation(
+        val repairResult = OfflineFirstContracts.repairReconciliationOutput(
             rawOutput = rawOutput,
             expectedCheckIds = existing.draft.pendingChecks.map { it.id }.toSet(),
         )
+        val recValidation = repairResult.validation
         val reconciliation = recValidation.parsed ?: throw IllegalStateException(
             "Reconciliation output failed ReconciliationResultV1 validation: " +
                 (recValidation.schemaErrors + recValidation.semanticErrors).joinToString("; "),
         )
+        if (repairResult.repaired && repairResult.repairNotes.isNotEmpty()) {
+            warnings.add(
+                "Normalized reconciliation metadata (${repairResult.repairNotes.joinToString(" ")})",
+            )
+        }
 
         val nextStatus = when (reconciliation.status) {
             "rewritten_premise_changed" -> OfflineDraftStatus.RECONCILED_PREMISE_FLIP
@@ -478,6 +510,7 @@ class OfflineFirstCoordinator(
             ttftMs = recTtftMs,
             tokenCount = recTokens ?: recStreamedTokens,
             decodeTokensPerSec = recTokPerSec,
+            reconcileRepaired = repairResult.repaired,
         )
     }
 
@@ -491,6 +524,75 @@ class OfflineFirstCoordinator(
 
     fun deleteDraft(turnId: String) {
         queueRepository.deleteDraft(turnId)
+    }
+
+    private suspend fun tryRewriteBlockedChecks(
+        userPrompt: String,
+        originalChecks: List<PendingCheck>,
+        initialGate: PrivacyGateOutcome,
+    ): Triple<List<PendingCheck>, PrivacyGateOutcome, List<String>> {
+        val blockedIdSet = initialGate.report.blockedCheckIds.toSet()
+        val blockedChecks = originalChecks.filter { it.id in blockedIdSet }
+        if (blockedChecks.isEmpty()) {
+            return Triple(originalChecks, initialGate, emptyList())
+        }
+
+        val blockReasonsById = blockedIdSet.associateWith { cid ->
+            initialGate.report.violations
+                .filter { it.checkId == cid }
+                .map { "${it.rule}: ${it.detail}" }
+                .distinct()
+        }
+
+        var rawRewrite: String? = null
+        runCatching {
+            localLlmEngine.generateConstrainedStream(
+                prompt = OfflineFirstContracts.buildPrivacyQueryRewriteUserPayload(
+                    originalUserPrompt = userPrompt,
+                    blockedChecks = blockedChecks,
+                    blockReasonsById = blockReasonsById,
+                ),
+                systemPrompt = OfflineFirstContracts.PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
+                maxTokens = 256,
+                jsonSchema = OfflineFirstContracts.PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
+                disableThinking = true,
+            ).collect { event ->
+                if (event is LocalStreamEvent.Completed) {
+                    rawRewrite = event.fullText
+                }
+            }
+        }
+
+        val rewriteText = rawRewrite?.takeIf { it.isNotBlank() }
+            ?: return Triple(originalChecks, initialGate, emptyList())
+
+        val rewrites = OfflineFirstContracts.parsePrivacyQueryRewriteResponse(rewriteText)
+        val rewrittenIds = mutableListOf<String>()
+        val updatedChecks = originalChecks.map { check ->
+            if (check.id !in blockedIdSet) return@map check
+            val candidateQuery = rewrites[check.id]
+            if (candidateQuery.isNullOrBlank() || candidateQuery == check.query) return@map check
+            val candidateCheck = check.copy(query = candidateQuery)
+            val reGate = OfflinePrivacyGate.gatePendingChecks(
+                pendingChecks = listOf(candidateCheck),
+                userPrompt = userPrompt,
+            )
+            if (reGate.allowedChecks.size == 1) {
+                rewrittenIds.add(check.id)
+                candidateCheck
+            } else {
+                check
+            }
+        }
+
+        if (rewrittenIds.isEmpty()) {
+            return Triple(originalChecks, initialGate, emptyList())
+        }
+        return Triple(
+            updatedChecks,
+            OfflinePrivacyGate.gatePendingChecks(updatedChecks, userPrompt),
+            rewrittenIds,
+        )
     }
 
     private fun scoreWithCalibrator(
