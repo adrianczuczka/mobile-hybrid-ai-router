@@ -26,12 +26,10 @@ from tests.e2e.harness import (
     RouterCoreAdapter,
     extract_route_fields,
     load_json,
-    make_device_context,
     parse_junit_xml_dir,
     require_path,
     validate_json_with_schema,
 )
-
 
 # =============================================================================
 # Feature F1: Hybrid On-Device + Cloud Query Routing (6 tests)
@@ -367,7 +365,9 @@ def test_f02_android_toolchain_versions_match_sdk35_kotlin24_gradle813(
 ) -> None:
     gradle_runner.ensure_full_android_verification()
     info = android_static_inspector.check_toolchain_versions()
-    assert "gradle-8.13-" in info["gradle_wrapper"], "Gradle wrapper must pin version 8.13"
+    assert "gradle-8.14.9-" in info["gradle_wrapper"], (
+        "Gradle wrapper must pin patched version 8.14.9 (GHSA-586q-8676-p43g)"
+    )
     assert "8.13.2" in info["combined_gradle"], "AGP must pin 8.13.2"
     assert "2.4.21" in info["combined_gradle"], "Kotlin must pin 2.4.21"
     assert "35.0.0" in info["combined_gradle"], "buildToolsVersion must pin 35.0.0"
