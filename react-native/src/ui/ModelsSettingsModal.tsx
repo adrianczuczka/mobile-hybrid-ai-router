@@ -130,7 +130,7 @@ export function ModelsSettingsModal({
     >
       <KeyboardAvoidingView
         style={styles.modalRoot}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior="padding"
       >
         <ModalBackdrop
           onPress={onClose}

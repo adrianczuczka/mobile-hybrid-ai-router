@@ -1058,7 +1058,7 @@ export function ChatScreen(): React.JSX.Element {
 
       <KeyboardAvoidingView
         style={styles.flexOne}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior="padding"
       >
         {/* Main conversation canvas or calm empty state */}
         {turns.length === 0 ? (
@@ -1104,6 +1104,8 @@ export function ChatScreen(): React.JSX.Element {
             data={turns}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
             ItemSeparatorComponent={() => <View style={styles.turnSeparator} />}
             onContentSizeChange={() => {
               listRef.current?.scrollToEnd({ animated: true });
@@ -1153,6 +1155,7 @@ export function ChatScreen(): React.JSX.Element {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.suggestionsRow}
             style={styles.suggestionsScroll}
           >
