@@ -5,14 +5,13 @@
  */
 import React, { useEffect, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Linking,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppButton,
@@ -156,6 +155,7 @@ export function MessageDetailsModal({
       <KeyboardAvoidingView
         style={styles.modalRoot}
         behavior="padding"
+        automaticOffset
       >
         <ModalBackdrop
           onPress={onClose}

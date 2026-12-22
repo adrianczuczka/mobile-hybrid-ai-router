@@ -4,6 +4,7 @@
 import React from "react";
 import { useColorScheme } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ui/ChatScreen";
 
@@ -12,8 +13,10 @@ export default function App(): React.JSX.Element {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
-      <ChatScreen />
+      <KeyboardProvider>
+        <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
+        <ChatScreen />
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }

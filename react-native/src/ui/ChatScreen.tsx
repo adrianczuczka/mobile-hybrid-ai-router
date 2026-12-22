@@ -10,7 +10,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AppState,
   FlatList,
-  KeyboardAvoidingView,
   PermissionsAndroid,
   Platform,
   ScrollView,
@@ -18,6 +17,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
@@ -1059,6 +1059,7 @@ export function ChatScreen(): React.JSX.Element {
       <KeyboardAvoidingView
         style={styles.flexOne}
         behavior="padding"
+        automaticOffset
       >
         {/* Main conversation canvas or calm empty state */}
         {turns.length === 0 ? (

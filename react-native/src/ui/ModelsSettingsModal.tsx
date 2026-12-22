@@ -6,7 +6,6 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
@@ -14,6 +13,7 @@ import {
   Switch,
   View,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { ModelCatalog, type EngineState } from "../engine/LocalLlmEngine";
@@ -131,6 +131,7 @@ export function ModelsSettingsModal({
       <KeyboardAvoidingView
         style={styles.modalRoot}
         behavior="padding"
+        automaticOffset
       >
         <ModalBackdrop
           onPress={onClose}
