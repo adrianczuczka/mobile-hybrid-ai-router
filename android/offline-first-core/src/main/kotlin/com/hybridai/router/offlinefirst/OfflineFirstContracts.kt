@@ -332,6 +332,60 @@ Required JSON keys:
   }
 }"""
 
+    const val ONLINE_SYNTHESIS_SYSTEM_PROMPT: String = """You are a helpful, accurate assistant answering the user's question directly using freshly retrieved web facts.
+
+Rules:
+1. Answer the user's prompt directly in clear, natural Markdown (do NOT output JSON, code fences around your answer, or prefixes like "Checked online:" / "Offline draft:").
+2. Preserve all private user details (names, IDs, amounts, constraints) from the user prompt.
+3. Ground every live or external claim strictly in the provided retrieved_facts. Never invent a version number, rate, price, or date that is not present in retrieved_facts.
+4. If retrieved_facts does not actually contain the specific requested fact (for example, an off-topic snippet or failed lookup), state plainly that live search did not confirm the exact answer instead of guessing."""
+
+    const val OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA: String = """{
+  "anyOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "answer_grounding", "offline_uncertainty", "pending_checks", "draft_markdown"],
+      "properties": {
+        "schema_version": {"type": "string", "enum": ["1.0"]},
+        "answer_grounding": {"type": "string", "enum": ["user_text_only", "unverified_memory"]},
+        "offline_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        "pending_checks": {"type": "array", "maxItems": 0, "items": {"type": "object"}},
+        "draft_markdown": {"type": "string", "minLength": 1}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "answer_grounding", "offline_uncertainty", "pending_checks"],
+      "properties": {
+        "schema_version": {"type": "string", "enum": ["1.0"]},
+        "answer_grounding": {"type": "string", "enum": ["deferred_to_checks", "mixed_memory_and_checks"]},
+        "offline_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        "pending_checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "query", "check_type", "invalidation_scope", "model_uncertainty"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^c[0-9]+$"},
+              "query": {"type": "string", "minLength": 3, "maxLength": 240},
+              "check_type": {
+                "type": "string",
+                "enum": ["live_fact", "static_verification", "version_or_api", "external_status"]
+              },
+              "invalidation_scope": {"type": "string", "enum": ["slot_fill", "premise_critical"]},
+              "model_uncertainty": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+            }
+          }
+        }
+      }
+    }
+  ]
+}"""
+
     const val RECONCILIATION_JSON_SCHEMA: String = """{
   "type": "object",
   "additionalProperties": false,
@@ -1100,6 +1154,55 @@ Rules:
         } else {
             DraftRepairResult(validation = initial, repaired = false)
         }
+    }
+
+    fun buildOnlineSynthesisUserPayload(
+        originalUserPrompt: String,
+        retrievedFacts: List<RetrievedCheckFact>,
+    ): String {
+        val factLines = retrievedFacts.map { f ->
+            if (f.status == "ok" && !f.fact.isNullOrBlank()) {
+                val urls = if (f.sourceUrls.isNotEmpty()) " (sources: ${f.sourceUrls.joinToString(", ")})" else ""
+                "- [${f.checkId}] ${f.fact.trim()}$urls"
+            } else {
+                "- [${f.checkId}] unavailable (${f.error ?: "no live results returned"})"
+            }
+        }
+        return buildString {
+            append("User prompt: ")
+            append(originalUserPrompt)
+            append("\n\nRetrieved web facts:\n")
+            append(factLines.joinToString("\n"))
+        }
+    }
+
+    fun buildDeterministicOnlineSynthesisResult(
+        answerMarkdown: String,
+        retrievedFacts: List<RetrievedCheckFact>,
+    ): ReconciliationResult {
+        val changes = mutableListOf<ReconciliationChange>()
+        val unresolved = mutableListOf<String>()
+        for (fact in retrievedFacts) {
+            if (fact.status == "ok" && !fact.fact.isNullOrBlank()) {
+                changes.add(
+                    ReconciliationChange(
+                        checkId = fact.checkId,
+                        outcome = "filled",
+                        summary = fact.fact.trim().take(260),
+                        sourceUrls = fact.sourceUrls.filter { isValidHttpUri(it) },
+                    ),
+                )
+            } else {
+                unresolved.add(fact.checkId)
+            }
+        }
+        return ReconciliationResult(
+            schemaVersion = "1.0",
+            status = if (unresolved.isNotEmpty()) "partially_resolved" else "updated_slots",
+            updatedMarkdown = answerMarkdown.trim(),
+            changes = changes,
+            unresolvedCheckIds = unresolved,
+        )
     }
 
     fun parsePrivacyQueryRewriteResponse(rawOutput: String): Map<String, String> {

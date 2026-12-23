@@ -13,6 +13,7 @@ import com.hybridai.router.offlinefirst.RetrievedCheckFact
 import com.hybridai.router.ondevice.EngineState
 import com.hybridai.router.ondevice.LocalLlmEngine
 import com.hybridai.router.ondevice.LocalStreamEvent
+import com.hybridai.router.ondevice.ModelCatalog
 import com.hybridai.router.telemetry.MonotonicClock
 import com.hybridai.router.telemetry.SystemMonotonicClock
 import java.io.IOException
@@ -78,11 +79,20 @@ class OfflineFirstCoordinator(
         val rawBuffer = StringBuilder()
         var lastEmittedPartial = ""
 
+        val usePlanFirst = ModelCatalog.findById(modelId)?.draftSchemaOrder == "plan_first"
         localLlmEngine.generateConstrainedStream(
             prompt = userPrompt,
-            systemPrompt = OfflineFirstContracts.DRAFT_SYSTEM_PROMPT,
+            systemPrompt = if (usePlanFirst) {
+                OfflineFirstContracts.DRAFT_PLAN_FIRST_SYSTEM_PROMPT
+            } else {
+                OfflineFirstContracts.DRAFT_SYSTEM_PROMPT
+            },
             maxTokens = 640,
-            jsonSchema = OfflineFirstContracts.OFFLINE_DRAFT_JSON_SCHEMA,
+            jsonSchema = if (usePlanFirst) {
+                OfflineFirstContracts.OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA
+            } else {
+                OfflineFirstContracts.OFFLINE_DRAFT_JSON_SCHEMA
+            },
             disableThinking = true,
         ).collect { event ->
             when (event) {

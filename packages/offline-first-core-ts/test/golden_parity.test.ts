@@ -5,8 +5,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
   OfflineUncertaintyCalibrator,
   TTL_24H_MS,
+  buildDeterministicOnlineSynthesisResult,
   buildLineDiff,
   extractCompletedPlanPrefix,
   extractPartialJsonStringField,
@@ -14,11 +16,13 @@ import {
   gatePendingChecks,
   isStaleTtl24h,
   parseClaimSegments,
+  parseOnlineFastPathOutput,
   parsePrivacyQueryRewriteResponse,
   renderPlainTextWithClaimChips,
   repairOfflineDraftOutput,
   repairReconciliationOutput,
   resolveCheckChipState,
+  stripOnlineSynthesisThinking,
   validateOfflineDraft,
   validateReconciliation,
   type PendingCheck,
@@ -489,4 +493,61 @@ test("extractCompletedPlanPrefix detects completed pending_checks mid-stream and
   const draftFirst =
     '{"schema_version":"1.0","draft_markdown":"Hi","answer_grounding":"user_text_only","offline_uncertainty":0.05,"pending_checks":[]}';
   assert.equal(extractCompletedPlanPrefix(draftFirst), null);
+});
+
+test("parseOnlineFastPathOutput handles conditional GBNF Branch 2 plan-only and Branch 1 full local draft", () => {
+  const schema = JSON.parse(OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA) as { anyOf: unknown[] };
+  assert.equal(schema.anyOf.length, 2);
+
+  // Branch 2: non-empty pending_checks closed immediately with no draft_markdown
+  const branch2 = JSON.stringify({
+    schema_version: "1.0",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.94,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "latest stable Kotlin version",
+        check_type: "version_or_api",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.94,
+      },
+    ],
+  });
+  const res2 = parseOnlineFastPathOutput(branch2);
+  assert.equal(res2.kind, "plan_only");
+  if (res2.kind === "plan_only") {
+    assert.equal(res2.plan.pending_checks.length, 1);
+    assert.equal(res2.plan.pending_checks[0]?.id, "c1");
+  }
+
+  // Branch 1: pure local with empty pending_checks and full draft_markdown
+  const branch1 = JSON.stringify({
+    schema_version: "1.0",
+    answer_grounding: "user_text_only",
+    offline_uncertainty: 0.04,
+    pending_checks: [],
+    draft_markdown: "Here is your concise summary.",
+  });
+  const res1 = parseOnlineFastPathOutput(branch1);
+  assert.equal(res1.kind, "full_draft");
+  if (res1.kind === "full_draft") {
+    assert.equal(res1.repair.validation.isValid, true);
+    assert.equal(res1.repair.validation.parsed?.draft_markdown, "Here is your concise summary.");
+  }
+
+  // Online-direct deterministic metadata builder + thinking stripper
+  assert.equal(stripOnlineSynthesisThinking("<think>reasoning</think>\nKotlin 2.5.0."), "Kotlin 2.5.0.");
+  const synth = buildDeterministicOnlineSynthesisResult("The latest stable Kotlin release is 2.5.0.", [
+    {
+      check_id: "c1",
+      status: "ok",
+      fact: "Kotlin 2.5.0 is the latest stable release.",
+      source_urls: ["https://kotlinlang.org/docs/releases.html"],
+    },
+  ]);
+  assert.equal(synth.status, "updated_slots");
+  assert.equal(synth.changes.length, 1);
+  assert.deepEqual(synth.changes[0]?.source_urls, ["https://kotlinlang.org/docs/releases.html"]);
+  assert.deepEqual(synth.unresolved_check_ids, []);
 });

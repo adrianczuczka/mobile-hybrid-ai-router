@@ -15,6 +15,7 @@ data class ModelSpec(
     val requiresAuth: Boolean,
     val huggingFaceRepo: String,
     val quantization: String,
+    val draftSchemaOrder: String = "draft_first",
 )
 
 /**
@@ -79,6 +80,7 @@ object ModelCatalog {
         requiresAuth = false,
         huggingFaceRepo = "adriczuczka/offline-first-qwen3-gguf",
         quantization = "imatrix-Q4_K_M",
+        draftSchemaOrder = "plan_first",
     )
 
     val OFFLINE_FIRST_QWEN3_4B_Q4KM: ModelSpec = ModelSpec(
@@ -95,6 +97,7 @@ object ModelCatalog {
         requiresAuth = false,
         huggingFaceRepo = "adriczuczka/offline-first-qwen3-gguf",
         quantization = "imatrix-Q4_K_M",
+        draftSchemaOrder = "draft_first",
     )
 
     val ALL: List<ModelSpec> = listOf(

@@ -1358,7 +1358,8 @@ test("OfflineFirstCoordinator Plan-First online early-exit cancels draft generat
       const tokens = [
         '{"schema_version":"1.0","answer_grounding":"deferred_to_checks","offline_uncertainty":0.92,',
         '"pending_checks":[{"id":"c1","query":"latest stable Kotlin version","check_type":"version_or_api","invalidation_scope":"slot_fill","model_uncertainty":0.92}]',
-        ',"draft_markdown":"As of my offline knowledge, Kotlin 1.9; verifying online: {{check:c1}}."}',
+        ',"draft_markdown":"',
+        'As of my offline knowledge, Kotlin 1.9; verifying online: {{check:c1}}."}',
       ];
       let buf = "";
       for (const tok of tokens) {
@@ -1400,8 +1401,8 @@ test("OfflineFirstCoordinator Plan-First online early-exit cancels draft generat
     onPartialDraft: (p) => partialDrafts.push(p),
   });
 
-  assert.equal(cancelCalls, 1, "Should cancel generation immediately after pending_checks closes");
-  assert.equal(draftTokensStreamed, 2, "Should never generate the draft_markdown chunk");
+  assert.equal(cancelCalls, 1, "Should cancel generation if unconstrained fallback starts draft_markdown");
+  assert.equal(draftTokensStreamed, 3, "Should abort before generating draft_markdown body");
   assert.equal(partialDrafts.length, 0, "Should never flash offline draft prose while online");
   assert.equal(res.earlyExitedForOnlineSync, true);
   assert.equal(res.record.draftedOffline, false);
@@ -1441,4 +1442,116 @@ test("OfflineFirstCoordinator repairs omitted draft placeholder without failing 
   assert.equal(res.draftRepaired, true);
   assert.ok(res.record.draft.draft_markdown.includes("{{check:c1}}"));
   assert.equal(res.record.checks.length, 1);
+});
+
+test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + plain-markdown online_direct synthesis when online", async () => {
+  const planOnlyJson = JSON.stringify({
+    schema_version: "1.0",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.94,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "latest stable Kotlin version",
+        check_type: "version_or_api",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.94,
+      },
+    ],
+  });
+  const engine = new ScriptedLocalLlmEngine([
+    { chunks: [planOnlyJson] },
+    { chunks: ["The latest stable ", "Kotlin release is 2.5.0."] },
+  ]);
+  const store = new InMemoryOfflineDraftStore();
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: {
+      async searchPublicFact() {
+        return [
+          {
+            title: "Kotlin Releases",
+            snippet: "Kotlin 2.5.0 is the latest stable release.",
+            sourceUrl: "https://kotlinlang.org/docs/releases.html",
+          },
+        ];
+      },
+    },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  const planned = await coordinator.draftOffline({
+    turnId: "online-direct-e2e",
+    userPrompt: "What's the latest version of Kotlin?",
+    planFirst: true,
+    earlyExitIfChecksNeeded: true,
+    draftedOffline: false,
+  });
+  assert.equal(planned.earlyExitedForOnlineSync, true);
+  assert.equal(planned.record.draftedOffline, false);
+  // First call must use the conditional anyOf online fast-path schema
+  assert.ok(engine.calls[0]?.jsonSchema?.includes('"anyOf"'));
+
+  const streamedChunks: string[] = [];
+  const synced = await coordinator.syncAndReconcile({
+    turnId: "online-direct-e2e",
+    isOnline: true,
+    onPartialReconciled: (p) => streamedChunks.push(p),
+  });
+
+  // Second call must run unconstrained plain-markdown online_direct synthesis (jsonSchema: null)
+  assert.equal(engine.calls[1]?.jsonSchema, null);
+  assert.deepEqual(streamedChunks, [
+    "The latest stable ",
+    "The latest stable Kotlin release is 2.5.0.",
+  ]);
+  assert.equal(synced.record.reconciliation?.updated_markdown, "The latest stable Kotlin release is 2.5.0.");
+  assert.equal(synced.record.reconciliation?.status, "updated_slots");
+  assert.deepEqual(synced.record.reconciliation?.changes[0]?.source_urls, [
+    "https://kotlinlang.org/docs/releases.html",
+  ]);
+});
+
+test("shared/offline_first/models_manifest.json matches both TS ModelCatalog and Kotlin ModelCatalog.kt", () => {
+  const manifestPath = path.resolve(__dirname, "../../shared/offline_first/models_manifest.json");
+  const kotlinCatalogPath = path.resolve(
+    __dirname,
+    "../../android/ondevice-llm/src/main/kotlin/com/hybridai/router/ondevice/ModelCatalog.kt",
+  );
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
+    defaultModelId: string;
+    models: Array<{
+      id: string;
+      downloadUrl: string;
+      sha256: string;
+      expectedSizeBytes: number;
+      draftSchemaOrder: string;
+    }>;
+  };
+  const kotlinSrc = fs.readFileSync(kotlinCatalogPath, "utf8");
+
+  assert.equal(ModelCatalog.DEFAULT.id, manifest.defaultModelId);
+  for (const m of manifest.models) {
+    const tsSpec = ModelCatalog.findById(m.id);
+    assert.ok(tsSpec, `TS ModelCatalog missing manifest model ${m.id}`);
+    assert.equal(tsSpec.downloadUrl, m.downloadUrl);
+    assert.equal(tsSpec.sha256, m.sha256);
+    assert.equal(tsSpec.expectedSizeBytes, m.expectedSizeBytes);
+    assert.equal(tsSpec.draftSchemaOrder, m.draftSchemaOrder);
+
+    assert.ok(kotlinSrc.includes(`id = "${m.id}"`), `Kotlin ModelCatalog.kt missing id ${m.id}`);
+    assert.ok(
+      kotlinSrc.includes(`downloadUrl = "${m.downloadUrl}"`),
+      `Kotlin ModelCatalog.kt URL mismatch for ${m.id}`,
+    );
+    assert.ok(
+      kotlinSrc.includes(`sha256 = "${m.sha256}"`),
+      `Kotlin ModelCatalog.kt SHA-256 mismatch for ${m.id}`,
+    );
+    assert.ok(
+      kotlinSrc.includes(`draftSchemaOrder = "${m.draftSchemaOrder}"`),
+      `Kotlin ModelCatalog.kt draftSchemaOrder mismatch for ${m.id}`,
+    );
+  }
 });

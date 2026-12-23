@@ -83,11 +83,17 @@ export interface DraftRepairResult {
   repairNotes: string[];
 }
 
+export type SynthesisMode = "online_direct" | "reconcile_offline_draft";
+
 export interface ParsedPlanPrefix {
   answer_grounding: AnswerGrounding;
   offline_uncertainty: number;
   pending_checks: PendingCheck[];
 }
+
+export type OnlineFastPathParseResult =
+  | { kind: "plan_only"; plan: ParsedPlanPrefix }
+  | { kind: "full_draft"; repair: DraftRepairResult };
 
 export interface ReconciliationValidationResult {
   isValid: boolean;
@@ -379,6 +385,87 @@ export const OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA = JSON.stringify({
     },
     draft_markdown: { type: "string", minLength: 1 },
   },
+});
+
+export const ONLINE_SYNTHESIS_SYSTEM_PROMPT = `You are a helpful, accurate assistant answering the user's question directly using freshly retrieved web facts.
+
+Rules:
+1. Answer the user's prompt directly in clear, natural Markdown (do NOT output JSON, code fences around your answer, or prefixes like "Checked online:" / "Offline draft:").
+2. Preserve all private user details (names, IDs, amounts, constraints) from the user prompt.
+3. Ground every live or external claim strictly in the provided retrieved_facts. Never invent a version number, rate, price, or date that is not present in retrieved_facts.
+4. If retrieved_facts does not actually contain the specific requested fact (for example, an off-topic snippet or failed lookup), state plainly that live search did not confirm the exact answer instead of guessing.`;
+
+export const OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA = JSON.stringify({
+  anyOf: [
+    {
+      type: "object",
+      additionalProperties: false,
+      required: [
+        "schema_version",
+        "answer_grounding",
+        "offline_uncertainty",
+        "pending_checks",
+        "draft_markdown",
+      ],
+      properties: {
+        schema_version: { type: "string", enum: ["1.0"] },
+        answer_grounding: {
+          type: "string",
+          enum: ["user_text_only", "unverified_memory"],
+        },
+        offline_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+        pending_checks: {
+          type: "array",
+          maxItems: 0,
+          items: { type: "object" },
+        },
+        draft_markdown: { type: "string", minLength: 1 },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: [
+        "schema_version",
+        "answer_grounding",
+        "offline_uncertainty",
+        "pending_checks",
+      ],
+      properties: {
+        schema_version: { type: "string", enum: ["1.0"] },
+        answer_grounding: {
+          type: "string",
+          enum: ["deferred_to_checks", "mixed_memory_and_checks"],
+        },
+        offline_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+        pending_checks: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: [
+              "id",
+              "query",
+              "check_type",
+              "invalidation_scope",
+              "model_uncertainty",
+            ],
+            properties: {
+              id: { type: "string", pattern: "^c[0-9]+$" },
+              query: { type: "string", minLength: 3, maxLength: 240 },
+              check_type: {
+                type: "string",
+                enum: ["live_fact", "static_verification", "version_or_api", "external_status"],
+              },
+              invalidation_scope: { type: "string", enum: ["slot_fill", "premise_critical"] },
+              model_uncertainty: { type: "number", minimum: 0.0, maximum: 1.0 },
+            },
+          },
+        },
+      },
+    },
+  ],
 });
 
 export const RECONCILIATION_JSON_SCHEMA = JSON.stringify({
@@ -997,6 +1084,107 @@ export function extractCompletedPlanPrefix(rawJson: string): ParsedPlanPrefix | 
     offline_uncertainty: uncertainty,
     pending_checks: parsedChecks,
   };
+}
+
+export function buildOnlineSynthesisUserPayload(
+  originalUserPrompt: string,
+  retrievedFacts: readonly RetrievedCheckFact[],
+): string {
+  const factLines = retrievedFacts.map((f) => {
+    if (f.status === "ok" && f.fact && f.fact.trim().length > 0) {
+      const urls = f.source_urls.length > 0 ? ` (sources: ${f.source_urls.join(", ")})` : "";
+      return `- [${f.check_id}] ${f.fact.trim()}${urls}`;
+    }
+    return `- [${f.check_id}] unavailable (${f.error ?? "no live results returned"})`;
+  });
+  return [
+    `User prompt: ${originalUserPrompt}`,
+    "",
+    "Retrieved web facts:",
+    ...factLines,
+  ].join("\n");
+}
+
+/**
+ * Strips any accidental `<think>...</think>` prefix from plain-markdown streamed
+ * online synthesis output without altering markdown formatting.
+ */
+export function stripOnlineSynthesisThinking(rawText: string): string {
+  const withoutFull = rawText.replace(FULL_THINK_RE, "");
+  const closeIdx = withoutFull.toLowerCase().indexOf("</think>");
+  if (closeIdx >= 0) {
+    return withoutFull.slice(closeIdx + "</think>".length).trimStart();
+  }
+  const openIdx = withoutFull.toLowerCase().indexOf("<think>");
+  if (openIdx >= 0) {
+    return withoutFull.slice(0, openIdx).trimStart();
+  }
+  return withoutFull.trimStart();
+}
+
+/**
+ * Builds deterministic `ReconciliationResult` metadata for a plain-markdown
+ * `online_direct` synthesis answer so citations, UI pills, and storage stay
+ * unified with offline-reconciled turns without spending tokens on a JSON wrapper.
+ */
+export function buildDeterministicOnlineSynthesisResult(
+  answerMarkdown: string,
+  retrievedFacts: readonly RetrievedCheckFact[],
+): ReconciliationResult {
+  const changes: ReconciliationChange[] = [];
+  const unresolvedCheckIds: string[] = [];
+
+  for (const fact of retrievedFacts) {
+    if (fact.status === "ok" && fact.fact && fact.fact.trim().length > 0) {
+      const validUrls = fact.source_urls.filter((u) => isValidHttpUri(u));
+      const cleanSummary = fact.fact.trim().slice(0, 260);
+      changes.push({
+        check_id: fact.check_id,
+        outcome: "filled",
+        summary: cleanSummary,
+        source_urls: validUrls,
+      });
+    } else {
+      unresolvedCheckIds.push(fact.check_id);
+    }
+  }
+
+  return {
+    schema_version: "1.0",
+    status: unresolvedCheckIds.length > 0 ? "partially_resolved" : "updated_slots",
+    updated_markdown: answerMarkdown.trim(),
+    changes,
+    unresolved_check_ids: unresolvedCheckIds,
+  };
+}
+
+/**
+ * Parses output produced under `OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA`.
+ *
+ * - Branch 2 (plan-only early exit): non-empty `pending_checks` and no `draft_markdown`
+ *   -> returns `{ kind: "plan_only", plan }` so the coordinator skips drafting and
+ *   dispatches live search immediately.
+ * - Branch 1 (or fallback full draft): validates through `repairOfflineDraftOutput`.
+ */
+export function parseOnlineFastPathOutput(rawOutput: string): OnlineFastPathParseResult {
+  const unwrapped = unwrapRawJson(rawOutput);
+  try {
+    const parsedObj: unknown = JSON.parse(unwrapped.text);
+    if (
+      isPlainObject(parsedObj) &&
+      !("draft_markdown" in parsedObj) &&
+      Array.isArray(parsedObj.pending_checks) &&
+      parsedObj.pending_checks.length > 0
+    ) {
+      const plan = extractCompletedPlanPrefix(unwrapped.text);
+      if (plan !== null && plan.pending_checks.length > 0) {
+        return { kind: "plan_only", plan };
+      }
+    }
+  } catch {
+    // Fall through to standard draft validation / repair.
+  }
+  return { kind: "full_draft", repair: repairOfflineDraftOutput(rawOutput) };
 }
 
 export function validateReconciliation(

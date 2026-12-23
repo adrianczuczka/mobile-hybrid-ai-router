@@ -2,20 +2,26 @@ import {
   DRAFT_PLAN_FIRST_SYSTEM_PROMPT,
   DRAFT_SYSTEM_PROMPT,
   OFFLINE_DRAFT_JSON_SCHEMA,
+  OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
   OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA,
+  ONLINE_SYNTHESIS_SYSTEM_PROMPT,
   PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
   PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
   RECONCILIATION_JSON_SCHEMA,
   RECONCILIATION_SYSTEM_PROMPT,
+  buildDeterministicOnlineSynthesisResult,
   buildLineDiff,
+  buildOnlineSynthesisUserPayload,
   buildPrivacyQueryRewriteUserPayload,
   buildReconciliationUserPayload,
   extractCompletedPlanPrefix,
   extractPartialJsonStringField,
   gatePendingChecks,
+  parseOnlineFastPathOutput,
   parsePrivacyQueryRewriteResponse,
   repairOfflineDraftOutput,
   repairReconciliationOutput,
+  stripOnlineSynthesisThinking,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type {
   CalibrationAction,
@@ -26,7 +32,9 @@ import type {
   ParsedPlanPrefix,
   PendingCheck,
   PrivacyGateOutcome,
+  ReconciliationResult,
   RetrievedCheckFact,
+  SynthesisMode,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type { LocalLlmEngine, LocalStreamEvent } from "../engine/LocalLlmEngine.ts";
 import type { OfflineCheckSearchClient } from "../search/OfflineCheckSearchGateway.ts";
@@ -78,6 +86,16 @@ export interface DraftOfflineOptions {
 export interface SyncAndReconcileOptions {
   turnId: string;
   isOnline: boolean;
+  /**
+   * Controls post-search local generation:
+   * - `"online_direct"`: streams unconstrained plain markdown grounded in
+   *   `retrieved_facts` (no JSON envelope overhead) with deterministic citation metadata.
+   * - `"reconcile_offline_draft"`: runs `ReconciliationResultV1` JSON with `changes[]`
+   *   and premise-invalidation detection against the persisted offline draft.
+   * Defaults to `"online_direct"` when `record.draftedOffline === false`, else
+   * `"reconcile_offline_draft"`.
+   */
+  synthesisMode?: SynthesisMode;
   manualFactOverrides?: Record<string, string>;
   editedQueries?: Record<string, string>;
   onStage?: (stage: string) => void;
@@ -198,6 +216,7 @@ export class OfflineFirstCoordinator {
       earlyExitPlan: null,
     };
 
+    const useConditionalOnlineFastPathSchema = planFirst && earlyExitIfChecksNeeded;
     const suppressDraftStreamOnLegacyOnline = !planFirst && earlyExitIfChecksNeeded;
 
     await engine.generateConstrainedStream(
@@ -205,7 +224,11 @@ export class OfflineFirstCoordinator {
         prompt: userPrompt,
         systemPrompt: planFirst ? DRAFT_PLAN_FIRST_SYSTEM_PROMPT : DRAFT_SYSTEM_PROMPT,
         maxTokens: 640,
-        jsonSchema: planFirst ? OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA : OFFLINE_DRAFT_JSON_SCHEMA,
+        jsonSchema: useConditionalOnlineFastPathSchema
+          ? OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA
+          : planFirst
+            ? OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA
+            : OFFLINE_DRAFT_JSON_SCHEMA,
         disableThinking: true,
       },
       (event: LocalStreamEvent) => {
@@ -213,16 +236,27 @@ export class OfflineFirstCoordinator {
           stream.streamedTokens += 1;
           stream.rawBuffer += event.text;
 
-          if (planFirst && earlyExitIfChecksNeeded && !stream.planPrefixChecked) {
-            const prefix = extractCompletedPlanPrefix(stream.rawBuffer);
-            if (prefix !== null) {
-              stream.planPrefixChecked = true;
-              if (prefix.pending_checks.length > 0) {
-                stream.earlyExitPlan = prefix;
-                onStage?.("Checks planned – fetching live sources...");
-                void engine.cancelActiveGeneration();
-                return;
+          // Belt-and-suspenders safety net: under OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
+          // llama.cpp deterministically closes `}` right after non-empty `pending_checks` in C++.
+          // If a backend falls back to unconstrained decoding and starts emitting `,"draft_markdown"`,
+          // cancel immediately so zero offline draft prose is generated.
+          if (planFirst && earlyExitIfChecksNeeded) {
+            if (!stream.planPrefixChecked) {
+              const prefix = extractCompletedPlanPrefix(stream.rawBuffer);
+              if (prefix !== null) {
+                stream.planPrefixChecked = true;
+                if (prefix.pending_checks.length > 0) {
+                  stream.earlyExitPlan = prefix;
+                  onStage?.("Checks planned – fetching live sources...");
+                }
               }
+            }
+            if (
+              stream.earlyExitPlan !== null &&
+              stream.rawBuffer.includes('"draft_markdown"')
+            ) {
+              void engine.cancelActiveGeneration();
+              return;
             }
           }
 
@@ -266,6 +300,7 @@ export class OfflineFirstCoordinator {
     let draftRepaired = false;
     let earlyExitedForOnlineSync = false;
 
+    const rawOutput = stream.completedText?.trim() ?? "";
     if (stream.earlyExitPlan !== null) {
       earlyExitedForOnlineSync = true;
       const stubMarkdown = stream.earlyExitPlan.pending_checks
@@ -278,8 +313,28 @@ export class OfflineFirstCoordinator {
         pending_checks: stream.earlyExitPlan.pending_checks,
         draft_markdown: stubMarkdown,
       };
+    } else if (useConditionalOnlineFastPathSchema && rawOutput.length > 0) {
+      const fastPathParsed = parseOnlineFastPathOutput(rawOutput);
+      if (fastPathParsed.kind === "plan_only") {
+        earlyExitedForOnlineSync = true;
+        const plan = fastPathParsed.plan;
+        draft = {
+          schema_version: "1.0",
+          answer_grounding: plan.answer_grounding,
+          offline_uncertainty: plan.offline_uncertainty,
+          pending_checks: plan.pending_checks,
+          draft_markdown: plan.pending_checks.map((c) => `{{check:${c.id}}}`).join(" "),
+        };
+      } else {
+        const validation = fastPathParsed.repair.validation;
+        if (!validation.parsed) {
+          const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
+          throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
+        }
+        draft = validation.parsed;
+        draftRepaired = fastPathParsed.repair.repaired;
+      }
     } else {
-      const rawOutput = stream.completedText?.trim();
       if (!rawOutput) {
         throw new Error("Local model returned an empty response.");
       }
@@ -596,12 +651,23 @@ export class OfflineFirstCoordinator {
       );
     }
 
-    onStage?.("Reconciling draft locally on-device (GBNF JSON)...");
-    const recPrompt = buildReconciliationUserPayload(
-      existing.userPrompt,
-      existing.draft,
-      retrievedFacts,
+    const synthesisMode: SynthesisMode =
+      options.synthesisMode ??
+      (existing.draftedOffline === false ? "online_direct" : "reconcile_offline_draft");
+    const isOnlineDirect = synthesisMode === "online_direct";
+
+    onStage?.(
+      isOnlineDirect
+        ? "Writing verified answer on-device..."
+        : "Reconciling draft locally on-device (GBNF JSON)...",
     );
+    const recPrompt = isOnlineDirect
+      ? buildOnlineSynthesisUserPayload(existing.userPrompt, retrievedFacts)
+      : buildReconciliationUserPayload(
+          existing.userPrompt,
+          existing.draft,
+          retrievedFacts,
+        );
 
     const startMs = this.nowMs();
     const recStream: {
@@ -627,25 +693,30 @@ export class OfflineFirstCoordinator {
     await engine.generateConstrainedStream(
       {
         prompt: recPrompt,
-        systemPrompt: RECONCILIATION_SYSTEM_PROMPT,
+        systemPrompt: isOnlineDirect
+          ? ONLINE_SYNTHESIS_SYSTEM_PROMPT
+          : RECONCILIATION_SYSTEM_PROMPT,
         maxTokens: 512,
-        jsonSchema: RECONCILIATION_JSON_SCHEMA,
+        jsonSchema: isOnlineDirect ? null : RECONCILIATION_JSON_SCHEMA,
         disableThinking: true,
       },
       (event: LocalStreamEvent) => {
         if (event.type === "token") {
           recStream.streamedTokens += 1;
           recStream.rawBuffer += event.text;
-          const partial = extractPartialJsonStringField(
-            recStream.rawBuffer,
-            "updated_markdown",
-          );
+          const partial = isOnlineDirect
+            ? stripOnlineSynthesisThinking(recStream.rawBuffer)
+            : extractPartialJsonStringField(recStream.rawBuffer, "updated_markdown");
           if (partial && partial !== recStream.lastEmittedReconciled) {
             recStream.lastEmittedReconciled = partial;
             onPartialReconciled?.(partial);
           }
           if (recStream.streamedTokens === 1 || recStream.streamedTokens % 8 === 0) {
-            onStage?.(`Reconciling on-device (${recStream.streamedTokens} tokens)...`);
+            onStage?.(
+              isOnlineDirect
+                ? `Writing verified answer (${recStream.streamedTokens} tokens)...`
+                : `Reconciling on-device (${recStream.streamedTokens} tokens)...`,
+            );
           }
         } else if (event.type === "completed") {
           recStream.completedText = event.fullText;
@@ -667,21 +738,36 @@ export class OfflineFirstCoordinator {
     }
 
     const reconcileLatencyMs = Math.max(0.1, this.nowMs() - startMs);
-    const expectedIds = new Set(existing.draft.pending_checks.map((c) => c.id));
-    const repairResult = repairReconciliationOutput(rawOutput, expectedIds);
-    const recValidation = repairResult.validation;
-    if (!recValidation.parsed) {
-      const reasons = [...recValidation.schemaErrors, ...recValidation.semanticErrors].join("; ");
-      throw new Error(
-        `Reconciliation output failed ReconciliationResultV1 validation: ${reasons}`,
+    let reconciliation: ReconciliationResult;
+    let reconcileRepaired = false;
+
+    if (isOnlineDirect) {
+      const cleanMarkdown = stripOnlineSynthesisThinking(rawOutput).trim();
+      if (!cleanMarkdown) {
+        throw new Error("Local model returned an empty verified answer.");
+      }
+      reconciliation = buildDeterministicOnlineSynthesisResult(
+        cleanMarkdown,
+        retrievedFacts,
       );
+    } else {
+      const expectedIds = new Set(existing.draft.pending_checks.map((c) => c.id));
+      const repairResult = repairReconciliationOutput(rawOutput, expectedIds);
+      const recValidation = repairResult.validation;
+      if (!recValidation.parsed) {
+        const reasons = [...recValidation.schemaErrors, ...recValidation.semanticErrors].join("; ");
+        throw new Error(
+          `Reconciliation output failed ReconciliationResultV1 validation: ${reasons}`,
+        );
+      }
+      if (repairResult.repaired && repairResult.repairNotes.length > 0) {
+        warnings.push(
+          `Normalized reconciliation metadata (${repairResult.repairNotes.join(" ")})`,
+        );
+      }
+      reconciliation = recValidation.parsed;
+      reconcileRepaired = repairResult.repaired;
     }
-    if (repairResult.repaired && repairResult.repairNotes.length > 0) {
-      warnings.push(
-        `Normalized reconciliation metadata (${repairResult.repairNotes.join(" ")})`,
-      );
-    }
-    const reconciliation = recValidation.parsed;
 
     const nextStatus: OfflineDraftStatus =
       reconciliation.status === "rewritten_premise_changed"
@@ -714,7 +800,7 @@ export class OfflineFirstCoordinator {
       ttftMs: recStream.ttftMs,
       tokenCount: recStream.tokens ?? recStream.streamedTokens,
       decodeTokensPerSec: recStream.tokPerSec,
-      reconcileRepaired: repairResult.repaired,
+      reconcileRepaired,
     };
   }
 
