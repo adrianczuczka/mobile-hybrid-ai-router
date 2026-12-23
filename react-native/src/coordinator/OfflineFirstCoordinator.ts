@@ -4,6 +4,7 @@ import {
   OFFLINE_DRAFT_JSON_SCHEMA,
   OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
   OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA,
+  ONLINE_SYNTHESIS_JSON_SCHEMA,
   ONLINE_SYNTHESIS_SYSTEM_PROMPT,
   PRIVACY_QUERY_REWRITE_JSON_SCHEMA,
   PRIVACY_QUERY_REWRITE_SYSTEM_PROMPT,
@@ -18,10 +19,10 @@ import {
   extractPartialJsonStringField,
   gatePendingChecks,
   parseOnlineFastPathOutput,
+  parseOnlineSynthesisResponse,
   parsePrivacyQueryRewriteResponse,
   repairOfflineDraftOutput,
   repairReconciliationOutput,
-  stripOnlineSynthesisThinking,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type {
   CalibrationAction,
@@ -697,16 +698,19 @@ export class OfflineFirstCoordinator {
           ? ONLINE_SYNTHESIS_SYSTEM_PROMPT
           : RECONCILIATION_SYSTEM_PROMPT,
         maxTokens: 512,
-        jsonSchema: isOnlineDirect ? null : RECONCILIATION_JSON_SCHEMA,
+        jsonSchema: isOnlineDirect
+          ? ONLINE_SYNTHESIS_JSON_SCHEMA
+          : RECONCILIATION_JSON_SCHEMA,
         disableThinking: true,
       },
       (event: LocalStreamEvent) => {
         if (event.type === "token") {
           recStream.streamedTokens += 1;
           recStream.rawBuffer += event.text;
-          const partial = isOnlineDirect
-            ? stripOnlineSynthesisThinking(recStream.rawBuffer)
-            : extractPartialJsonStringField(recStream.rawBuffer, "updated_markdown");
+          const partial = extractPartialJsonStringField(
+            recStream.rawBuffer,
+            isOnlineDirect ? "answer_markdown" : "updated_markdown",
+          );
           if (partial && partial !== recStream.lastEmittedReconciled) {
             recStream.lastEmittedReconciled = partial;
             onPartialReconciled?.(partial);
@@ -742,7 +746,7 @@ export class OfflineFirstCoordinator {
     let reconcileRepaired = false;
 
     if (isOnlineDirect) {
-      const cleanMarkdown = stripOnlineSynthesisThinking(rawOutput).trim();
+      const cleanMarkdown = parseOnlineSynthesisResponse(rawOutput);
       if (!cleanMarkdown) {
         throw new Error("Local model returned an empty verified answer.");
       }

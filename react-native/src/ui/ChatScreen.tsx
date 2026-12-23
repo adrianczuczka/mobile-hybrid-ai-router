@@ -17,8 +17,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
 import * as SQLite from "expo-sqlite";
@@ -1009,6 +1010,15 @@ export function ChatScreen(): React.JSX.Element {
     [downloadProgressMap, engineState, installedModels, modelPaths],
   );
 
+  const insets = useSafeAreaInsets();
+  const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
+  const keyboardSpacerStyle = useAnimatedStyle(
+    () => ({
+      height: Math.max(insets.bottom, Math.abs(keyboardHeight.value)),
+    }),
+    [insets.bottom],
+  );
+
   const connectivityDotColor = isOnline
     ? theme.colors.verifiedDot
     : theme.colors.pendingDot;
@@ -1016,7 +1026,7 @@ export function ChatScreen(): React.JSX.Element {
   return (
     <SafeAreaView
       style={[styles.safeRoot, { backgroundColor: theme.colors.background }]}
-      edges={["top", "left", "right", "bottom"]}
+      edges={["top", "left", "right"]}
     >
       {/* Calm minimal top bar */}
       <View
@@ -1076,11 +1086,7 @@ export function ChatScreen(): React.JSX.Element {
         </View>
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.flexOne}
-        behavior="padding"
-        automaticOffset
-      >
+      <View style={styles.flexOne}>
         {/* Main conversation canvas or calm empty state */}
         {turns.length === 0 ? (
           <View style={styles.emptyState}>
@@ -1256,7 +1262,8 @@ export function ChatScreen(): React.JSX.Element {
             )}
           </View>
         </View>
-      </KeyboardAvoidingView>
+        <Animated.View style={keyboardSpacerStyle} />
+      </View>
 
       <ModelsSettingsModal
         visible={settingsOpen}
@@ -1355,6 +1362,7 @@ const styles = StyleSheet.create({
   },
   suggestionsScroll: {
     flexGrow: 0,
+    flexShrink: 0,
   },
   suggestionsRow: {
     paddingHorizontal: 14,

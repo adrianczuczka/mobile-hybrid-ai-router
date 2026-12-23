@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
+  ONLINE_SYNTHESIS_JSON_SCHEMA,
   OfflineUncertaintyCalibrator,
   TTL_24H_MS,
   buildDeterministicOnlineSynthesisResult,
@@ -17,6 +18,7 @@ import {
   isStaleTtl24h,
   parseClaimSegments,
   parseOnlineFastPathOutput,
+  parseOnlineSynthesisResponse,
   parsePrivacyQueryRewriteResponse,
   renderPlainTextWithClaimChips,
   repairOfflineDraftOutput,
@@ -550,4 +552,34 @@ test("parseOnlineFastPathOutput handles conditional GBNF Branch 2 plan-only and 
   assert.equal(synth.changes.length, 1);
   assert.deepEqual(synth.changes[0]?.source_urls, ["https://kotlinlang.org/docs/releases.html"]);
   assert.deepEqual(synth.unresolved_check_ids, []);
+});
+
+test("ONLINE_SYNTHESIS_JSON_SCHEMA and parseOnlineSynthesisResponse unwrap answer_markdown cleanly", () => {
+  const schema = JSON.parse(ONLINE_SYNTHESIS_JSON_SCHEMA) as {
+    required: string[];
+    properties: Record<string, unknown>;
+  };
+  assert.deepEqual(schema.required, ["answer_markdown"]);
+  assert.ok("answer_markdown" in schema.properties);
+
+  assert.equal(
+    parseOnlineSynthesisResponse('{"answer_markdown":"The latest stable Kotlin release is 2.5.0."}'),
+    "The latest stable Kotlin release is 2.5.0.",
+  );
+  assert.equal(
+    parseOnlineSynthesisResponse(
+      '<think>check snippet</think>\n{"answer_markdown":"Kotlin 2.5.0 is the latest stable release."}',
+    ),
+    "Kotlin 2.5.0 is the latest stable release.",
+  );
+  // Truncated JSON string fallback extracts streamed text without leaking raw JSON braces
+  assert.equal(
+    parseOnlineSynthesisResponse('{"answer_markdown":"The latest stable Kotlin release is 2.5.0'),
+    "The latest stable Kotlin release is 2.5.0",
+  );
+  // Plain text fallback passes prose through unchanged
+  assert.equal(
+    parseOnlineSynthesisResponse("The latest stable Kotlin release is 2.5.0."),
+    "The latest stable Kotlin release is 2.5.0.",
+  );
 });

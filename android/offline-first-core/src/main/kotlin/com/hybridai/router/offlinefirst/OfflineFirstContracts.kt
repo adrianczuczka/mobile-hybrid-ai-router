@@ -333,12 +333,22 @@ Required JSON keys:
 }"""
 
     const val ONLINE_SYNTHESIS_SYSTEM_PROMPT: String = """You are a helpful, accurate assistant answering the user's question directly using freshly retrieved web facts.
+Return ONLY a valid JSON object matching {"answer_markdown": "..."} (no extra keys or prose outside JSON).
 
 Rules:
-1. Answer the user's prompt directly in clear, natural Markdown (do NOT output JSON, code fences around your answer, or prefixes like "Checked online:" / "Offline draft:").
+1. Write a clear, natural prose or Markdown answer inside answer_markdown (never put raw JSON keys or prefixes like "Checked online:" / "Offline draft:" inside answer_markdown).
 2. Preserve all private user details (names, IDs, amounts, constraints) from the user prompt.
 3. Ground every live or external claim strictly in the provided retrieved_facts. Never invent a version number, rate, price, or date that is not present in retrieved_facts.
-4. If retrieved_facts does not actually contain the specific requested fact (for example, an off-topic snippet or failed lookup), state plainly that live search did not confirm the exact answer instead of guessing."""
+4. If retrieved_facts does not actually contain the specific requested fact (for example, an off-topic snippet or failed lookup), state plainly in answer_markdown that live search did not confirm the exact answer instead of guessing."""
+
+    const val ONLINE_SYNTHESIS_JSON_SCHEMA: String = """{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer_markdown"],
+  "properties": {
+    "answer_markdown": {"type": "string", "minLength": 1}
+  }
+}"""
 
     const val OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA: String = """{
   "anyOf": [

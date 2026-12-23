@@ -1444,7 +1444,7 @@ test("OfflineFirstCoordinator repairs omitted draft placeholder without failing 
   assert.equal(res.record.checks.length, 1);
 });
 
-test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + plain-markdown online_direct synthesis when online", async () => {
+test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + constrained 1-field online_direct synthesis when online", async () => {
   const planOnlyJson = JSON.stringify({
     schema_version: "1.0",
     answer_grounding: "deferred_to_checks",
@@ -1461,7 +1461,7 @@ test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + plain-markdown on
   });
   const engine = new ScriptedLocalLlmEngine([
     { chunks: [planOnlyJson] },
-    { chunks: ["The latest stable ", "Kotlin release is 2.5.0."] },
+    { chunks: ['{"answer_markdown":"The latest stable ', 'Kotlin release is 2.5.0."}'] },
   ]);
   const store = new InMemoryOfflineDraftStore();
   const coordinator = new OfflineFirstCoordinator({
@@ -1500,8 +1500,8 @@ test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + plain-markdown on
     onPartialReconciled: (p) => streamedChunks.push(p),
   });
 
-  // Second call must run unconstrained plain-markdown online_direct synthesis (jsonSchema: null)
-  assert.equal(engine.calls[1]?.jsonSchema, null);
+  // Second call must constrain online_direct synthesis to 1-field {"answer_markdown": "..."} JSON
+  assert.ok(engine.calls[1]?.jsonSchema?.includes('"answer_markdown"'));
   assert.deepEqual(streamedChunks, [
     "The latest stable ",
     "The latest stable Kotlin release is 2.5.0.",

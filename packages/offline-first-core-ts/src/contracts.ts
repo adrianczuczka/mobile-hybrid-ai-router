@@ -388,12 +388,22 @@ export const OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA = JSON.stringify({
 });
 
 export const ONLINE_SYNTHESIS_SYSTEM_PROMPT = `You are a helpful, accurate assistant answering the user's question directly using freshly retrieved web facts.
+Return ONLY a valid JSON object matching {"answer_markdown": "..."} (no extra keys or prose outside JSON).
 
 Rules:
-1. Answer the user's prompt directly in clear, natural Markdown (do NOT output JSON, code fences around your answer, or prefixes like "Checked online:" / "Offline draft:").
+1. Write a clear, natural prose or Markdown answer inside answer_markdown (never put raw JSON keys or prefixes like "Checked online:" / "Offline draft:" inside answer_markdown).
 2. Preserve all private user details (names, IDs, amounts, constraints) from the user prompt.
 3. Ground every live or external claim strictly in the provided retrieved_facts. Never invent a version number, rate, price, or date that is not present in retrieved_facts.
-4. If retrieved_facts does not actually contain the specific requested fact (for example, an off-topic snippet or failed lookup), state plainly that live search did not confirm the exact answer instead of guessing.`;
+4. If retrieved_facts does not actually contain the specific requested fact (for example, an off-topic snippet or failed lookup), state plainly in answer_markdown that live search did not confirm the exact answer instead of guessing.`;
+
+export const ONLINE_SYNTHESIS_JSON_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: ["answer_markdown"],
+  properties: {
+    answer_markdown: { type: "string", minLength: 1 },
+  },
+});
 
 export const OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA = JSON.stringify({
   anyOf: [
@@ -1120,6 +1130,36 @@ export function stripOnlineSynthesisThinking(rawText: string): string {
     return withoutFull.slice(0, openIdx).trimStart();
   }
   return withoutFull.trimStart();
+}
+
+/**
+ * Extracts clean prose from an `online_direct` synthesis response produced under
+ * `ONLINE_SYNTHESIS_JSON_SCHEMA` (`{"answer_markdown": "..."}`), with graceful
+ * fallback to plain markdown if a backend fell back to unconstrained decoding.
+ */
+export function parseOnlineSynthesisResponse(rawOutput: string): string {
+  const unwrapped = unwrapRawJson(rawOutput);
+  try {
+    const parsed: unknown = JSON.parse(unwrapped.text);
+    if (isPlainObject(parsed)) {
+      if (typeof parsed.answer_markdown === "string" && parsed.answer_markdown.trim().length > 0) {
+        return parsed.answer_markdown.trim();
+      }
+      if (typeof parsed.updated_markdown === "string" && parsed.updated_markdown.trim().length > 0) {
+        return parsed.updated_markdown.trim();
+      }
+      if (typeof parsed.draft_markdown === "string" && parsed.draft_markdown.trim().length > 0) {
+        return parsed.draft_markdown.trim();
+      }
+    }
+  } catch {
+    // Fall back to streaming partial extractor or cleaned plain markdown.
+  }
+  const partial = extractPartialJsonStringField(unwrapped.text, "answer_markdown");
+  if (partial && partial.trim().length > 0) {
+    return partial.trim();
+  }
+  return stripOnlineSynthesisThinking(rawOutput).trim();
 }
 
 /**
