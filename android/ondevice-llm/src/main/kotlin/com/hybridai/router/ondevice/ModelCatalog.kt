@@ -68,12 +68,12 @@ object ModelCatalog {
     )
 
     val OFFLINE_FIRST_QWEN3_1_7B_Q4KM: ModelSpec = ModelSpec(
-        id = "offline-first-qwen3-1.7b-v15-q4km",
-        displayName = "Offline-First Qwen3 1.7B v1.5 (GGUF Q4_K_M)",
-        fileName = "qwen3_1_7b_offline_first_v15_grpo-imatrix-Q4_K_M.gguf",
-        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/1.7b-v1.5/qwen3-1.7b-offline-first-imatrix-Q4_K_M.gguf",
+        id = "offline-first-qwen3-1.7b-v20-q4km",
+        displayName = "Offline-First Qwen3 1.7B v2.0 (GGUF Q4_K_M)",
+        fileName = "qwen3_1_7b_offline_first_v20_grpo-imatrix-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/1.7b-v2.0/qwen3-1.7b-offline-first-imatrix-Q4_K_M.gguf",
         expectedSizeBytes = 1_107_414_848L,
-        sha256 = "d670d81dd447e6274cac1a7a4d68b7c2e5ece16cd1cb450878bee83b147136a1",
+        sha256 = "df63d22de147719ad3ce384e55f1c87fca75b8a1255cdfc35910016579930173",
         minFreeRamMb = 1536,
         recommendedMaxTokens = 2048,
         requiresAuth = false,
