@@ -37,7 +37,11 @@ import type {
   RetrievedCheckFact,
   SynthesisMode,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
-import type { LocalLlmEngine, LocalStreamEvent } from "../engine/LocalLlmEngine.ts";
+import type {
+  ChatHistoryMessage,
+  LocalLlmEngine,
+  LocalStreamEvent,
+} from "../engine/LocalLlmEngine.ts";
 import type { OfflineCheckSearchClient } from "../search/OfflineCheckSearchGateway.ts";
 import {
   buildStoredChecks,
@@ -64,6 +68,13 @@ export interface OfflineFirstTurnResult {
 export interface DraftOfflineOptions {
   turnId: string;
   userPrompt: string;
+  /**
+   * Optional bounded sliding window of prior completed user/assistant turns
+   * for multi-turn context. Prior user messages are also folded into the
+   * fail-closed Privacy Firewall screen so Turn-1 private entities cannot leak
+   * into Turn-2 outbound search queries.
+   */
+  conversationHistory?: readonly ChatHistoryMessage[];
   /**
    * When true, uses Plan-First JSON Schema key order (`pending_checks` before
    * `draft_markdown`). Only enable for models trained on Plan-First order (v2.0+).
@@ -97,6 +108,7 @@ export interface SyncAndReconcileOptions {
    * `"reconcile_offline_draft"`.
    */
   synthesisMode?: SynthesisMode;
+  conversationHistory?: readonly ChatHistoryMessage[];
   manualFactOverrides?: Record<string, string>;
   editedQueries?: Record<string, string>;
   onStage?: (stage: string) => void;
@@ -117,6 +129,18 @@ export interface OfflineFirstCoordinatorOptions {
    * single-turn unit tests; enabled in production mobile apps.
    */
   enablePrivacyQueryRewrite?: boolean;
+}
+
+function buildPrivacyContextPrompt(
+  userPrompt: string,
+  history?: readonly ChatHistoryMessage[],
+): string {
+  if (!history || history.length === 0) return userPrompt;
+  const priorUserTurns = history
+    .filter((m) => m.role === "user" && m.content.trim().length > 0)
+    .map((m) => m.content.trim());
+  if (priorUserTurns.length === 0) return userPrompt;
+  return [...priorUserTurns, userPrompt].join("\n");
 }
 
 function defaultNowMs(): number {
@@ -170,6 +194,7 @@ export class OfflineFirstCoordinator {
     const {
       turnId,
       userPrompt,
+      conversationHistory,
       planFirst = false,
       earlyExitIfChecksNeeded = false,
       draftedOffline = true,
@@ -224,6 +249,7 @@ export class OfflineFirstCoordinator {
       {
         prompt: userPrompt,
         systemPrompt: planFirst ? DRAFT_PLAN_FIRST_SYSTEM_PROMPT : DRAFT_SYSTEM_PROMPT,
+        history: conversationHistory,
         maxTokens: 640,
         jsonSchema: useConditionalOnlineFastPathSchema
           ? OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA
@@ -356,7 +382,11 @@ export class OfflineFirstCoordinator {
       stream.maxEntropy,
       stream.prefix8Entropy,
     );
-    let gateOutcome = gatePendingChecks(draft.pending_checks, userPrompt);
+    const privacyContextPrompt = buildPrivacyContextPrompt(
+      userPrompt,
+      conversationHistory,
+    );
+    let gateOutcome = gatePendingChecks(draft.pending_checks, privacyContextPrompt);
     const rewrittenPrivacyCheckIds: string[] = [];
 
     if (
@@ -366,7 +396,7 @@ export class OfflineFirstCoordinator {
       onStage?.("Blinding private search query locally on-device...");
       const recovery = await this.tryRewriteBlockedChecks(
         engine,
-        userPrompt,
+        privacyContextPrompt,
         draft.pending_checks,
         gateOutcome,
       );
@@ -386,6 +416,7 @@ export class OfflineFirstCoordinator {
       return this.draftOffline({
         turnId,
         userPrompt,
+        conversationHistory,
         planFirst,
         earlyExitIfChecksNeeded: false,
         draftedOffline: true,
@@ -489,9 +520,13 @@ export class OfflineFirstCoordinator {
 
     // Defense-in-depth: re-run fail-closed privacy gate immediately before any network call.
     onStage?.("Auditing pending checks with fail-closed Privacy Firewall...");
+    const privacyContextPrompt = buildPrivacyContextPrompt(
+      existing.userPrompt,
+      options.conversationHistory,
+    );
     const gateOutcome = gatePendingChecks(
       effectivePendingChecks,
-      existing.userPrompt,
+      privacyContextPrompt,
     );
     const allowedById = new Map(gateOutcome.allowedChecks.map((c) => [c.id, c]));
 
@@ -697,6 +732,7 @@ export class OfflineFirstCoordinator {
         systemPrompt: isOnlineDirect
           ? ONLINE_SYNTHESIS_SYSTEM_PROMPT
           : RECONCILIATION_SYSTEM_PROMPT,
+        history: isOnlineDirect ? options.conversationHistory : undefined,
         maxTokens: 512,
         jsonSchema: isOnlineDirect
           ? ONLINE_SYNTHESIS_JSON_SCHEMA

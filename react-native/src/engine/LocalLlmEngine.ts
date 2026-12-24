@@ -33,14 +33,14 @@ export interface LocalModelSpec {
  */
 export const ModelCatalog = {
   OFFLINE_FIRST_QWEN3_1_7B_Q4KM: {
-    id: "offline-first-qwen3-1.7b-v20-q4km",
-    displayName: "Offline-First Qwen3 1.7B v2.0 (GGUF Q4_K_M)",
-    subtitle: "Plan-First online fast-path · Recommended for iOS Metal & Android (1.03 GB)",
-    fileName: "qwen3_1_7b_offline_first_v20_grpo-imatrix-Q4_K_M.gguf",
+    id: "offline-first-qwen3-1.7b-v30-q4km",
+    displayName: "Offline-First Qwen3 1.7B v3.0 (GGUF Q4_K_M)",
+    subtitle: "Multi-turn + noisy-search grounded · Recommended for iOS Metal & Android (1.03 GB)",
+    fileName: "qwen3_1_7b_offline_first_v30_grpo-imatrix-Q4_K_M.gguf",
     downloadUrl:
-      "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/1.7b-v2.0/qwen3-1.7b-offline-first-imatrix-Q4_K_M.gguf",
-    expectedSizeBytes: 1_107_414_848,
-    sha256: "df63d22de147719ad3ce384e55f1c87fca75b8a1255cdfc35910016579930173",
+      "https://huggingface.co/adriczuczka/offline-first-qwen3-gguf/resolve/1.7b-v3.0/qwen3-1.7b-offline-first-imatrix-Q4_K_M.gguf",
+    expectedSizeBytes: 1_107_414_816,
+    sha256: "3d6cdfc514679a333312ef0b0676f1acbd491f3170e0f9953d456ba2e0f08ffc",
     minFreeRamMb: 1536,
     recommendedMaxTokens: 2048,
     recommendedGpuLayers: 99,
@@ -226,9 +226,15 @@ export type LocalStreamEvent =
       recoverable: boolean;
     };
 
+export interface ChatHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface ConstrainedGenerationOptions {
   prompt: string;
   systemPrompt?: string | null;
+  history?: readonly ChatHistoryMessage[];
   maxTokens?: number;
   jsonSchema?: string | null;
   disableThinking?: boolean;
@@ -671,6 +677,14 @@ export class LlamaRnLocalLlmEngine implements LocalLlmEngine {
     if (options.systemPrompt && options.systemPrompt.trim().length > 0) {
       messages.push({ role: "system", content: options.systemPrompt });
     }
+    if (options.history) {
+      for (const turn of options.history) {
+        const content = turn.content.trim();
+        if ((turn.role === "user" || turn.role === "assistant") && content.length > 0) {
+          messages.push({ role: turn.role, content });
+        }
+      }
+    }
     messages.push({ role: "user", content: options.prompt });
 
     const baseSampling: Omit<LlamaRnCompletionParams, "messages" | "prompt"> = {
@@ -1002,6 +1016,7 @@ export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
         cfg,
         options.prompt,
         options.systemPrompt ?? null,
+        options.history ?? null,
         options.maxTokens ?? 512,
         options.jsonSchema ?? null,
         options.disableThinking ?? true,
@@ -1070,6 +1085,7 @@ export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
     cfg: LocalModelConfig,
     prompt: string,
     systemPrompt: string | null,
+    history: readonly ChatHistoryMessage[] | null,
     maxTokens: number,
     jsonSchema: string | null,
     disableThinking: boolean,
@@ -1079,6 +1095,7 @@ export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
       cfg,
       prompt,
       systemPrompt,
+      history,
       maxTokens,
       jsonSchema,
       useJsonSchemaFormat: jsonSchema !== null,
@@ -1091,6 +1108,7 @@ export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
         cfg,
         prompt,
         systemPrompt,
+        history,
         maxTokens,
         jsonSchema,
         useJsonSchemaFormat: false,
@@ -1129,6 +1147,7 @@ export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
     cfg: LocalModelConfig;
     prompt: string;
     systemPrompt: string | null;
+    history: readonly ChatHistoryMessage[] | null;
     maxTokens: number;
     jsonSchema: string | null;
     useJsonSchemaFormat: boolean;
@@ -1138,6 +1157,14 @@ export class OpenAiCompatLocalLlmEngine implements LocalLlmEngine {
     const messages: Array<{ role: string; content: string }> = [];
     if (args.systemPrompt && args.systemPrompt.trim().length > 0) {
       messages.push({ role: "system", content: args.systemPrompt });
+    }
+    if (args.history) {
+      for (const turn of args.history) {
+        const content = turn.content.trim();
+        if ((turn.role === "user" || turn.role === "assistant") && content.length > 0) {
+          messages.push({ role: turn.role, content });
+        }
+      }
     }
     messages.push({ role: "user", content: args.prompt });
 

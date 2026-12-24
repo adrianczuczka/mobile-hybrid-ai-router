@@ -33,11 +33,13 @@ import {
   type LocalStreamEvent,
 } from "../src/engine/LocalLlmEngine.ts";
 import {
+  buildBoundedConversationHistory,
   cleanSupersededOfflineDraft,
   formatHumanClaimBadge,
   isLongOfflineDraft,
   resolveStatusPill,
   stripRedundantEditorialPrefix,
+  type ChatTurnView,
 } from "../src/ui/types.ts";
 import {
   LiveOfflineCheckSearchGateway,
@@ -1345,7 +1347,7 @@ test("OfflineFirstCoordinator Plan-First online early-exit cancels draft generat
     getState: () => ({
       kind: "ready",
       runtime: "llama_rn",
-      modelId: "offline-first-qwen3-1.7b-v20-q4km",
+      modelId: "offline-first-qwen3-1.7b-v30-q4km",
       activeBackend: "vulkan",
       fellBackFromGpu: false,
     }),
@@ -1621,4 +1623,252 @@ test("cleanSupersededOfflineDraft trims trailing reconciled placeholders without
     stripRedundantEditorialPrefix("The latest stable Kotlin release is 2.5.0."),
     "The latest stable Kotlin release is 2.5.0.",
   );
+});
+
+test("buildBoundedConversationHistory enforces sliding window, prefers reconciled prose, and skips stubs/errors", () => {
+  const mkTurn = (
+    id: string,
+    prompt: string,
+    answer: string,
+    overrides: Partial<ChatTurnView> = {},
+  ): ChatTurnView => ({
+    id,
+    prompt,
+    answer,
+    streamingStage: null,
+    isStreaming: false,
+    errorMessage: null,
+    warnings: [],
+    citations: [],
+    offlineFirst: null,
+    ttftMs: null,
+    decodeTokensPerSec: null,
+    draftLatencyMs: null,
+    reconcileLatencyMs: null,
+    ...overrides,
+  });
+
+  const turns: ChatTurnView[] = [
+    mkTurn("t1", "First question", "First answer"),
+    mkTurn("t2", "Streaming turn", "Partial...", { isStreaming: true }),
+    mkTurn("t3", "Failed turn", "Broken", { errorMessage: "OOM" }),
+    mkTurn("t4", "Stub turn", "{{check:c1}}"),
+    mkTurn("t5", "Kotlin version?", "Offline draft Kotlin 2.1", {
+      offlineFirst: {
+        status: "reconciled_slots",
+        answerGrounding: "mixed_memory_and_checks",
+        calibratedProbability: 0.9,
+        calibratorAction: "defer_to_checks",
+        calibratorLatencyMs: 0.1,
+        checks: [],
+        isReconciled: true,
+        isLocalUnverified: false,
+        premiseInvalidated: false,
+        changeSummary: null,
+        originalDraftMarkdown: "Offline draft Kotlin 2.1",
+        reconciledMarkdown: "Latest stable Kotlin is 2.5.0.",
+        diffLines: [],
+        isSyncing: false,
+        createdAtMs: 1,
+        isAwaitingApproval: false,
+        draftedOffline: true,
+      },
+    }),
+    mkTurn("t6", "ECB rate?", "Draft rate is {{check:c1}}"),
+    mkTurn("t7", "Third recent", "A".repeat(120)),
+  ];
+
+  const history = buildBoundedConversationHistory(turns, 3, 50);
+  // Expect 3 completed turns (t5, t6, t7) -> 6 messages; t1 dropped by window, t2/t3/t4 skipped.
+  assert.equal(history.length, 6);
+  assert.deepEqual(history[0], { role: "user", content: "Kotlin version?" });
+  assert.deepEqual(history[1], {
+    role: "assistant",
+    content: "Latest stable Kotlin is 2.5.0.",
+  });
+  assert.deepEqual(history[2], { role: "user", content: "ECB rate?" });
+  assert.deepEqual(history[3], {
+    role: "assistant",
+    content: "Draft rate is [pending check]",
+  });
+  assert.equal(history[4]?.content, "Third recent");
+  assert.equal(history[5]?.content.length, 50);
+  assert.ok(history[5]?.content.endsWith("…"));
+});
+
+test("OfflineFirstCoordinator forwards multi-turn history and blocks Turn-2 queries leaking Turn-1 PII", async () => {
+  const leakyDraft = JSON.stringify({
+    schema_version: "1.0",
+    answer_grounding: "mixed_memory_and_checks",
+    offline_uncertainty: 0.88,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "ECB deposit rate for Clara Holmberg invoice",
+        check_type: "live_fact",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.88,
+      },
+    ],
+    draft_markdown: "I will check the current ECB deposit rate for the invoice.",
+  });
+
+  const engine = new ScriptedLocalLlmEngine([{ chunks: [leakyDraft] }]);
+  const store = new InMemoryOfflineDraftStore();
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: { async searchPublicFact() { return []; } },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  const history = [
+    {
+      role: "user" as const,
+      content:
+        "Draft an invoice note for Clara Holmberg (email clara@acme-internal.example).",
+    },
+    {
+      role: "assistant" as const,
+      content: "Here is a concise invoice note for Clara Holmberg.",
+    },
+  ];
+
+  const res = await coordinator.draftOffline({
+    turnId: "mt-privacy-1",
+    userPrompt: "Now add today's ECB deposit facility rate for her invoice.",
+    conversationHistory: history,
+    planFirst: true,
+    earlyExitIfChecksNeeded: false,
+    draftedOffline: true,
+  });
+
+  // Engine received the exact multi-turn history array
+  assert.deepEqual(engine.calls[0]?.history, history);
+  // Privacy Firewall blocked c1 because Turn-1 introduced Clara Holmberg
+  assert.equal(res.record.checks.length, 1);
+  assert.equal(res.record.checks[0]?.allowedByPrivacyGate, false);
+  assert.equal(res.record.checks[0]?.status, "blocked_privacy");
+});
+
+test("LlamaRnLocalLlmEngine and OpenAiCompatLocalLlmEngine serialize multi-turn history between system and user", async () => {
+  let capturedLlamaMessages: LlamaRnCompletionParams["messages"] | undefined;
+  const llamaEngine = new LlamaRnLocalLlmEngine({
+    loader: async () => ({
+      async initLlama(_params: LlamaRnInitParams): Promise<LlamaRnContext> {
+        return {
+          async completion(params: LlamaRnCompletionParams) {
+            capturedLlamaMessages = params.messages;
+            return {
+              text: '{"answer_markdown":"ok"}',
+              content: '{"answer_markdown":"ok"}',
+              tokens_predicted: 5,
+            };
+          },
+          async release() {},
+        };
+      },
+    }),
+  });
+  await llamaEngine.loadModel({
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id,
+    modelPath: "/tmp/mock.gguf",
+  });
+
+  const history = [
+    { role: "user" as const, content: "Tell me about Kotlin." },
+    { role: "assistant" as const, content: "Kotlin is a statically typed language." },
+  ];
+
+  await llamaEngine.generateConstrainedStream(
+    {
+      prompt: "What is its latest version?",
+      systemPrompt: "System prompt",
+      history,
+      disableThinking: true,
+    },
+    () => {},
+  );
+
+  assert.deepEqual(capturedLlamaMessages, [
+    { role: "system", content: "System prompt" },
+    { role: "user", content: "Tell me about Kotlin." },
+    { role: "assistant", content: "Kotlin is a statically typed language." },
+    { role: "user", content: "What is its latest version?" },
+  ]);
+
+  let capturedHttpBody = "";
+  const httpEngine = new OpenAiCompatLocalLlmEngine({
+    fetchFn: async (_url, init) => {
+      capturedHttpBody = String(init?.body ?? "");
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "Kotlin 2.5.0" } }],
+          usage: { completion_tokens: 4 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    },
+  });
+  await httpEngine.loadModel({
+    modelId: ModelCatalog.OFFLINE_FIRST_QWEN3_1_7B_Q4KM.id,
+    modelPath: "http://127.0.0.1:8080/v1",
+  });
+
+  await httpEngine.generateConstrainedStream(
+    {
+      prompt: "What is its latest version?",
+      systemPrompt: "System prompt",
+      history,
+      disableThinking: true,
+    },
+    () => {},
+  );
+
+  const parsedBody = JSON.parse(capturedHttpBody) as {
+    messages: Array<{ role: string; content: string }>;
+  };
+  assert.deepEqual(parsedBody.messages, [
+    { role: "system", content: "System prompt" },
+    { role: "user", content: "Tell me about Kotlin." },
+    { role: "assistant", content: "Kotlin is a statically typed language." },
+    { role: "user", content: "What is its latest version?" },
+  ]);
+});
+
+test("bundled v30_1_7b_grpo_q4km_calibrator.json loads and scores cleanly", () => {
+  const v30Path = path.resolve(
+    __dirname,
+    "../../shared/offline_first/v30_1_7b_grpo_q4km_calibrator.json",
+  );
+  const v30Cal = OfflineUncertaintyCalibrator.fromJsonText(
+    fs.readFileSync(v30Path, "utf8"),
+  );
+  const localDecision = v30Cal.scoreDraft(
+    {
+      schema_version: "1.0",
+      draft_markdown: "HTTP 404 means the requested resource was not found.",
+      answer_grounding: "user_text_only",
+      offline_uncertainty: 0.05,
+      pending_checks: [],
+    },
+    "What does HTTP 404 mean?",
+    0.1,
+    0.05,
+  );
+  assert.equal(localDecision.action, "accept_offline");
+  assert.ok(localDecision.calibratedProbability >= 0 && localDecision.calibratedProbability <= 1);
+  const noEntropyDecision = v30Cal.scoreDraft(
+    {
+      schema_version: "1.0",
+      draft_markdown: "HTTP 404 means the requested resource was not found.",
+      answer_grounding: "unverified_memory",
+      offline_uncertainty: 0.05,
+      pending_checks: [],
+    },
+    "What does HTTP 404 mean?",
+    null,
+    null,
+  );
+  assert.equal(noEntropyDecision.action, "accept_offline");
 });

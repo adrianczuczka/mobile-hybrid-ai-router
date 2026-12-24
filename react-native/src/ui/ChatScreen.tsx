@@ -1,7 +1,7 @@
 /**
  * Main Offline-First chat screen for iOS and Android.
  *
- * Coordinates bundled `v12_grpo_q4km` dual-branch calibration, persistent SQLite
+ * Coordinates bundled `v30_1_7b_grpo_q4km` dual-branch calibration, persistent SQLite
  * offline draft queuing, NetInfo reconnect background sync (respecting opt-in
  * "Review checks before sending" and avoiding infinite `no_results` retry loops),
  * and progressive-disclosure UI matching Material 3 Android H1.3 UX.
@@ -27,7 +27,7 @@ import {
   OfflineUncertaintyCalibrator,
   type CalibratorWeightsConfig,
 } from "@hybrid-edge-ai/offline-first-core";
-import calibratorWeightsJson from "../../../shared/offline_first/v20_1_7b_grpo_q4km_calibrator.json";
+import calibratorWeightsJson from "../../../shared/offline_first/v30_1_7b_grpo_q4km_calibrator.json";
 import appConfigJson from "../../app.json";
 import { OfflineFirstCoordinator } from "../coordinator/OfflineFirstCoordinator";
 import {
@@ -39,6 +39,7 @@ import {
   ModelCatalog,
   OpenAiCompatLocalLlmEngine,
   validateDownloadedModelFile,
+  type ChatHistoryMessage,
   type EngineState,
 } from "../engine/LocalLlmEngine";
 import {
@@ -55,6 +56,7 @@ import { AppButton, AppChip, AppIconButton, AppText } from "./primitives";
 import { TurnCard } from "./TurnCard";
 import { TOUCH_TARGETS, useAppTheme } from "./theme";
 import {
+  buildBoundedConversationHistory,
   toChatTurnView,
   type ChatTurnView,
   type ModelItemView,
@@ -261,6 +263,8 @@ export function ChatScreen(): React.JSX.Element {
   reviewBeforeSendRef.current = reviewChecksBeforeSend;
   const engineStateRef = useRef(engineState);
   engineStateRef.current = engineState;
+  const turnsRef = useRef<ChatTurnView[]>(turns);
+  turnsRef.current = turns;
 
   const showFeedback = useCallback((message: string): void => {
     setFeedbackToast(message);
@@ -391,7 +395,11 @@ export function ChatScreen(): React.JSX.Element {
     async (
       turnId: string,
       manualOverrides: Record<string, string> = {},
-      options: { background?: boolean; editedQueries?: Record<string, string> } = {},
+      options: {
+        background?: boolean;
+        editedQueries?: Record<string, string>;
+        conversationHistory?: readonly ChatHistoryMessage[];
+      } = {},
     ): Promise<void> => {
       const coordinator = coordinatorRef.current;
       if (!coordinator || syncingTurnIdsRef.current.has(turnId)) return;
@@ -418,6 +426,7 @@ export function ChatScreen(): React.JSX.Element {
         const result = await coordinator.syncAndReconcile({
           turnId,
           isOnline: isOnlineRef.current,
+          conversationHistory: options.conversationHistory,
           manualFactOverrides: manualOverrides,
           editedQueries: options.editedQueries,
           onStage: (stage) => {
@@ -577,12 +586,19 @@ export function ChatScreen(): React.JSX.Element {
   }, []);
 
   const submitPrompt = useCallback(
-    async (overridePrompt?: string): Promise<void> => {
+    async (
+      overridePrompt?: string,
+      priorTurnsOverride?: readonly ChatTurnView[],
+    ): Promise<void> => {
       const text = (overridePrompt ?? promptInput).trim();
       if (!text || isQueryRunning) return;
 
       const coordinator = coordinatorRef.current;
       if (!coordinator) return;
+
+      const conversationHistory = buildBoundedConversationHistory(
+        priorTurnsOverride ?? turnsRef.current,
+      );
 
       if (overridePrompt === undefined) {
         setPromptInput("");
@@ -620,6 +636,7 @@ export function ChatScreen(): React.JSX.Element {
         const result = await coordinator.draftOffline({
           turnId,
           userPrompt: text,
+          conversationHistory,
           planFirst,
           earlyExitIfChecksNeeded: onlineDirect,
           draftedOffline: !onlineDirect,
@@ -661,7 +678,11 @@ export function ChatScreen(): React.JSX.Element {
         // If online and auto-sync is permitted, kick off async verification immediately.
         if (willAutoSync) {
           autoSyncAttemptedRef.current.add(turnId);
-          void syncTurn(turnId, {}, { background: true });
+          void syncTurn(
+            turnId,
+            {},
+            { background: true, conversationHistory },
+          );
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -747,15 +768,18 @@ export function ChatScreen(): React.JSX.Element {
 
   const handleRegenerateTurn = useCallback(
     async (turnId: string): Promise<void> => {
-      const target = turns.find((t) => t.id === turnId);
-      if (!target) return;
+      const currentTurns = turnsRef.current;
+      const targetIndex = currentTurns.findIndex((t) => t.id === turnId);
+      if (targetIndex < 0) return;
+      const target = currentTurns[targetIndex];
+      const priorTurns = currentTurns.slice(0, targetIndex);
       autoSyncAttemptedRef.current.delete(turnId);
       setTurns((prev) => prev.filter((t) => t.id !== turnId));
       await coordinatorRef.current?.deleteDraft(turnId).catch(() => {});
       await refreshQueuedDraftCount();
-      await submitPrompt(target.prompt);
+      await submitPrompt(target.prompt, priorTurns);
     },
-    [refreshQueuedDraftCount, submitPrompt, turns],
+    [refreshQueuedDraftCount, submitPrompt],
   );
 
   const handleDeleteTurn = useCallback(

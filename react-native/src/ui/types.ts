@@ -10,7 +10,10 @@ import {
   type DiffLine,
 } from "../../../packages/offline-first-core-ts/src/index.ts";
 import type { OfflineFirstTurnResult } from "../coordinator/OfflineFirstCoordinator.ts";
-import type { LocalModelSpec } from "../engine/LocalLlmEngine.ts";
+import type {
+  ChatHistoryMessage,
+  LocalModelSpec,
+} from "../engine/LocalLlmEngine.ts";
 import type {
   OfflineDraftStatus,
   StoredCheckState,
@@ -423,4 +426,60 @@ export function stripRedundantEditorialPrefix(markdown: string): string {
     "",
   );
   return stripped.length > 0 ? stripped : trimmed;
+}
+
+function truncateHistoryMessage(text: string, maxChars: number): string {
+  const normalized = text.trim();
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+}
+
+/**
+ * Builds a bounded sliding window of prior completed user/assistant turns for
+ * multi-turn on-device inference (default: last 3 completed turns, capped per
+ * message so mobile `n_ctx = 2048` never overflows). Skips in-flight streaming
+ * turns, failed turns, and bare online-fast-path placeholder stubs.
+ */
+export function buildBoundedConversationHistory(
+  turns: readonly ChatTurnView[],
+  maxTurns = 3,
+  maxCharsPerMessage = 1000,
+): ChatHistoryMessage[] {
+  if (maxTurns <= 0 || turns.length === 0) return [];
+  const completed: Array<{ user: string; assistant: string }> = [];
+  for (const turn of turns) {
+    if (turn.isStreaming) continue;
+    if (turn.errorMessage && turn.errorMessage.trim().length > 0) continue;
+    const userText = turn.prompt.trim();
+    if (!userText) continue;
+
+    const hasReconciled = Boolean(turn.offlineFirst?.reconciledMarkdown?.trim());
+    const rawAssistant = (
+      turn.offlineFirst?.reconciledMarkdown ?? turn.answer
+    ).trim();
+    if (!rawAssistant) continue;
+
+    // Skip bare online-fast-path placeholder stubs (e.g. "{{check:c1}}")
+    const withoutTokens = rawAssistant
+      .replace(/\{\{check:c\d+\}\}/g, "")
+      .trim();
+    if (!withoutTokens) continue;
+
+    const cleanAssistant = hasReconciled
+      ? rawAssistant
+      : rawAssistant.replace(/\{\{check:c\d+\}\}/g, "[pending check]");
+
+    completed.push({
+      user: truncateHistoryMessage(userText, maxCharsPerMessage),
+      assistant: truncateHistoryMessage(cleanAssistant, maxCharsPerMessage),
+    });
+  }
+
+  const recent = completed.slice(-maxTurns);
+  const history: ChatHistoryMessage[] = [];
+  for (const pair of recent) {
+    history.push({ role: "user", content: pair.user });
+    history.push({ role: "assistant", content: pair.assistant });
+  }
+  return history;
 }
