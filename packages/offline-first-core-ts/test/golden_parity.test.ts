@@ -450,10 +450,9 @@ test("repairReconciliationOutput repairs leftover placeholders while keeping val
   assert.deepEqual(parsedRewrites, { c1: "current ECB deposit facility rate" });
 });
 
-test("repairOfflineDraftOutput repairs omitted check placeholder while keeping validateOfflineDraft strict", () => {
-  const missingPlaceholder = JSON.stringify({
+test("mixed_memory_and_checks allows clean provisional prose without placeholder while deferred_to_checks stays strict", () => {
+  const provisionalBaseline = JSON.stringify({
     schema_version: "1.0",
-    draft_markdown: "As of my offline knowledge, a recent stable release is Kotlin 1.9. I cannot verify online.",
     answer_grounding: "mixed_memory_and_checks",
     offline_uncertainty: 0.92,
     pending_checks: [
@@ -465,9 +464,28 @@ test("repairOfflineDraftOutput repairs omitted check placeholder while keeping v
         model_uncertainty: 0.92,
       },
     ],
+    draft_markdown:
+      "As of my offline knowledge, the latest stable Kotlin release I know is 2.1, though I'll need to check online to be sure.",
+  });
+  assert.equal(validateOfflineDraft(provisionalBaseline).isValid, true);
+
+  const missingPlaceholder = JSON.stringify({
+    schema_version: "1.0",
+    draft_markdown: "I'll look up the current ECB deposit rate once back online.",
+    answer_grounding: "deferred_to_checks",
+    offline_uncertainty: 0.92,
+    pending_checks: [
+      {
+        id: "c1",
+        query: "current ECB deposit facility rate",
+        check_type: "live_fact",
+        invalidation_scope: "slot_fill",
+        model_uncertainty: 0.92,
+      },
+    ],
   });
 
-  // Strict validator MUST reject unreferenced non-static check IDs
+  // Strict validator MUST reject unreferenced non-static check IDs on deferred_to_checks
   assert.equal(validateOfflineDraft(missingPlaceholder).isValid, false);
 
   // Runtime repair appends {{check:c1}} cleanly so the turn can verify online

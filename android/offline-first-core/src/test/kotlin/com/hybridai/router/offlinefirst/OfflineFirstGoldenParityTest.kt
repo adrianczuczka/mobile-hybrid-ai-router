@@ -233,11 +233,10 @@ class OfflineFirstGoldenParityTest {
     }
 
     @Test
-    fun `repairOfflineDraftOutput appends unreferenced non-static check while keeping validateOfflineDraft strict`() {
-        val raw = """
+    fun `mixed_memory_and_checks allows provisional baseline prose while deferred_to_checks repairs missing placeholder`() {
+        val provisional = """
             {
               "schema_version": "1.0",
-              "draft_markdown": "As of my offline knowledge, Kotlin 1.9 is recent. I cannot verify online.",
               "answer_grounding": "mixed_memory_and_checks",
               "offline_uncertainty": 0.92,
               "pending_checks": [
@@ -248,12 +247,32 @@ class OfflineFirstGoldenParityTest {
                   "invalidation_scope": "slot_fill",
                   "model_uncertainty": 0.92
                 }
+              ],
+              "draft_markdown": "As of my offline knowledge, Kotlin 2.1 is the latest release I know, though I'll need to check online to be sure."
+            }
+        """.trimIndent()
+        assertTrue(OfflineFirstContracts.validateOfflineDraft(provisional).isValid)
+
+        val deferredMissingPlaceholder = """
+            {
+              "schema_version": "1.0",
+              "draft_markdown": "Checking the current ECB deposit rate once online.",
+              "answer_grounding": "deferred_to_checks",
+              "offline_uncertainty": 0.92,
+              "pending_checks": [
+                {
+                  "id": "c1",
+                  "query": "current ECB deposit facility rate",
+                  "check_type": "live_fact",
+                  "invalidation_scope": "slot_fill",
+                  "model_uncertainty": 0.92
+                }
               ]
             }
         """.trimIndent()
-        assertTrue(!OfflineFirstContracts.validateOfflineDraft(raw).isValid)
+        assertTrue(!OfflineFirstContracts.validateOfflineDraft(deferredMissingPlaceholder).isValid)
 
-        val repaired = OfflineFirstContracts.repairOfflineDraftOutput(raw)
+        val repaired = OfflineFirstContracts.repairOfflineDraftOutput(deferredMissingPlaceholder)
         assertTrue(repaired.repaired)
         assertTrue(repaired.validation.isValid)
         assertTrue(repaired.validation.parsed?.draftMarkdown?.contains("{{check:c1}}") == true)

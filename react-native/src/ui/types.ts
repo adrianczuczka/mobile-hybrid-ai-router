@@ -356,10 +356,71 @@ export function formatHumanClaimBadge(
 
 /**
  * Determines whether a superseded offline draft should auto-collapse behind
- * an expandable header once the live update card is appended underneath.
+ * an expandable header once the live update paragraph is appended underneath.
  */
 export function isLongOfflineDraft(markdown: string): boolean {
   const trimmed = markdown.trim();
   if (trimmed.length > 260) return true;
   return trimmed.split("\n").length > 3;
+}
+
+/**
+ * Strips dangling end-of-sentence verification placeholder tails from a
+ * superseded offline draft once the online follow-up paragraph is appended
+ * below it, while preserving mid-sentence inline blanks (e.g. in email drafts)
+ * and any privacy-blocked placeholders.
+ */
+export function cleanSupersededOfflineDraft(
+  markdown: string,
+  checks: readonly StoredCheckState[],
+): string {
+  const resolvedIds = new Set(
+    checks
+      .filter((c) => c.status === "synced" || c.status === "synced_override")
+      .map((c) => c.id),
+  );
+  if (resolvedIds.size === 0) return markdown;
+
+  const isResolvedPlaceholder = (id: string): boolean => resolvedIds.has(id);
+  let cleaned = markdown;
+
+  // 1. Strip trailing "; verifying ...: {{check:cN}}." clause at end of text
+  cleaned = cleaned.replace(
+    /\s*;\s*verifying[^:\n]*:\s*\{\{check:(c\d+)\}\}\s*(\.?)\s*$/i,
+    (full, id: string, dot: string) => (isResolvedPlaceholder(id) ? (dot || ".") : full),
+  );
+
+  // 2. Strip trailing parenthetical "(verifying...: {{check:cN}})" or "({{check:cN}})" at end
+  cleaned = cleaned.replace(
+    /\s*\((?:verifying[^:)]*:\s*)?\{\{check:(c\d+)\}\}\)\s*(\.?)\s*$/i,
+    (full, id: string, dot: string) => (isResolvedPlaceholder(id) ? dot : full),
+  );
+
+  // 3. Strip trailing ": {{check:cN}}." at end of text (e.g. "Queued lookup for ...: {{check:c1}}.")
+  cleaned = cleaned.replace(
+    /\s*:\s*\{\{check:(c\d+)\}\}\s*(\.?)\s*$/,
+    (full, id: string, dot: string) => (isResolvedPlaceholder(id) ? (dot || ".") : full),
+  );
+
+  // 4. Strip bare trailing " {{check:cN}}" appended at the very end of text
+  cleaned = cleaned.replace(
+    /\s+\{\{check:(c\d+)\}\}\s*$/,
+    (full, id: string) => (isResolvedPlaceholder(id) ? "" : full),
+  );
+
+  return cleaned.trim();
+}
+
+/**
+ * Removes a redundant leading editorial kicker ("Checked online:", "Correction:",
+ * "Updated online:") from reconciled follow-up markdown so the UI can render a
+ * single styled typographic kicker without duplicating it.
+ */
+export function stripRedundantEditorialPrefix(markdown: string): string {
+  const trimmed = markdown.trim();
+  const stripped = trimmed.replace(
+    /^(?:\*{1,2})?(?:checked\s+online|updated\s+online|correction(?:\s*\(checked\s+online\))?)\s*(?::|–|-)\s*(?:\*{1,2})?\s*/i,
+    "",
+  );
+  return stripped.length > 0 ? stripped : trimmed;
 }

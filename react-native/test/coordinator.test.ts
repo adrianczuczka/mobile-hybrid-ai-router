@@ -33,9 +33,11 @@ import {
   type LocalStreamEvent,
 } from "../src/engine/LocalLlmEngine.ts";
 import {
+  cleanSupersededOfflineDraft,
   formatHumanClaimBadge,
   isLongOfflineDraft,
   resolveStatusPill,
+  stripRedundantEditorialPrefix,
 } from "../src/ui/types.ts";
 import {
   LiveOfflineCheckSearchGateway,
@@ -1410,17 +1412,17 @@ test("OfflineFirstCoordinator Plan-First online early-exit cancels draft generat
   assert.equal(res.record.checks.length, 1);
 });
 
-test("OfflineFirstCoordinator repairs omitted draft placeholder without failing the turn", async () => {
+test("OfflineFirstCoordinator repairs omitted deferred_to_checks placeholder without failing the turn", async () => {
   const brokenDraftJson = JSON.stringify({
     schema_version: "1.0",
-    draft_markdown: "As of my offline knowledge, a recent stable release is Kotlin 1.9. I cannot verify online.",
-    answer_grounding: "mixed_memory_and_checks",
+    draft_markdown: "I'll look up the current ECB deposit rate once back online.",
+    answer_grounding: "deferred_to_checks",
     offline_uncertainty: 0.91,
     pending_checks: [
       {
         id: "c1",
-        query: "latest stable Kotlin version",
-        check_type: "version_or_api",
+        query: "current ECB deposit facility rate",
+        check_type: "live_fact",
         invalidation_scope: "slot_fill",
         model_uncertainty: 0.91,
       },
@@ -1437,7 +1439,7 @@ test("OfflineFirstCoordinator repairs omitted draft placeholder without failing 
 
   const res = await coordinator.draftOffline({
     turnId: "draft-repair-1",
-    userPrompt: "What's the latest version of Kotlin?",
+    userPrompt: "What's the current ECB deposit rate?",
   });
   assert.equal(res.draftRepaired, true);
   assert.ok(res.record.draft.draft_markdown.includes("{{check:c1}}"));
@@ -1554,4 +1556,69 @@ test("shared/offline_first/models_manifest.json matches both TS ModelCatalog and
       `Kotlin ModelCatalog.kt draftSchemaOrder mismatch for ${m.id}`,
     );
   }
+});
+
+test("cleanSupersededOfflineDraft trims trailing reconciled placeholders without breaking inline slots", () => {
+  const syncedCheck = {
+    id: "c1",
+    query: "latest stable Kotlin version",
+    checkType: "version_or_api" as const,
+    invalidationScope: "slot_fill" as const,
+    modelUncertainty: 0.9,
+    allowedByPrivacyGate: true,
+    blockReasons: [] as string[],
+    status: "synced" as const,
+    evidence: [],
+  };
+  const blockedCheck = {
+    ...syncedCheck,
+    id: "c2",
+    allowedByPrivacyGate: false,
+    status: "blocked_privacy" as const,
+  };
+
+  assert.equal(
+    cleanSupersededOfflineDraft(
+      "As of my offline knowledge, a recent stable release is Kotlin 2.1; verifying online: {{check:c1}}.",
+      [syncedCheck],
+    ),
+    "As of my offline knowledge, a recent stable release is Kotlin 2.1.",
+  );
+  assert.equal(
+    cleanSupersededOfflineDraft(
+      "Queued lookup for latest Kotlin version: {{check:c1}}.",
+      [syncedCheck],
+    ),
+    "Queued lookup for latest Kotlin version.",
+  );
+  // Mid-sentence inline email slot must stay intact
+  assert.equal(
+    cleanSupersededOfflineDraft(
+      "Hi Dana, today's ECB rate is {{check:c1}}. Let me know if you want to lock it.",
+      [syncedCheck],
+    ),
+    "Hi Dana, today's ECB rate is {{check:c1}}. Let me know if you want to lock it.",
+  );
+  // Privacy-blocked check placeholder must remain visible
+  assert.equal(
+    cleanSupersededOfflineDraft(
+      "Private lookup: {{check:c2}}.",
+      [syncedCheck, blockedCheck],
+    ),
+    "Private lookup: {{check:c2}}.",
+  );
+
+  // Deduplicate redundant editorial prefixes before rendering the styled UI kicker
+  assert.equal(
+    stripRedundantEditorialPrefix("Checked online: The latest stable Kotlin release is 2.5.0."),
+    "The latest stable Kotlin release is 2.5.0.",
+  );
+  assert.equal(
+    stripRedundantEditorialPrefix("**Correction:** Bistro Lumiere permanently closed."),
+    "Bistro Lumiere permanently closed.",
+  );
+  assert.equal(
+    stripRedundantEditorialPrefix("The latest stable Kotlin release is 2.5.0."),
+    "The latest stable Kotlin release is 2.5.0.",
+  );
 });

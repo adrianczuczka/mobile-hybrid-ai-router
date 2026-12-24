@@ -156,15 +156,19 @@ Rules:
    complete the answer directly in draft_markdown, set answer_grounding to "user_text_only",
    set offline_uncertainty to a low probability (for example 0.02 to 0.08), and return pending_checks: [].
 2. Live data, current versions, prices, schedules, or external facts you are not certain about:
-   produce a natural, useful draft in draft_markdown using {{check:c1}}, {{check:c2}}, ... placeholders
-   for the missing values, set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"),
-   set offline_uncertainty to a high probability (for example 0.85 to 0.98) matching the turn's
-   need for internet verification, and list each lookup in pending_checks. Never start draft_markdown
-   with boilerplate like "Offline draft - waiting for internet". For slowly changing software versions
-   (check_type "version_or_api"), you may include your best cutoff-dated baseline clearly marked as
-   offline knowledge (for example "As of my offline knowledge, the latest version I know is X;
-   verifying online: {{check:c1}}."). For fast-changing live facts (rates, prices, weather), keep a
-   direct sentence with {{check:c1}} and do not guess stale numbers.
+   - For slowly changing software versions (check_type "version_or_api"), set answer_grounding to
+     "mixed_memory_and_checks", set offline_uncertainty to a high probability (for example 0.85 to 0.98),
+     list the lookup in pending_checks, and state the latest version you know from offline memory
+     clearly qualified as offline knowledge (for example "As of my offline knowledge, the latest
+     stable Django release I know is 5.1, though I'll need to check online to be sure."). You do not
+     need a trailing {{check:c1}} placeholder in a complete provisional sentence.
+   - For fast-changing live facts (rates, prices, weather, live schedules) or user-facing drafts with
+     inline blanks (emails, replies, templates), set answer_grounding to "deferred_to_checks", set
+     offline_uncertainty to a high probability (for example 0.85 to 0.98), list each lookup in pending_checks,
+     and write a natural, useful draft_markdown referencing every non-static check ID with {{check:c1}},
+     {{check:c2}}, ... placeholders without guessing stale numbers.
+   - Never use robotic boilerplate like "Offline draft - waiting for internet", "This requires live
+     data that is unavailable offline", or "Queued lookup for...".
 3. Static external facts answered from offline memory with no checks: set answer_grounding to
    "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
    the answer could be wrong or stale without internet.
@@ -198,15 +202,19 @@ Rules:
    set answer_grounding to "user_text_only", set offline_uncertainty to a low probability
    (for example 0.02 to 0.08), return pending_checks: [], and complete the answer directly in draft_markdown.
 2. Live data, current versions, prices, schedules, or external facts you are not certain about:
-   set answer_grounding to "deferred_to_checks" (or "mixed_memory_and_checks"), set offline_uncertainty
-   to a high probability (for example 0.85 to 0.98) matching the turn's need for internet verification,
-   list each lookup in pending_checks, and then write a natural, useful draft_markdown that references
-   every non-static check ID using {{check:c1}}, {{check:c2}}, ... placeholders. Never start draft_markdown
-   with boilerplate like "Offline draft - waiting for internet". For slowly changing software versions
-   (check_type "version_or_api"), you may include your best cutoff-dated baseline clearly marked as
-   offline knowledge (for example "As of my offline knowledge, the latest version I know is X;
-   verifying online: {{check:c1}}."). For fast-changing live facts (rates, prices, weather), keep a
-   direct sentence with {{check:c1}} and do not guess stale numbers.
+   - For slowly changing software versions (check_type "version_or_api"), set answer_grounding to
+     "mixed_memory_and_checks", set offline_uncertainty to a high probability (for example 0.85 to 0.98),
+     list the lookup in pending_checks, and state the latest version you know from offline memory
+     clearly qualified as offline knowledge (for example "As of my offline knowledge, the latest
+     stable Django release I know is 5.1, though I'll need to check online to be sure."). You do not
+     need a trailing {{check:c1}} placeholder in a complete provisional sentence.
+   - For fast-changing live facts (rates, prices, weather, live schedules) or user-facing drafts with
+     inline blanks (emails, replies, templates), set answer_grounding to "deferred_to_checks", set
+     offline_uncertainty to a high probability (for example 0.85 to 0.98), list each lookup in pending_checks,
+     and write a natural, useful draft_markdown referencing every non-static check ID with {{check:c1}},
+     {{check:c2}}, ... placeholders without guessing stale numbers.
+   - Never use robotic boilerplate like "Offline draft - waiting for internet", "This requires live
+     data that is unavailable offline", or "Queued lookup for...".
 3. Static external facts answered from offline memory with no checks: set answer_grounding to
    "unverified_memory" and set offline_uncertainty to your honest probability in [0.0, 1.0] that
    the answer could be wrong or stale without internet.
@@ -236,9 +244,14 @@ Return ONLY a valid JSON object matching ReconciliationResultV1 (no extra prose 
 
 Rules:
 1. Preserve all private user details (names, IDs, amounts, constraints) from the original prompt and draft.
-2. Replace every resolved {{check:cN}} placeholder with the concrete verified fact from retrieved_facts,
-   and remove any leftover offline-draft phrasing ("Offline draft", "waiting for internet", "verifying online")
-   so updated_markdown reads cleanly as a live-verified answer (for example "Checked online: ...").
+2. For short Q&A offline drafts (such as software versions or simple live lookups), write a concise,
+   standalone verified follow-up sentence or paragraph in updated_markdown using the concrete fact from
+   retrieved_facts (for example "The latest stable Kotlin release is 2.5.0."). Do NOT repeat the offline
+   paragraph or include boilerplate like "Offline draft", "waiting for internet", "verifying online",
+   "This requires live data", "Queued lookup", or a "Checked online:" prefix (the client renders the
+   editorial kicker automatically). For multi-part user drafts (emails, replies, templates), replace
+   every resolved {{check:cN}} placeholder in place and preserve all private user details so the user
+   can copy the finished draft cleanly.
 3. If any retrieved fact contradicts the draft's core assumption, rewrite updated_markdown cleanly
    (removing the outdated plan/advice), mark that change outcome as "premise_invalidated", and set
    status to "rewritten_premise_changed".
@@ -616,7 +629,11 @@ Rules:
             semanticErrors.add("draft_markdown references unknown check IDs: $dangling")
         }
         val unreferencedNonStatic = parsedChecks
-            .filter { it.checkType != "static_verification" && it.id !in placeholders }
+            .filter {
+                it.checkType != "static_verification" &&
+                    gr != "mixed_memory_and_checks" &&
+                    it.id !in placeholders
+            }
             .map { it.id }
             .sorted()
         if (unreferencedNonStatic.isNotEmpty()) {
@@ -1093,18 +1110,6 @@ Rules:
             }
         }.replace(Regex("\\s{2,}"), " ").trim().ifEmpty { rawMd }
 
-        val currentPlaceholders = extractPlaceholderIds(draftMd).toSet()
-        val missingNonStatic = cleanChecks
-            .filter { it.checkType != "static_verification" && it.id !in currentPlaceholders }
-            .map { it.id }
-        if (missingNonStatic.isNotEmpty()) {
-            val suffix = missingNonStatic.joinToString(" ") { "{{check:$it}}" }
-            draftMd = "${draftMd.trimEnd()} $suffix"
-            repairNotes.add(
-                "Appended unreferenced non-static check placeholders to draft_markdown: ${missingNonStatic.joinToString(", ")}.",
-            )
-        }
-
         val rawGrounding = (obj["answer_grounding"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         val grounding = when {
             cleanChecks.isEmpty() -> {
@@ -1120,6 +1125,22 @@ Rules:
                 repairNotes.add("Adjusted answer_grounding '${rawGrounding.ifEmpty { "missing" }}' -> 'mixed_memory_and_checks'.")
                 "mixed_memory_and_checks"
             }
+        }
+
+        val currentPlaceholders = extractPlaceholderIds(draftMd).toSet()
+        val missingNonStatic = cleanChecks
+            .filter {
+                it.checkType != "static_verification" &&
+                    grounding != "mixed_memory_and_checks" &&
+                    it.id !in currentPlaceholders
+            }
+            .map { it.id }
+        if (missingNonStatic.isNotEmpty()) {
+            val suffix = missingNonStatic.joinToString(" ") { "{{check:$it}}" }
+            draftMd = "${draftMd.trimEnd()} $suffix"
+            repairNotes.add(
+                "Appended unreferenced non-static check placeholders to draft_markdown: ${missingNonStatic.joinToString(", ")}.",
+            )
         }
 
         val rawOfflineUnc = (obj["offline_uncertainty"] as? JsonPrimitive)?.doubleOrNull

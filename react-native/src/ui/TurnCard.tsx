@@ -28,9 +28,11 @@ import { MessageDetailsModal } from "./MessageDetailsModal";
 import { AppButton, AppChip, AppText, type AppChipTone } from "./primitives";
 import { TOUCH_TARGETS, useAppTheme, type AppTheme } from "./theme";
 import {
+  cleanSupersededOfflineDraft,
   formatHumanClaimBadge,
   isLongOfflineDraft,
   resolveStatusPill,
+  stripRedundantEditorialPrefix,
   type ChatTurnView,
   type StatusPillTone,
 } from "./types";
@@ -245,11 +247,17 @@ function renderFormattedTextRuns(
   return nodes;
 }
 
+interface InlineKicker {
+  label: string;
+  color: string;
+}
+
 interface InlineClaimTextProps {
   text: string;
   checks: readonly StoredCheckState[];
   theme: AppTheme;
   baseStyle: StyleProp<TextStyle>;
+  leadingKicker?: InlineKicker;
   onPressClaim: () => void;
 }
 
@@ -258,12 +266,18 @@ function InlineClaimText({
   checks,
   theme,
   baseStyle,
+  leadingKicker,
   onPressClaim,
 }: InlineClaimTextProps): React.JSX.Element {
   const segments = useMemo(() => parseClaimSegments(text, checks), [text, checks]);
 
   return (
     <Text selectable style={baseStyle}>
+      {leadingKicker ? (
+        <Text style={{ color: leadingKicker.color, fontWeight: "600" }}>
+          {`${leadingKicker.label} `}
+        </Text>
+      ) : null}
       {segments.map((seg, idx) => {
         if (seg.type === "claim") {
           const badge = formatHumanClaimBadge(seg.checkId, checks);
@@ -301,6 +315,7 @@ interface AssistantProseProps {
   checks: readonly StoredCheckState[];
   theme: AppTheme;
   muted?: boolean;
+  leadingKicker?: InlineKicker;
   onPressClaim: () => void;
   onCopyCode: (code: string) => void;
 }
@@ -310,6 +325,7 @@ function AssistantProse({
   checks,
   theme,
   muted = false,
+  leadingKicker,
   onPressClaim,
   onCopyCode,
 }: AssistantProseProps): React.JSX.Element {
@@ -317,12 +333,18 @@ function AssistantProse({
   const primaryTextColor = muted
     ? theme.colors.textSecondary
     : theme.colors.textPrimary;
-  const bodyVariant = muted
-    ? theme.typography.bodyMedium
-    : theme.typography.bodyLarge;
+  const bodyVariant = theme.typography.bodyLarge;
+  const inlineKickerOnFirstParagraph = Boolean(
+    leadingKicker && blocks.length > 0 && blocks[0].kind === "paragraph",
+  );
 
   return (
     <View style={styles.proseColumn}>
+      {leadingKicker && !inlineKickerOnFirstParagraph && (
+        <AppText variant="labelLarge" color={leadingKicker.color}>
+          {leadingKicker.label}
+        </AppText>
+      )}
       {blocks.map((block, idx) => {
         if (block.kind === "code") {
           return (
@@ -458,6 +480,9 @@ function AssistantProse({
             text={block.text}
             checks={checks}
             theme={theme}
+            leadingKicker={
+              idx === 0 && inlineKickerOnFirstParagraph ? leadingKicker : undefined
+            }
             onPressClaim={onPressClaim}
             baseStyle={[
               bodyVariant,
@@ -520,11 +545,19 @@ export function TurnCard({
       offlineMeta.originalDraftMarkdown.trim().length > 0 &&
       reconciledMarkdown.trim() !== offlineMeta.originalDraftMarkdown.trim(),
   );
-  const draftMarkdownForTop = hideSupersededDraftForOnlineDirect
+  const rawDraftMarkdownForTop = hideSupersededDraftForOnlineDirect
     ? (reconciledMarkdown ?? "")
     : offlineMeta
       ? offlineMeta.originalDraftMarkdown
       : turn.answer;
+  const draftMarkdownForTop = hasAppendedLiveUpdate
+    ? cleanSupersededOfflineDraft(rawDraftMarkdownForTop, checks)
+    : rawDraftMarkdownForTop;
+  const editorialFollowUpBody = useMemo(
+    () =>
+      reconciledMarkdown ? stripRedundantEditorialPrefix(reconciledMarkdown) : null,
+    [reconciledMarkdown],
+  );
   const collapseLongOriginal = Boolean(
     hasAppendedLiveUpdate &&
       isLongOfflineDraft(draftMarkdownForTop) &&
@@ -683,13 +716,10 @@ export function TurnCard({
         {draftMarkdownForTop.trim().length > 0 &&
           (hasAppendedLiveUpdate ? (
             <View style={styles.supersededDraftBox}>
-              <View style={styles.supersededHeaderRow}>
-                <AppText variant="labelSmall" color={theme.colors.textTertiary}>
-                  Offline draft
-                </AppText>
-                {isLongOfflineDraft(draftMarkdownForTop) && (
+              {isLongOfflineDraft(draftMarkdownForTop) && (
+                <View style={styles.supersededHeaderRow}>
                   <AppButton
-                    label={showFullOfflineDraft ? "Hide original" : "Show original"}
+                    label={showFullOfflineDraft ? "Hide original draft" : "Show original draft"}
                     onPress={() => setShowFullOfflineDraft((v) => !v)}
                     variant="ghost"
                     accessibilityLabel={
@@ -699,8 +729,8 @@ export function TurnCard({
                     }
                     textColor={theme.colors.textSecondary}
                   />
-                )}
-              </View>
+                </View>
+              )}
               {!collapseLongOriginal && (
                 <AssistantProse
                   markdown={draftMarkdownForTop}
@@ -740,88 +770,72 @@ export function TurnCard({
             />
           ))}
 
-        {/* Appended live-verified update block (appears below the immutable offline draft) */}
-        {hasAppendedLiveUpdate && reconciledMarkdown && offlineMeta && (
-          <View
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.liveUpdateCard,
-              {
-                backgroundColor: offlineMeta.premiseInvalidated
-                  ? theme.colors.dangerBg
-                  : theme.colors.surfaceLow,
-                borderColor: offlineMeta.premiseInvalidated
-                  ? theme.colors.dangerBorder
-                  : theme.colors.borderSubtle,
-                borderLeftColor: offlineMeta.premiseInvalidated
-                  ? theme.colors.dangerDot
-                  : theme.colors.verifiedDot,
-                borderRadius: theme.radii.md,
-              },
-            ]}
-          >
-            <View style={styles.liveUpdateHeaderRow}>
+        {/* Editorial appended follow-up paragraph (borderless for routine updates; thin red left rule for premise corrections) */}
+        {hasAppendedLiveUpdate && editorialFollowUpBody && offlineMeta && (
+          offlineMeta.premiseInvalidated ? (
+            <View
+              accessibilityLiveRegion="polite"
+              style={styles.correctionProseRow}
+            >
               <View
                 style={[
-                  styles.liveUpdateDot,
-                  {
-                    backgroundColor: offlineMeta.premiseInvalidated
-                      ? theme.colors.dangerDot
-                      : offlineMeta.isSyncing
-                        ? theme.colors.primary
-                        : theme.colors.verifiedDot,
-                  },
+                  styles.correctionAccentBar,
+                  { backgroundColor: theme.colors.dangerDot },
                 ]}
               />
-              <AppText
-                variant="labelLarge"
-                color={
-                  offlineMeta.premiseInvalidated
-                    ? theme.colors.dangerFg
-                    : theme.colors.verifiedFg
-                }
-              >
-                {offlineMeta.isSyncing
-                  ? "Checking online..."
-                  : offlineMeta.premiseInvalidated
-                    ? "Premise changed – updated"
-                    : turn.citations.length > 0
-                      ? `Checked online · ${turn.citations.length} ${
-                          turn.citations.length === 1 ? "source" : "sources"
-                        }`
-                      : "Checked online"}
-              </AppText>
-            </View>
-
-            <AssistantProse
-              markdown={reconciledMarkdown}
-              checks={checks}
-              theme={theme}
-              onPressClaim={() => setInspectorOpen(true)}
-              onCopyCode={(code) => void handleCopyCode(code)}
-            />
-
-            {offlineMeta.premiseInvalidated && offlineMeta.isReconciled && (
-              <View style={styles.bannerActions}>
-                <AppButton
-                  label="View changes"
-                  onPress={() => setInspectorOpen(true)}
-                  variant="dangerOutline"
+              <View style={styles.correctionContent}>
+                <AssistantProse
+                  markdown={editorialFollowUpBody}
+                  checks={checks}
+                  theme={theme}
+                  leadingKicker={{
+                    label: offlineMeta.isSyncing ? "Checking online:" : "Correction:",
+                    color: offlineMeta.isSyncing
+                      ? theme.colors.primary
+                      : theme.colors.dangerDot,
+                  }}
+                  onPressClaim={() => setInspectorOpen(true)}
+                  onCopyCode={(code) => void handleCopyCode(code)}
                 />
-                <AppButton
-                  label="Copy updated"
-                  onPress={() =>
-                    void handleCopyText(
-                      reconciledMarkdown,
-                      "Copied updated answer",
-                    )
-                  }
-                  variant="dangerSolid"
-                  accessibilityLabel="Copy updated answer"
-                />
+                {offlineMeta.isReconciled && (
+                  <View style={styles.bannerActions}>
+                    <AppButton
+                      label="View changes"
+                      onPress={() => setInspectorOpen(true)}
+                      variant="dangerOutline"
+                    />
+                    <AppButton
+                      label="Copy updated"
+                      onPress={() =>
+                        void handleCopyText(
+                          editorialFollowUpBody,
+                          "Copied updated answer",
+                        )
+                      }
+                      variant="dangerSolid"
+                      accessibilityLabel="Copy updated answer"
+                    />
+                  </View>
+                )}
               </View>
-            )}
-          </View>
+            </View>
+          ) : (
+            <View accessibilityLiveRegion="polite" style={styles.followUpParagraph}>
+              <AssistantProse
+                markdown={editorialFollowUpBody}
+                checks={checks}
+                theme={theme}
+                leadingKicker={{
+                  label: offlineMeta.isSyncing ? "Checking online:" : "Checked online:",
+                  color: offlineMeta.isSyncing
+                    ? theme.colors.primary
+                    : theme.colors.verifiedFg,
+                }}
+                onPressClaim={() => setInspectorOpen(true)}
+                onCopyCode={(code) => void handleCopyCode(code)}
+              />
+            </View>
+          )
         )}
 
         {/* Show chips ONLY for checks not already rendered inline (no duplicate chips) */}
@@ -1043,30 +1057,30 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   supersededDraftBox: {
-    gap: 6,
+    gap: 4,
   },
   supersededHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-start",
     gap: 8,
   },
-  liveUpdateCard: {
+  followUpParagraph: {
     width: "100%",
-    padding: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderLeftWidth: 3,
-    gap: 8,
+    marginTop: 2,
   },
-  liveUpdateHeaderRow: {
+  correctionProseRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+    gap: 10,
+    marginTop: 2,
   },
-  liveUpdateDot: {
-    width: 8,
-    height: 8,
+  correctionAccentBar: {
+    width: 3,
     borderRadius: 999,
+  },
+  correctionContent: {
+    flex: 1,
+    gap: 8,
   },
   flexOne: {
     flex: 1,
