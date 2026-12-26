@@ -4,7 +4,7 @@
 
 Instead of guessing how to combine local phone LLMs with cloud models, this repo benchmarks **9 orchestration paradigms head-to-head** on the exact same zero-leakage datasets (`150` held-out + `60` zero-keyword OOD + `15` multi-turn sessions / `75` turns + `5` degraded mobile profiles), ships a **Jetpack Compose Android app** switching live across **9 strategies** (`Offline-First`, `v1 Static ML`, `v2 Utility`, `v3 Full Stack`, `Co-Gen Split`, `Local-First Cascade`, `Firebase-Style`, `Always Local`, `Always Cloud`), and includes a **React Native (Expo New Architecture) iOS & Android sibling client** ([`react-native/`](react-native/README.md)) backed by a zero-dependency TypeScript core ([`packages/offline-first-core-ts/`](packages/offline-first-core-ts/)) verified to `maxDelta = 0` (`<= 1e-12`) against Python and Kotlin golden vectors.
 
-**New to applied AI from Android engineering?** Start with the **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** — a plain-English walkthrough with 3-line numerical toy examples mapping every ML, telemetry, LiteRT-LM, SSE/SSRF, and evaluation concept directly to repo files and interview talking points.
+**New to applied AI from Android engineering?** Start with the **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** – a plain-English walkthrough with 3-line numerical toy examples mapping every ML, telemetry, LiteRT-LM, SSE/SSRF, and evaluation concept directly to repo files and interview talking points.
 
 ---
 
@@ -108,11 +108,14 @@ Platform-Agnostic Core, React Native Client, Cloud Agent, Evals & Frontier Lab
  ├── packages/offline-first-core-ts/  Zero-dependency TypeScript mirror of offline-first
  │                   contracts, dual-branch calibrator, privacy gate, line diff, and 3-state
  │                   claim renderer (100% golden parity with Python & Kotlin, maxDelta = 0)
- ├── react-native/   Expo Dev Client (New Architecture) iOS Metal + Android Vulkan sibling
- │                   client (llama.rn + llama-server HTTP, SQLite queue, H1.3 claim/diff UX)
- ├── shared/         Single-source-of-truth router_model_v1.json, router_model_v2_balanced.json,
- │                   pii_rules_v1.json, policy_defaults_v1.json, pricing_v1.json, JSON schemas,
- │                   291 total cross-language golden conformance vectors
+ ├── react-native/   Expo SDK 58 (New Architecture) iOS Metal + Android Vulkan sibling
+ │                   client (Qwen3-1.7B v3.0 Plan-First + bounded multi-turn chat, cross-turn
+ │                   Privacy Firewall, llama.rn + llama-server HTTP, OS background downloads,
+ │                   SQLite queue, borderless editorial follow-up UX, HIG/WCAG CI tests)
+ ├── shared/         Single-source-of-truth models_manifest.json (TS + Kotlin parity),
+ │                   v30_1_7b_grpo_q4km_calibrator.json, router_model_v1.json,
+ │                   router_model_v2_balanced.json, pii_rules_v1.json, policy_defaults_v1.json,
+ │                   pricing_v1.json, JSON schemas, 291 cross-language golden vectors
  ├── router_core/    Pure-stdlib Python mirror of Kotlin :router-core (0 runtime deps)
  ├── backend/        FastAPI /v1 REST + SSE cloud research agent (async multi-provider
  │                   search, optional CLOUD_DIRECT_LLM mode, SSRF + DNS-pinned fetcher,
