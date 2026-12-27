@@ -6,6 +6,12 @@ Instead of guessing how to combine local phone LLMs with cloud models, this repo
 
 **New to applied AI from Android engineering?** Start with the **[Android-to-AI Systems Learning Guide](docs/LEARNING_GUIDE.md)** – a plain-English walkthrough with 3-line numerical toy examples mapping every ML, telemetry, LiteRT-LM, SSE/SSRF, and evaluation concept directly to repo files and interview talking points.
 
+<p align="center">
+  <img src="docs/media/offline-first-demo.gif" width="360" alt="Offline-First Android demo – on-device draft while offline, blinded public fact fetch on reconnect, and local reconciliation" />
+  <br />
+  <em>Android Jetpack Compose client in Offline-First mode – drafts locally while offline, fetches a blinded public fact on reconnect, and reconciles on-device.</em>
+</p>
+
 ---
 
 ## 1. Research Testbed: 9-Strategy Hybrid AI Arena
