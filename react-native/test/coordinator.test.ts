@@ -1406,8 +1406,8 @@ test("OfflineFirstCoordinator Plan-First online early-exit cancels draft generat
     onPartialDraft: (p) => partialDrafts.push(p),
   });
 
-  assert.equal(cancelCalls, 1, "Should cancel generation if unconstrained fallback starts draft_markdown");
-  assert.equal(draftTokensStreamed, 3, "Should abort before generating draft_markdown body");
+  assert.equal(cancelCalls, 1, "Should cancel generation immediately once pending_checks closes");
+  assert.equal(draftTokensStreamed, 2, "Should abort before generating draft_markdown key or body");
   assert.equal(partialDrafts.length, 0, "Should never flash offline draft prose while online");
   assert.equal(res.earlyExitedForOnlineSync, true);
   assert.equal(res.record.draftedOffline, false);
@@ -1449,10 +1449,10 @@ test("OfflineFirstCoordinator repairs omitted deferred_to_checks placeholder wit
   assert.equal(res.record.checks.length, 1);
 });
 
-test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + constrained 1-field online_direct synthesis when online", async () => {
-  const planOnlyJson = JSON.stringify({
+test("OfflineFirstCoordinator uses trained Plan-First schema with early-exit + constrained 1-field online_direct synthesis when online", async () => {
+  const planFirstJson = JSON.stringify({
     schema_version: "1.0",
-    answer_grounding: "deferred_to_checks",
+    answer_grounding: "mixed_memory_and_checks",
     offline_uncertainty: 0.94,
     pending_checks: [
       {
@@ -1463,9 +1463,10 @@ test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + constrained 1-fie
         model_uncertainty: 0.94,
       },
     ],
+    draft_markdown: "As of my offline knowledge, Kotlin 1.8, though I'll check online.",
   });
   const engine = new ScriptedLocalLlmEngine([
-    { chunks: [planOnlyJson] },
+    { chunks: [planFirstJson] },
     { chunks: ['{"answer_markdown":"The latest stable ', 'Kotlin release is 2.5.0."}'] },
   ]);
   const store = new InMemoryOfflineDraftStore();
@@ -1495,8 +1496,9 @@ test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + constrained 1-fie
   });
   assert.equal(planned.earlyExitedForOnlineSync, true);
   assert.equal(planned.record.draftedOffline, false);
-  // First call must use the conditional anyOf online fast-path schema
-  assert.ok(engine.calls[0]?.jsonSchema?.includes('"anyOf"'));
+  // First call must stay on the trained flat Plan-First schema (never out-of-distribution anyOf)
+  assert.ok(engine.calls[0]?.jsonSchema?.includes('"draft_markdown"'));
+  assert.ok(!engine.calls[0]?.jsonSchema?.includes('"anyOf"'));
 
   const streamedChunks: string[] = [];
   const synced = await coordinator.syncAndReconcile({
@@ -1516,6 +1518,37 @@ test("OfflineFirstCoordinator uses conditional GBNF Branch 2 + constrained 1-fie
   assert.deepEqual(synced.record.reconciliation?.changes[0]?.source_urls, [
     "https://kotlinlang.org/docs/releases.html",
   ]);
+});
+
+test("OfflineFirstCoordinator includes compact token and raw-output preview on contract parse failure", async () => {
+  const truncatedJson =
+    '{"schema_version":"1.0","answer_grounding":"mixed_memory_and_checks","offline_uncertainty":0.94,"pending_checks":[{"id":"c1"';
+  const engine = new ScriptedLocalLlmEngine([{ chunks: [truncatedJson] }]);
+  const store = new InMemoryOfflineDraftStore();
+  const coordinator = new OfflineFirstCoordinator({
+    localLlmEngine: engine,
+    queueRepository: store,
+    searchClient: { async searchPublicFact() { return []; } },
+    calibratorProvider: () => BUNDLED_CALIBRATOR,
+  });
+
+  await assert.rejects(
+    () =>
+      coordinator.draftOffline({
+        turnId: "truncated-preview-1",
+        userPrompt: "What's the latest Kotlin version",
+        planFirst: true,
+        earlyExitIfChecksNeeded: true,
+        draftedOffline: false,
+      }),
+    (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      assert.ok(msg.includes("Model output did not match OfflineDraftV1 contract:"));
+      assert.ok(msg.includes("tokens="));
+      assert.ok(msg.includes('preview="{"schema_version":"1.0"'));
+      return true;
+    },
+  );
 });
 
 test("shared/offline_first/models_manifest.json matches both TS ModelCatalog and Kotlin ModelCatalog.kt", () => {

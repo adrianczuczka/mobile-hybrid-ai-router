@@ -2,7 +2,6 @@ import {
   DRAFT_PLAN_FIRST_SYSTEM_PROMPT,
   DRAFT_SYSTEM_PROMPT,
   OFFLINE_DRAFT_JSON_SCHEMA,
-  OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
   OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA,
   ONLINE_SYNTHESIS_JSON_SCHEMA,
   ONLINE_SYNTHESIS_SYSTEM_PROMPT,
@@ -153,6 +152,17 @@ function defaultNowMs(): number {
   return Date.now();
 }
 
+function formatContractErrorPreview(
+  rawOutput: string,
+  tokenCount: number | null,
+): string {
+  const singleLine = rawOutput.replace(/\s+/g, " ").trim();
+  const preview =
+    singleLine.length > 100 ? `${singleLine.slice(0, 100)}…` : singleLine;
+  const tokPart = tokenCount !== null ? `tokens=${tokenCount}, ` : "";
+  return `(${tokPart}preview="${preview}")`;
+}
+
 /**
  * End-to-end Offline-First coordinator for React Native (iOS & Android):
  *
@@ -227,6 +237,7 @@ export class OfflineFirstCoordinator {
       lastEmittedPartial: string;
       planPrefixChecked: boolean;
       earlyExitPlan: ParsedPlanPrefix | null;
+      earlyExitCancelSent: boolean;
     } = {
       completedText: null,
       errorMessage: null,
@@ -240,22 +251,26 @@ export class OfflineFirstCoordinator {
       lastEmittedPartial: "",
       planPrefixChecked: false,
       earlyExitPlan: null,
+      earlyExitCancelSent: false,
     };
 
-    const useConditionalOnlineFastPathSchema = planFirst && earlyExitIfChecksNeeded;
+    const enableOnlinePlanEarlyExit = planFirst && earlyExitIfChecksNeeded;
     const suppressDraftStreamOnLegacyOnline = !planFirst && earlyExitIfChecksNeeded;
 
+    // Always decode under the exact flat Plan-First schema the model was fine-tuned on.
+    // On-device testing showed an out-of-distribution `anyOf` schema without `draft_markdown`
+    // caused Qwen3-1.7B v3.0 to loop inside `pending_checks` until `maxTokens` truncation.
+    // Instead, stream under `OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA` and cancel immediately
+    // once a non-empty `pending_checks` array closes (~25-45 tokens).
     await engine.generateConstrainedStream(
       {
         prompt: userPrompt,
         systemPrompt: planFirst ? DRAFT_PLAN_FIRST_SYSTEM_PROMPT : DRAFT_SYSTEM_PROMPT,
         history: conversationHistory,
         maxTokens: 640,
-        jsonSchema: useConditionalOnlineFastPathSchema
-          ? OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA
-          : planFirst
-            ? OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA
-            : OFFLINE_DRAFT_JSON_SCHEMA,
+        jsonSchema: planFirst
+          ? OFFLINE_DRAFT_PLAN_FIRST_JSON_SCHEMA
+          : OFFLINE_DRAFT_JSON_SCHEMA,
         disableThinking: true,
       },
       (event: LocalStreamEvent) => {
@@ -263,11 +278,7 @@ export class OfflineFirstCoordinator {
           stream.streamedTokens += 1;
           stream.rawBuffer += event.text;
 
-          // Belt-and-suspenders safety net: under OFFLINE_DRAFT_ONLINE_FAST_PATH_JSON_SCHEMA,
-          // llama.cpp deterministically closes `}` right after non-empty `pending_checks` in C++.
-          // If a backend falls back to unconstrained decoding and starts emitting `,"draft_markdown"`,
-          // cancel immediately so zero offline draft prose is generated.
-          if (planFirst && earlyExitIfChecksNeeded) {
+          if (enableOnlinePlanEarlyExit) {
             if (!stream.planPrefixChecked) {
               const prefix = extractCompletedPlanPrefix(stream.rawBuffer);
               if (prefix !== null) {
@@ -275,14 +286,14 @@ export class OfflineFirstCoordinator {
                 if (prefix.pending_checks.length > 0) {
                   stream.earlyExitPlan = prefix;
                   onStage?.("Checks planned – fetching live sources...");
+                  if (!stream.earlyExitCancelSent) {
+                    stream.earlyExitCancelSent = true;
+                    void engine.cancelActiveGeneration().catch(() => {});
+                  }
+                  return;
                 }
               }
-            }
-            if (
-              stream.earlyExitPlan !== null &&
-              stream.rawBuffer.includes('"draft_markdown"')
-            ) {
-              void engine.cancelActiveGeneration();
+            } else if (stream.earlyExitPlan !== null) {
               return;
             }
           }
@@ -328,6 +339,7 @@ export class OfflineFirstCoordinator {
     let earlyExitedForOnlineSync = false;
 
     const rawOutput = stream.completedText?.trim() ?? "";
+    const reportedTokens = stream.completedTokens ?? stream.streamedTokens;
     if (stream.earlyExitPlan !== null) {
       earlyExitedForOnlineSync = true;
       const stubMarkdown = stream.earlyExitPlan.pending_checks
@@ -340,7 +352,7 @@ export class OfflineFirstCoordinator {
         pending_checks: stream.earlyExitPlan.pending_checks,
         draft_markdown: stubMarkdown,
       };
-    } else if (useConditionalOnlineFastPathSchema && rawOutput.length > 0) {
+    } else if (enableOnlinePlanEarlyExit && rawOutput.length > 0) {
       const fastPathParsed = parseOnlineFastPathOutput(rawOutput);
       if (fastPathParsed.kind === "plan_only") {
         earlyExitedForOnlineSync = true;
@@ -356,7 +368,10 @@ export class OfflineFirstCoordinator {
         const validation = fastPathParsed.repair.validation;
         if (!validation.parsed) {
           const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
-          throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
+          throw new Error(
+            `Model output did not match OfflineDraftV1 contract: ${reasons} ` +
+              formatContractErrorPreview(rawOutput, reportedTokens),
+          );
         }
         draft = validation.parsed;
         draftRepaired = fastPathParsed.repair.repaired;
@@ -369,7 +384,10 @@ export class OfflineFirstCoordinator {
       const validation = repairedDraft.validation;
       if (!validation.parsed) {
         const reasons = [...validation.schemaErrors, ...validation.semanticErrors].join("; ");
-        throw new Error(`Model output did not match OfflineDraftV1 contract: ${reasons}`);
+        throw new Error(
+          `Model output did not match OfflineDraftV1 contract: ${reasons} ` +
+            formatContractErrorPreview(rawOutput, reportedTokens),
+        );
       }
       draft = validation.parsed;
       draftRepaired = repairedDraft.repaired;
@@ -797,7 +815,11 @@ export class OfflineFirstCoordinator {
       if (!recValidation.parsed) {
         const reasons = [...recValidation.schemaErrors, ...recValidation.semanticErrors].join("; ");
         throw new Error(
-          `Reconciliation output failed ReconciliationResultV1 validation: ${reasons}`,
+          `Reconciliation output failed ReconciliationResultV1 validation: ${reasons} ` +
+            formatContractErrorPreview(
+              rawOutput,
+              recStream.tokens ?? recStream.streamedTokens,
+            ),
         );
       }
       if (repairResult.repaired && repairResult.repairNotes.length > 0) {
