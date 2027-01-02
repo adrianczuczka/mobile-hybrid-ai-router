@@ -12,7 +12,6 @@ import {
   FlatList,
   PermissionsAndroid,
   Platform,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -28,7 +27,6 @@ import {
   type CalibratorWeightsConfig,
 } from "@hybrid-edge-ai/offline-first-core";
 import calibratorWeightsJson from "../../../shared/offline_first/v30_1_7b_grpo_q4km_calibrator.json";
-import appConfigJson from "../../app.json";
 import { OfflineFirstCoordinator } from "../coordinator/OfflineFirstCoordinator";
 import {
   BackgroundModelDownloader,
@@ -42,10 +40,7 @@ import {
   type ChatHistoryMessage,
   type EngineState,
 } from "../engine/LocalLlmEngine";
-import {
-  LiveOfflineCheckSearchGateway,
-  resolveSearchBackendUrl,
-} from "../search/OfflineCheckSearchGateway";
+import { LiveOfflineCheckSearchGateway } from "../search/OfflineCheckSearchGateway";
 import {
   ExpoSqliteOfflineDraftStore,
   type ExpoSqliteDatabaseLike,
@@ -62,24 +57,6 @@ import {
   type ModelItemView,
   type RuntimeMode,
 } from "./types";
-
-const QUICK_SUGGESTIONS: ReadonlyArray<{ label: string; prompt: string }> = [
-  {
-    label: "Private reply + live rate",
-    prompt:
-      "Draft a concise reply to Sarah Chen at Acme Robotics (account IBAN DE89 3704 0044 0532 0130 00) confirming our Q3 budget and quoting today's European Central Bank deposit facility rate.",
-  },
-  {
-    label: "Fact-check Python 3.14",
-    prompt:
-      "Write a brief update for our engineering team explaining that Python 3.14 removed the GIL completely by default and listing two things to verify before upgrading.",
-  },
-  {
-    label: "Summarize notes",
-    prompt:
-      "Summarize this short meeting note into two bullets: Team finished API tests early and deferred dark mode to next sprint.",
-  },
-];
 
 const DEFAULT_LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1";
 
@@ -167,13 +144,9 @@ export function ChatScreen(): React.JSX.Element {
     httpEngineRef.current = new OpenAiCompatLocalLlmEngine();
   }
 
-  const defaultSearchBackendUrl =
-    resolveSearchBackendUrl(
-      process.env.EXPO_PUBLIC_SEARCH_BACKEND_URL,
-      appConfigJson?.expo?.extra?.defaultSearchBackendUrl,
-    ) ?? "";
-
-  const searchBackendUrlRef = useRef<string>("");
+  const serperApiKeyRef = useRef<string>(
+    (process.env.EXPO_PUBLIC_SERPER_API_KEY ?? "").trim(),
+  );
 
   const coordinatorRef = useRef<OfflineFirstCoordinator | null>(null);
   if (coordinatorRef.current === null) {
@@ -181,11 +154,7 @@ export function ChatScreen(): React.JSX.Element {
       localLlmEngine: llamaRnEngineRef.current,
       queueRepository: queueStoreRef.current,
       searchClient: new LiveOfflineCheckSearchGateway({
-        backendSearchUrlProvider: () =>
-          resolveSearchBackendUrl(
-            searchBackendUrlRef.current,
-            defaultSearchBackendUrl,
-          ),
+        serperApiKeyProvider: () => serperApiKeyRef.current.trim() || null,
       }),
       calibratorProvider: () => calibratorRef.current,
       enablePrivacyQueryRewrite: true,
@@ -237,8 +206,10 @@ export function ChatScreen(): React.JSX.Element {
   const [llamaServerModelId, setLlamaServerModelId] = useState<string>(
     ModelCatalog.DEFAULT.id,
   );
-  const [searchBackendUrl, setSearchBackendUrl] = useState<string>("");
-  searchBackendUrlRef.current = searchBackendUrl;
+  const [serperApiKey, setSerperApiKey] = useState<string>(
+    (process.env.EXPO_PUBLIC_SERPER_API_KEY ?? "").trim(),
+  );
+  serperApiKeyRef.current = serperApiKey;
   const [modelPaths, setModelPaths] = useState<Record<string, string>>(() => {
     const baseDir = getModelsDirUri();
     return {
@@ -371,10 +342,19 @@ export function ChatScreen(): React.JSX.Element {
     [],
   );
 
-  // Initial saved-draft count, installed GGUF check, and OS background download re-attachment
+  // Initial saved-draft count, persisted Serper API key, installed GGUF check, and OS background download re-attachment
   useEffect(() => {
     void refreshQueuedDraftCount();
     void refreshInstalledModels();
+    void queueStoreRef.current
+      ?.getSetting("serper_api_key")
+      .then((saved) => {
+        if (saved && saved.trim().length > 0) {
+          serperApiKeyRef.current = saved.trim();
+          setSerperApiKey(saved.trim());
+        }
+      })
+      .catch(() => {});
     void backgroundDownloaderRef.current?.reattachExistingDownloads(
       bgDownloadCallbacks,
     );
@@ -565,6 +545,12 @@ export function ChatScreen(): React.JSX.Element {
       void runBackgroundSyncSweep();
     }
   }, [engineState.kind, isOnline, runBackgroundSyncSweep]);
+
+  const handleSerperApiKeyChange = useCallback((nextKey: string): void => {
+    serperApiKeyRef.current = nextKey;
+    setSerperApiKey(nextKey);
+    void queueStoreRef.current?.setSetting("serper_api_key", nextKey).catch(() => {});
+  }, []);
 
   const handleToggleReviewChecksBeforeSend = useCallback((enabled: boolean): void => {
     setReviewChecksBeforeSend(enabled);
@@ -1114,22 +1100,6 @@ export function ChatScreen(): React.JSX.Element {
         {/* Main conversation canvas or calm empty state */}
         {turns.length === 0 ? (
           <View style={styles.emptyState}>
-            <AppText
-              variant="headlineSmall"
-              accessibilityRole="header"
-              style={styles.centeredText}
-            >
-              {isOnline ? "Ready offline" : "Working offline"}
-            </AppText>
-            <AppText
-              variant="bodyMedium"
-              color={theme.colors.textSecondary}
-              style={styles.centeredText}
-            >
-              Drafts stay private on your phone and update automatically once
-              you reconnect.
-            </AppText>
-
             {!isLocalLoaded && (
               <AppButton
                 label="Load local model"
@@ -1199,26 +1169,6 @@ export function ChatScreen(): React.JSX.Element {
               </AppText>
             </View>
           </View>
-        )}
-
-        {/* Quick starter suggestion chips right above composer on empty screen */}
-        {turns.length === 0 && !isQueryRunning && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.suggestionsRow}
-            style={styles.suggestionsScroll}
-          >
-            {QUICK_SUGGESTIONS.map((item) => (
-              <AppChip
-                key={item.label}
-                label={item.label}
-                onPress={() => void submitPrompt(item.prompt)}
-                bordered
-              />
-            ))}
-          </ScrollView>
         )}
 
         {/* Calm pill composer bar */}
@@ -1296,8 +1246,7 @@ export function ChatScreen(): React.JSX.Element {
         models={modelItems}
         llamaServerUrl={llamaServerUrl}
         llamaServerModelId={llamaServerModelId}
-        searchBackendUrl={searchBackendUrl}
-        defaultSearchBackendUrl={defaultSearchBackendUrl}
+        serperApiKey={serperApiKey}
         reviewChecksBeforeSend={reviewChecksBeforeSend}
         calibratorLoaded={calibratorRef.current !== null}
         actionError={modelActionError}
@@ -1313,7 +1262,7 @@ export function ChatScreen(): React.JSX.Element {
         onLlamaServerUrlChange={setLlamaServerUrl}
         onSelectLlamaServerModelId={setLlamaServerModelId}
         onConnectLlamaServer={() => void handleConnectLlamaServer()}
-        onSearchBackendUrlChange={setSearchBackendUrl}
+        onSerperApiKeyChange={handleSerperApiKeyChange}
         onToggleReviewChecksBeforeSend={handleToggleReviewChecksBeforeSend}
         onShowFeedback={showFeedback}
       />
@@ -1360,9 +1309,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     gap: 14,
   },
-  centeredText: {
-    textAlign: "center",
-  },
   tonalButton: {
     marginTop: 6,
   },
@@ -1383,15 +1329,6 @@ const styles = StyleSheet.create({
   toastPill: {
     paddingHorizontal: 16,
     paddingVertical: 9,
-  },
-  suggestionsScroll: {
-    flexGrow: 0,
-    flexShrink: 0,
-  },
-  suggestionsRow: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    gap: 8,
   },
   composerOuter: {
     paddingHorizontal: 12,

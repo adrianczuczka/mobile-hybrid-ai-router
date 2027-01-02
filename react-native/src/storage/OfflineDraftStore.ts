@@ -173,6 +173,10 @@ CREATE TABLE IF NOT EXISTS offline_drafts (
   reconcile_latency_ms REAL,
   drafted_offline INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `;
 
 /**
@@ -311,6 +315,29 @@ export class ExpoSqliteOfflineDraftStore implements OfflineQueueRepository {
   async deleteDraft(turnId: string): Promise<void> {
     const db = await this.getDb();
     await db.runAsync("DELETE FROM offline_drafts WHERE turn_id = ?", turnId);
+  }
+
+  async getSetting(key: string): Promise<string | null> {
+    const db = await this.getDb();
+    const row = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM app_settings WHERE key = ?",
+      key,
+    );
+    return row ? String(row.value) : null;
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    const db = await this.getDb();
+    const trimmed = value.trim();
+    if (!trimmed) {
+      await db.runAsync("DELETE FROM app_settings WHERE key = ?", key);
+      return;
+    }
+    await db.runAsync(
+      "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+      key,
+      trimmed,
+    );
   }
 
   private parseRow(row: DraftRow): OfflineDraftRecord {

@@ -35,8 +35,7 @@ export interface ModelsSettingsModalProps {
   models: readonly ModelItemView[];
   llamaServerUrl: string;
   llamaServerModelId: string;
-  searchBackendUrl: string;
-  defaultSearchBackendUrl: string;
+  serperApiKey: string;
   reviewChecksBeforeSend: boolean;
   calibratorLoaded: boolean;
   actionError: string | null;
@@ -52,7 +51,7 @@ export interface ModelsSettingsModalProps {
   onLlamaServerUrlChange: (url: string) => void;
   onSelectLlamaServerModelId: (modelId: string) => void;
   onConnectLlamaServer: () => void;
-  onSearchBackendUrlChange: (url: string) => void;
+  onSerperApiKeyChange: (apiKey: string) => void;
   onToggleReviewChecksBeforeSend: (enabled: boolean) => void;
   onShowFeedback: (message: string) => void;
 }
@@ -84,8 +83,7 @@ export function ModelsSettingsModal({
   models,
   llamaServerUrl,
   llamaServerModelId,
-  searchBackendUrl,
-  defaultSearchBackendUrl,
+  serperApiKey,
   reviewChecksBeforeSend,
   calibratorLoaded,
   actionError,
@@ -101,13 +99,14 @@ export function ModelsSettingsModal({
   onLlamaServerUrlChange,
   onSelectLlamaServerModelId,
   onConnectLlamaServer,
-  onSearchBackendUrlChange,
+  onSerperApiKeyChange,
   onToggleReviewChecksBeforeSend,
   onShowFeedback,
 }: ModelsSettingsModalProps): React.JSX.Element {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({});
+  const [showSerperKey, setShowSerperKey] = useState<boolean>(false);
   const accelBadge = Platform.OS === "ios" ? "iOS Metal" : "Android Vulkan";
   const isHttpConnected =
     runtimeMode === "llama_server_http" &&
@@ -586,7 +585,7 @@ export function ModelsSettingsModal({
               ]}
             />
 
-            {/* Optional $0-LLM /v1/search/extract Backend URL */}
+            {/* Optional BYOK Serper Google Search API Key (stored locally on-device) */}
             <View
               style={[
                 styles.serverBox,
@@ -598,26 +597,37 @@ export function ModelsSettingsModal({
               ]}
             >
               <AppText variant="titleSmall">
-                Live Search Backend (Optional override)
+                Google Search API Key (Serper · Optional)
               </AppText>
               <AppText variant="bodySmall" color={theme.colors.textSecondary}>
-                {defaultSearchBackendUrl
-                  ? `Built-in $0-LLM search backend is active automatically (${defaultSearchBackendUrl}). Leave blank to keep the default, or enter a custom /v1/search/extract server URL.`
-                  : "Optional $0-LLM /v1/search/extract server URL for Google (Serper), Brave, or Tavily page extraction. Leave blank to use keyless public search fallback."}
+                {serperApiKey.trim().length > 0
+                  ? "Active – blinded queries search Google directly via Serper.dev (stored locally on your phone)."
+                  : "Paste a Serper.dev API key for live Google Search + Answer Box results directly from your phone. Leave blank to use keyless DuckDuckGo fallback."}
               </AppText>
               <AppInput
-                value={searchBackendUrl}
-                onChangeText={onSearchBackendUrlChange}
-                placeholder={
-                  defaultSearchBackendUrl ||
-                  "https://your-search-backend.example.com"
-                }
-                accessibilityLabel="Optional search extraction backend URL override"
+                value={serperApiKey}
+                onChangeText={onSerperApiKeyChange}
+                placeholder="Paste Serper API key"
+                accessibilityLabel="Optional Serper Google Search API key"
                 variant="monoSmall"
                 autoCapitalize="none"
                 autoCorrect={false}
-                keyboardType="url"
+                secureTextEntry={!showSerperKey}
               />
+              <View style={styles.modelActionsRow}>
+                <AppButton
+                  label={showSerperKey ? "Hide key" : "Show key"}
+                  onPress={() => setShowSerperKey((prev) => !prev)}
+                  variant="outline"
+                />
+                {serperApiKey.trim().length > 0 && (
+                  <AppButton
+                    label="Clear"
+                    onPress={() => onSerperApiKeyChange("")}
+                    variant="ghost"
+                  />
+                )}
+              </View>
             </View>
 
             <View

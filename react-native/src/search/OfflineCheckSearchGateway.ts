@@ -15,13 +15,20 @@ export interface OfflineCheckSearchClient {
 
 export interface LiveSearchGatewayOptions {
   fetchFn?: typeof fetch;
+  /**
+   * Optional Serper.dev API key (BYOK, entered in Settings and stored locally on-device).
+   * When configured, queries Google Search (`https://google.serper.dev/search`) directly
+   * with Answer Box, Knowledge Graph, and organic snippets before falling back to keyless
+   * DuckDuckGo / Wikipedia search.
+   */
+  serperApiKey?: string | null;
+  serperApiKeyProvider?: () => string | null;
+  serperBaseUrl?: string;
   duckDuckGoBaseUrl?: string;
   duckDuckGoHtmlBaseUrl?: string;
   wikipediaApiBaseUrl?: string;
   /**
-   * Optional backend clean-extraction search URL (for example
-   * `https://your-host` or `https://your-host/v1/search/extract`). When configured,
-   * queried first before falling back to keyless DuckDuckGo / Wikipedia search.
+   * Optional custom `/v1/search/extract` backend URL for self-hosted deployments.
    */
   backendSearchUrl?: string | null;
   backendSearchUrlProvider?: () => string | null;
@@ -113,6 +120,107 @@ export function parseDuckDuckGoHtmlResults(
 }
 
 /**
+ * Parses Google Search results returned by `POST https://google.serper.dev/search`,
+ * prioritizing Answer Box -> Knowledge Graph -> Organic results so exact versions,
+ * rates, and live facts appear first for on-device reconciliation.
+ */
+export function parseSerperSearchResults(
+  data: unknown,
+  query: string,
+  maxResults: number,
+): PublicSearchSnippet[] {
+  if (!data || typeof data !== "object" || maxResults <= 0) return [];
+  const root = data as Record<string, unknown>;
+  const out: PublicSearchSnippet[] = [];
+
+  const answerBox = root.answerBox as Record<string, unknown> | undefined;
+  if (answerBox && typeof answerBox === "object") {
+    const abTitle =
+      typeof answerBox.title === "string" && answerBox.title.trim().length > 0
+        ? answerBox.title.trim()
+        : query;
+    const abLink =
+      typeof answerBox.link === "string" ? answerBox.link.trim() : "";
+    const abParts: string[] = [];
+    for (const key of ["answer", "snippet"] as const) {
+      const v = answerBox[key];
+      if (typeof v === "string" && v.trim().length > 0) {
+        abParts.push(v.trim());
+      }
+    }
+    if (Array.isArray(answerBox.snippetHighlighted)) {
+      for (const h of answerBox.snippetHighlighted) {
+        if (typeof h === "string" && h.trim().length > 0 && !abParts.includes(h.trim())) {
+          abParts.push(h.trim());
+        }
+      }
+    }
+    const abSnippet = abParts.join(" ").trim();
+    if (abSnippet.length > 0) {
+      out.push({
+        title: abTitle.slice(0, 100),
+        snippet: abSnippet.slice(0, 420),
+        sourceUrl: abLink,
+      });
+    }
+  }
+
+  const kg = root.knowledgeGraph as Record<string, unknown> | undefined;
+  if (kg && typeof kg === "object" && out.length < maxResults) {
+    const kgTitle =
+      typeof kg.title === "string" && kg.title.trim().length > 0
+        ? kg.title.trim()
+        : query;
+    const kgLink =
+      typeof kg.descriptionLink === "string" && kg.descriptionLink.trim().length > 0
+        ? kg.descriptionLink.trim()
+        : typeof kg.website === "string"
+          ? kg.website.trim()
+          : "";
+    const kgParts: string[] = [];
+    if (typeof kg.description === "string" && kg.description.trim().length > 0) {
+      kgParts.push(kg.description.trim());
+    }
+    const attrs = kg.attributes as Record<string, unknown> | undefined;
+    if (attrs && typeof attrs === "object") {
+      for (const [k, v] of Object.entries(attrs).slice(0, 5)) {
+        if (typeof v === "string" && v.trim().length > 0) {
+          kgParts.push(`${k}: ${v.trim()}`);
+        }
+      }
+    }
+    const kgSnippet = kgParts.join(" | ").trim();
+    if (kgSnippet.length > 0) {
+      out.push({
+        title: kgTitle.slice(0, 100),
+        snippet: kgSnippet.slice(0, 420),
+        sourceUrl: kgLink,
+      });
+    }
+  }
+
+  const organic = root.organic;
+  if (Array.isArray(organic) && out.length < maxResults) {
+    for (const elem of organic) {
+      if (out.length >= maxResults) break;
+      if (!elem || typeof elem !== "object") continue;
+      const item = elem as Record<string, unknown>;
+      const title = typeof item.title === "string" ? item.title.trim() : "";
+      const snippet = typeof item.snippet === "string" ? item.snippet.trim() : "";
+      const link = typeof item.link === "string" ? item.link.trim() : "";
+      if (snippet.length === 0) continue;
+      out.push({
+        title: (title || query).slice(0, 100),
+        snippet: snippet.slice(0, 420),
+        sourceUrl: link,
+      });
+    }
+  }
+
+  return out.slice(0, maxResults);
+}
+
+/**
  * Resolves the active `$0`-LLM `/v1/search/extract` backend URL.
  *
  * Priority: explicit user override in Settings -> baked-in app default (set via
@@ -142,6 +250,8 @@ export function resolveSearchBackendUrl(
  */
 export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
   private readonly fetchFn: typeof fetch;
+  private readonly serperApiKeyProvider: () => string | null;
+  private readonly serperBaseUrl: string;
   private readonly duckDuckGoBaseUrl: string;
   private readonly duckDuckGoHtmlBaseUrl: string;
   private readonly wikipediaApiBaseUrl: string;
@@ -152,6 +262,11 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
 
   constructor(options: LiveSearchGatewayOptions = {}) {
     this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
+    const staticSerperKey = options.serperApiKey?.trim() || null;
+    this.serperApiKeyProvider =
+      options.serperApiKeyProvider ?? (() => staticSerperKey);
+    this.serperBaseUrl =
+      options.serperBaseUrl ?? "https://google.serper.dev/search";
     this.duckDuckGoBaseUrl = options.duckDuckGoBaseUrl ?? "https://api.duckduckgo.com/";
     this.duckDuckGoHtmlBaseUrl =
       options.duckDuckGoHtmlBaseUrl ?? "https://html.duckduckgo.com/html/";
@@ -172,6 +287,18 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
     }
 
     const collected: PublicSearchSnippet[] = [];
+
+    const serperKey = this.serperApiKeyProvider()?.trim() || null;
+    if (serperKey) {
+      try {
+        const serperItems = await this.querySerper(serperKey, cleanQuery, maxResults);
+        if (serperItems.length > 0) {
+          return serperItems.slice(0, maxResults);
+        }
+      } catch {
+        // Fall through to optional custom backend or keyless fallbacks.
+      }
+    }
 
     const backendUrl = this.backendSearchUrlProvider()?.trim() || null;
     if (backendUrl) {
@@ -253,6 +380,37 @@ export class LiveOfflineCheckSearchGateway implements OfflineCheckSearchClient {
       const text = await resp.text();
       if (!text.trim()) return null;
       return JSON.parse(text) as unknown;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async querySerper(
+    apiKey: string,
+    query: string,
+    maxResults: number,
+  ): Promise<PublicSearchSnippet[]> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const resp = await this.fetchFn(this.serperBaseUrl, {
+        method: "POST",
+        headers: {
+          "X-API-KEY": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          q: query.slice(0, 240),
+          num: Math.min(5, Math.max(1, maxResults)),
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
+      const text = await resp.text();
+      if (!text.trim()) return [];
+      const data = JSON.parse(text) as unknown;
+      return parseSerperSearchResults(data, query, maxResults);
     } finally {
       clearTimeout(timer);
     }

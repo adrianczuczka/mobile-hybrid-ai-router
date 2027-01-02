@@ -44,6 +44,7 @@ import {
 import {
   LiveOfflineCheckSearchGateway,
   parseDuckDuckGoHtmlResults,
+  parseSerperSearchResults,
   resolveSearchBackendUrl,
   type OfflineCheckSearchClient,
   type PublicSearchSnippet,
@@ -1871,4 +1872,92 @@ test("bundled v30_1_7b_grpo_q4km_calibrator.json loads and scores cleanly", () =
     null,
   );
   assert.equal(noEntropyDecision.action, "accept_offline");
+});
+
+test("LiveOfflineCheckSearchGateway prioritizes direct Serper BYOK Google Search and parses Answer Box + organic", async () => {
+  const seenRequests: Array<{ url: string; apiKey: string | null; body: string }> = [];
+  const gateway = new LiveOfflineCheckSearchGateway({
+    serperApiKeyProvider: () => "serper_test_key_123",
+    fetchFn: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      seenRequests.push({
+        url: String(input),
+        apiKey: headers.get("X-API-KEY"),
+        body: String(init?.body ?? ""),
+      });
+      return new Response(
+        JSON.stringify({
+          answerBox: {
+            title: "Kotlin Releases",
+            answer: "Kotlin 2.5.0",
+            snippet: "The latest stable version of Kotlin is 2.5.0.",
+            link: "https://kotlinlang.org/docs/releases.html",
+          },
+          organic: [
+            {
+              title: "JetBrains/kotlin Releases",
+              snippet: "Kotlin 2.5.0 release notes.",
+              link: "https://github.com/JetBrains/kotlin/releases",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    },
+  });
+
+  const results = await gateway.searchPublicFact("latest stable Kotlin version", 2);
+  assert.equal(seenRequests.length, 1);
+  assert.equal(seenRequests[0]?.url, "https://google.serper.dev/search");
+  assert.equal(seenRequests[0]?.apiKey, "serper_test_key_123");
+  assert.equal(results.length, 2);
+  assert.ok(results[0]?.snippet.includes("2.5.0"));
+  assert.equal(results[0]?.sourceUrl, "https://kotlinlang.org/docs/releases.html");
+  assert.equal(results[1]?.sourceUrl, "https://github.com/JetBrains/kotlin/releases");
+
+  const kgOnly = parseSerperSearchResults(
+    {
+      knowledgeGraph: {
+        title: "Kotlin",
+        description: "Cross-platform statically typed language",
+        attributes: { "Stable release": "2.5.0" },
+        website: "https://kotlinlang.org/",
+      },
+    },
+    "latest Kotlin",
+    2,
+  );
+  assert.equal(kgOnly.length, 1);
+  assert.ok(kgOnly[0]?.snippet.includes("Stable release: 2.5.0"));
+});
+
+test("ExpoSqliteOfflineDraftStore persists and clears app settings such as serper_api_key", async () => {
+  const settingsMap = new Map<string, string>();
+  const mockDb: ExpoSqliteDatabaseLike = {
+    async execAsync() {},
+    async runAsync(sql: string, ...params: unknown[]) {
+      if (sql.includes("INSERT OR REPLACE INTO app_settings")) {
+        settingsMap.set(String(params[0]), String(params[1]));
+      } else if (sql.includes("DELETE FROM app_settings")) {
+        settingsMap.delete(String(params[0]));
+      }
+    },
+    async getFirstAsync<T>(sql: string, ...params: unknown[]): Promise<T | null> {
+      if (sql.includes("FROM app_settings")) {
+        const val = settingsMap.get(String(params[0]));
+        return val !== undefined ? ({ value: val } as unknown as T) : null;
+      }
+      return null;
+    },
+    async getAllAsync<T>(): Promise<T[]> {
+      return [];
+    },
+  };
+
+  const store = new ExpoSqliteOfflineDraftStore(mockDb);
+  assert.equal(await store.getSetting("serper_api_key"), null);
+  await store.setSetting("serper_api_key", "  my_serper_key  ");
+  assert.equal(await store.getSetting("serper_api_key"), "my_serper_key");
+  await store.setSetting("serper_api_key", "   ");
+  assert.equal(await store.getSetting("serper_api_key"), null);
 });
